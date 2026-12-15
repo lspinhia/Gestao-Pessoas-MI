@@ -512,6 +512,12 @@
     return res.data;
   }
 
+  async function deleteArea(id) {
+    var sb = getClient();
+    var res = await sb.from('areas').delete().eq('id', id);
+    if (res.error) throw res.error;
+  }
+
   async function upsertSector(x) {
     var sb = getClient();
     var res = await sb.from('sectors').upsert({
@@ -791,6 +797,7 @@
     deleteAssignment: deleteAssignment,
     getServiceOverview: getServiceOverview,
     upsertArea: upsertArea,
+    deleteArea: deleteArea,
     upsertSector: upsertSector,
     deleteMember: deleteMember,
     upsertAbsence: upsertAbsence,

@@ -2958,3 +2958,5 @@ body.login-gate-open { overflow: hidden; }
 .settings-pane { display: flex; flex-direction: column; gap: 16px; }
 .settings-pane[hidden] { display: none; }
 .settings-tabs { flex-wrap: wrap; }
+
+.org-area-badge { width: 22px; height: 22px; vertical-align: middle; object-fit: contain; }

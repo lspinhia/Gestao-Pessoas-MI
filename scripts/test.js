@@ -1191,6 +1191,67 @@ async function testAreaFilterHistoryAndServiceView() {
   assert.strictEqual(fnOf(mig), fnOf(schema), 'Migration and schema.sql must define the same function');
 }
 
+async function testCreateAndRemoveAreas() {
+  const box = createAppSandbox();
+  const App = box.sandbox.App;
+  const S = App.Store;
+  const db = {
+    areas: App.CONFIG.AREAS.map(function (a, i) { return { id: a.id, name: a.name, color: a.color, sortOrder: i + 1, active: true }; }),
+    sectors: App.CONFIG.SECTORS.map(function (x, i) { return Object.assign({ sortOrder: i * 10, active: true }, x); }),
+    members: [
+      { id: 'dir', userId: 'u-dir', name: 'Director', sector: 'Direção', category: 'Especialista', role: 'administrador', active: true },
+      { id: 'cA', userId: 'u-ca', name: 'Coord A', sector: 'Coord. A', category: 'Especialista', role: 'coordenador', active: true },
+      { id: 'cD', userId: 'u-cd', name: 'Coord D', sector: 'Coord. D', category: 'Especialista', role: 'coordenador', active: true }
+    ]
+  };
+  const deleted = [];
+  App.Cloud = {
+    isConfigured: function () { return true; },
+    isSdkAvailable: function () { return true; },
+    upsertArea: async function (a) { db.areas = db.areas.filter(function (x) { return x.id !== a.id; }).concat([Object.assign({}, a)]); },
+    deleteArea: async function (id) { deleted.push(id); db.areas = db.areas.filter(function (x) { return x.id !== id; }); },
+    upsertSector: async function (x) { db.sectors = db.sectors.filter(function (y) { return y.id !== x.id; }).concat([Object.assign({}, x)]); },
+    fetchAllData: async function () {
+      return { members: db.members, absences: [], assignments: [], areas: db.areas.slice().sort(function (a, b) { return a.sortOrder - b.sortOrder; }), sectors: db.sectors, coverageRules: [], settings: {} };
+    }
+  };
+  const st = S.getState();
+  st.mode = 'cloud';
+  st.members = db.members.slice();
+  st.cloudUser = { id: 'u-dir' };
+
+  // Criar a Área E com a respetiva Coordenação
+  await S.saveArea({ isNew: true, id: 'e', name: '', color: '#8b5cf6', createCoordination: true });
+  assert(App.CONFIG.AREAS.some(function (a) { return a.id === 'E' && a.name === 'Área E'; }), 'New area E is active');
+  assert(/^data:image\/svg\+xml/.test(App.getAreaMeta('E').badge), 'New area gets a generated badge');
+  assert.strictEqual(App.getAreaMeta('A').badge, 'icons/areas/area-A.png', 'A–D keep their drawn badges');
+  assert(App.CONFIG.SECTORS.some(function (x) { return x.id === 'Coord. E' && x.areaId === 'E' && x.isCoordination; }), 'Coord. E created');
+  await assert.rejects(S.saveArea({ isNew: true, id: 'E', name: 'Outra', color: '#000000' }), /Já existe/);
+  await assert.rejects(S.saveArea({ isNew: true, id: 'DIR', name: 'X', color: '#000000' }), /código/);
+
+  // Área D tem pessoas ativas: não pode ser removida
+  await assert.rejects(S.removeArea('D'), /pessoa ativa/);
+  // Área E (só com a Coordenação, sem pessoas) é removida: fica inativa com a Coordenação desativada
+  await S.removeArea('E');
+  assert(!App.CONFIG.AREAS.some(function (a) { return a.id === 'E'; }), 'Area E no longer listed');
+  assert.strictEqual(App.getAreaMeta('E').name, 'Área E', 'Removed area name kept for history');
+  assert(!App.CONFIG.SECTORS.some(function (x) { return x.id === 'Coord. E'; }), 'Coord. E deactivated');
+  await assert.rejects(S.saveArea({ isNew: true, id: 'E', name: 'Área E', color: '#000000' }), /Reative-a/);
+  await S.restoreArea('E');
+  assert(App.CONFIG.AREAS.some(function (a) { return a.id === 'E'; }) && App.CONFIG.SECTORS.some(function (x) { return x.id === 'Coord. E'; }), 'Area E and its coordination reactivated');
+
+  // Área sem enfermarias é apagada de vez
+  await S.saveArea({ isNew: true, id: 'F', name: 'Área F', color: '#123456', createCoordination: false });
+  await S.removeArea('F');
+  assert.deepStrictEqual(deleted, ['F'], 'Empty area is deleted');
+
+  // Só os Administradores
+  st.cloudUser = { id: 'u-ca' };
+  await assert.rejects(S.saveArea({ isNew: true, id: 'G', name: 'Área G', color: '#123456' }), /Administrador/);
+  await assert.rejects(S.removeArea('E'), /Administrador/);
+
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -1206,7 +1267,8 @@ const tests = [
   ['Aluno category (FMUL default + student no.) and Mec./OM IDs across app, XLSX & PDF', testStudentCategoryAndMemberIds],
   ['Security (sign-up rules, audit, bundled SDK), weekly backup and privacy notice', testSecurityBackupAndPrivacy],
   ['Service areas, area coordinators, administrators and placements by period', testServiceAreasAndAssignments],
-  ['Area filters (memory), placement history in counts, Service view privacy and 2.3.0 texts', testAreaFilterHistoryAndServiceView]
+  ['Area filters (memory), placement history in counts, Service view privacy and 2.3.0 texts', testAreaFilterHistoryAndServiceView],
+  ['Create, remove and reactivate areas (Administrators)', testCreateAndRemoveAreas]
 ];
 
 (async function runAll() {

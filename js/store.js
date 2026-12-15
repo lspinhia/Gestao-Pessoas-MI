@@ -201,12 +201,12 @@
 
   // Substitui as áreas/enfermarias por omissão pelas da base de dados (geridas pelos administradores).
   function applyOrganization(areas, sectors) {
-    var defaults = {};
-    (App.CONFIG.AREAS || []).forEach(function (a) { defaults[a.id] = a; });
-    App.CONFIG.AREAS = areas.filter(function (a) { return a.active !== false; }).map(function (a) {
-      var d = defaults[a.id] || {};
-      return { id: a.id, name: a.name, color: a.color || d.color || '#0f766e', badge: d.badge || '' };
-    });
+    var toMeta = function (a) {
+      var color = a.color || '#0f766e';
+      return { id: a.id, name: a.name, color: color, badge: App.getAreaBadge(a.id, color) };
+    };
+    App.CONFIG.AREAS = areas.filter(function (a) { return a.active !== false; }).map(toMeta);
+    App.CONFIG.AREAS_INACTIVE = areas.filter(function (a) { return a.active === false; }).map(toMeta);
     if (sectors.length) {
       App.CONFIG.SECTORS = sectors.filter(function (x) { return x.active !== false; }).map(function (x) {
         return { id: x.id, areaId: x.areaId || null, label: x.label || x.id, color: x.color, bg: x.bg, isCoordination: !!x.isCoordination };
@@ -1645,16 +1645,91 @@
     return /^#[0-9a-fA-F]{6}$/.test(String(c || ''));
   }
 
+  // Criar ou alterar uma área. Ao criar, pode criar-se também a respectiva «Coord. X».
   async function saveArea(payload) {
     checkOrgPermission();
     var org = getOrganization();
-    var existing = org.areas.find(function (a) { return a.id === payload.id; });
-    if (!existing) throw new Error('Área desconhecida.');
-    var name = String(payload.name || '').trim();
+    var isNew = !!payload.isNew;
+    var id = String(payload.id || '').trim().toUpperCase();
+    var existing = org.areas.find(function (a) { return a.id === id; });
+    if (isNew) {
+      if (!/^[A-Z0-9]{1,3}$/.test(id) || id === 'DIR') throw new Error('O código da área deve ter 1 a 3 letras ou algarismos (ex.: E).');
+      if (existing) {
+        throw new Error(existing.active === false
+          ? 'Já existe uma área removida com o código «' + id + '». Reative-a em vez de criar uma nova.'
+          : 'Já existe uma área com o código «' + id + '».');
+      }
+    } else if (!existing) {
+      throw new Error('Área desconhecida.');
+    }
+    var name = String(payload.name || '').trim() || (isNew ? 'Área ' + id : '');
     if (!name) throw new Error('Indique o nome da área.');
     if (!isHexColor(payload.color)) throw new Error('Cor inválida.');
-    await App.Cloud.upsertArea({ id: existing.id, name: name, color: payload.color, sortOrder: existing.sortOrder, active: existing.active !== false });
-    recordAudit('editar', 'area', existing.id, '', 'Área ' + existing.id + ' actualizada: ' + name);
+    var maxOrder = org.areas.reduce(function (mx, a) { return Math.max(mx, a.sortOrder || 0); }, 0);
+    await App.Cloud.upsertArea({
+      id: id, name: name, color: payload.color,
+      sortOrder: existing ? existing.sortOrder : maxOrder + 1,
+      active: existing ? existing.active !== false : true
+    });
+    if (isNew && payload.createCoordination) {
+      var coordId = 'Coord. ' + id;
+      if (!org.sectors.some(function (x) { return x.id === coordId; })) {
+        var lastOrder = org.sectors.reduce(function (mx, x) { return Math.max(mx, x.sortOrder || 0); }, 0);
+        await App.Cloud.upsertSector({
+          id: coordId, areaId: id, label: 'Coordenação ' + id, color: payload.color,
+          bg: isHexColor(payload.bg) ? payload.bg : '#e2e8f0', isCoordination: true,
+          sortOrder: (Math.floor(lastOrder / 10) + 1) * 10, active: true
+        });
+      }
+    }
+    recordAudit(isNew ? 'criar' : 'editar', 'area', id, '', (isNew ? 'Nova área: ' : 'Área ' + id + ' actualizada: ') + name);
+    await refreshFromCloud();
+  }
+
+  // Remover uma área: só quando nenhuma das suas enfermarias tem pessoas ativas colocadas.
+  // Sem enfermarias, a área é apagada; caso contrário, a área e as suas enfermarias ficam inativas
+  // (o histórico de colocações continua a referi-las) e podem ser reativadas.
+  async function removeArea(areaId) {
+    checkOrgPermission();
+    var org = getOrganization();
+    var area = org.areas.find(function (a) { return a.id === areaId; });
+    if (!area) throw new Error('Área desconhecida.');
+    if (area.active === false) throw new Error('Esta área já foi removida.');
+    var activeAreas = org.areas.filter(function (a) { return a.active !== false; });
+    if (activeAreas.length <= 1) throw new Error('O Serviço tem de ter pelo menos uma área.');
+    var areaSectors = org.sectors.filter(function (x) { return x.areaId === areaId; });
+    var sectorIds = {};
+    areaSectors.forEach(function (x) { sectorIds[x.id] = true; });
+    var people = state.members.filter(function (m) { return m.active !== false && sectorIds[m.sector]; });
+    if (people.length) {
+      throw new Error('A ' + area.name + ' ainda tem ' + people.length + (people.length === 1 ? ' pessoa ativa colocada' : ' pessoas ativas colocadas') +
+        ' (ex.: ' + people[0].name + '). Mude-as primeiro de enfermaria ou de área.');
+    }
+    if (!areaSectors.length) {
+      await App.Cloud.deleteArea(areaId);
+      recordAudit('eliminar', 'area', areaId, '', 'Área removida: ' + area.name);
+    } else {
+      for (var i = 0; i < areaSectors.length; i++) {
+        var x = areaSectors[i];
+        if (x.active !== false) await App.Cloud.upsertSector(Object.assign({}, x, { active: false }));
+      }
+      await App.Cloud.upsertArea({ id: area.id, name: area.name, color: area.color, sortOrder: area.sortOrder, active: false });
+      recordAudit('eliminar', 'area', areaId, '', 'Área removida: ' + area.name + ' (enfermarias desativadas: ' +
+        areaSectors.map(function (x) { return x.id; }).join(', ') + ')');
+    }
+    await refreshFromCloud();
+  }
+
+  // Reativar uma área removida (as enfermarias ficam inativas até serem reativadas uma a uma, exceto a Coordenação).
+  async function restoreArea(areaId) {
+    checkOrgPermission();
+    var org = getOrganization();
+    var area = org.areas.find(function (a) { return a.id === areaId; });
+    if (!area) throw new Error('Área desconhecida.');
+    await App.Cloud.upsertArea({ id: area.id, name: area.name, color: area.color, sortOrder: area.sortOrder, active: true });
+    var coords = org.sectors.filter(function (x) { return x.areaId === areaId && x.isCoordination && x.active === false; });
+    for (var i = 0; i < coords.length; i++) await App.Cloud.upsertSector(Object.assign({}, coords[i], { active: true }));
+    recordAudit('editar', 'area', areaId, '', 'Área reativada: ' + area.name);
     await refreshFromCloud();
   }
 
@@ -2528,6 +2603,8 @@
     getServiceOverview: getServiceOverview,
     getOrganization: getOrganization,
     saveArea: saveArea,
+    removeArea: removeArea,
+    restoreArea: restoreArea,
     saveSector: saveSector,
     saveInternRotation: saveInternRotation,
     deleteInternRotation: deleteInternRotation,

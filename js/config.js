@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.4.0',
+    APP_VERSION: '2.5.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-15',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -303,7 +303,28 @@
 
   App.getAreaMeta = function (areaId) {
     return (App.CONFIG.AREAS || []).find(function (a) { return a.id === areaId; }) ||
+      (App.CONFIG.AREAS_INACTIVE || []).find(function (a) { return a.id === areaId; }) ||
       { id: areaId || '', name: areaId ? 'Área ' + areaId : 'Direção do Serviço', color: '#475569', badge: '' };
+  };
+
+  // Emblemas desenhados das áreas A–D; uma área criada depois recebe um emblema simples gerado com a sua cor e código.
+  App.AREA_BADGES = {
+    A: 'icons/areas/area-A.png',
+    B: 'icons/areas/area-B.png',
+    C: 'icons/areas/area-C.png',
+    D: 'icons/areas/area-D.png'
+  };
+
+  App.getAreaBadge = function (areaId, color) {
+    if (App.AREA_BADGES[areaId]) return App.AREA_BADGES[areaId];
+    var c = /^#[0-9a-fA-F]{6}$/.test(String(color || '')) ? color : '#475569';
+    var code = String(areaId || '?').slice(0, 3);
+    var size = code.length > 1 ? 30 : 46;
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+      '<polygon points="50,3 93,27 93,73 50,97 7,73 7,27" fill="#06121f" stroke="' + c + '" stroke-width="6"/>' +
+      '<text x="50" y="50" dy="0.35em" text-anchor="middle" font-family="Saira, Arial, sans-serif" font-weight="700" font-size="' + size + '" fill="' + c + '">' +
+      code.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</text></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   };
 
   // Grupo de um sector para os botões de área: 'A'..'D', ou 'DIR' para coordenações e Direção.

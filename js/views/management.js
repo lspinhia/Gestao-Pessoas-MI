@@ -442,19 +442,49 @@
         '<p style="margin:0;color:var(--text-muted);font-size:13px;">Para criar ou alterar áreas e enfermarias, inicie sessão na Cloud com um perfil de Administrador.</p></div>';
     }
     var org = App.Store.getOrganization();
+    var activeAreas = org.areas.filter(function (a) { return a.active !== false; });
+    var removedAreas = org.areas.filter(function (a) { return a.active === false; });
     var areaOpts = function (sel) {
-      return '<option value=""' + (!sel ? ' selected' : '') + '>Direção do Serviço</option>' + org.areas.map(function (a) {
-        return '<option value="' + App.escapeHtml(a.id) + '"' + (a.id === sel ? ' selected' : '') + '>' + App.escapeHtml(a.name) + '</option>';
+      var list = activeAreas.slice();
+      var cur = org.areas.find(function (a) { return a.id === sel; });
+      if (cur && cur.active === false) list.push(cur);
+      return '<option value=""' + (!sel ? ' selected' : '') + '>Direção do Serviço</option>' + list.map(function (a) {
+        return '<option value="' + App.escapeHtml(a.id) + '"' + (a.id === sel ? ' selected' : '') + '>' + App.escapeHtml(a.name) + (a.active === false ? ' (removida)' : '') + '</option>';
       }).join('');
     };
-    var areaRows = org.areas.map(function (a) {
+    var areaRows = activeAreas.map(function (a) {
+      var n = org.sectors.filter(function (x) { return x.areaId === a.id && x.active !== false; }).length;
       return '<tr data-org-area="' + App.escapeHtml(a.id) + '">' +
-        '<td><strong>' + App.escapeHtml(a.id) + '</strong></td>' +
+        '<td><img src="' + App.escapeHtml(App.getAreaBadge(a.id, a.color)) + '" alt="" class="org-area-badge"> <strong>' + App.escapeHtml(a.id) + '</strong></td>' +
         '<td><input type="text" class="input org-area-name" value="' + App.escapeHtml(a.name) + '" aria-label="Nome da área ' + App.escapeHtml(a.id) + '"></td>' +
         '<td><input type="color" class="org-area-color" value="' + App.escapeHtml(a.color) + '" aria-label="Cor da área ' + App.escapeHtml(a.id) + '"></td>' +
-        '<td><button type="button" class="btn btn-secondary btn-xs" data-org-save-area="' + App.escapeHtml(a.id) + '">Guardar</button></td>' +
+        '<td style="color:var(--text-muted);font-size:13px;">' + n + (n === 1 ? ' enfermaria' : ' enfermarias') + '</td>' +
+        '<td style="white-space:nowrap;"><button type="button" class="btn btn-secondary btn-xs" data-org-save-area="' + App.escapeHtml(a.id) + '">Guardar</button> ' +
+        '<button type="button" class="btn btn-danger btn-xs" data-org-remove-area="' + App.escapeHtml(a.id) + '"' + (activeAreas.length <= 1 ? ' disabled' : '') + '>Remover</button></td>' +
         '</tr>';
     }).join('');
+    var removedHtml = removedAreas.length ? (
+      '<p class="rules-subtitle" style="margin-top:12px;">Áreas removidas</p>' +
+      '<div class="table-wrap"><table class="data-table"><tbody>' + removedAreas.map(function (a) {
+        return '<tr class="row-inactive"><td><strong>' + App.escapeHtml(a.id) + '</strong></td><td>' + App.escapeHtml(a.name) + '</td>' +
+          '<td><button type="button" class="btn btn-secondary btn-xs" data-org-restore-area="' + App.escapeHtml(a.id) + '">Reativar</button></td></tr>';
+      }).join('') + '</tbody></table></div>'
+    ) : '';
+    var nextCode = (function () {
+      for (var c = 69; c <= 90; c++) {
+        var L = String.fromCharCode(c);
+        if (!org.areas.some(function (a) { return a.id === L; })) return L;
+      }
+      return '';
+    })();
+    var newAreaHtml =
+      '<div class="org-new-area" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px;">' +
+      '  <div class="form-field"><label for="org-new-area-id">Nova área: código</label><input type="text" id="org-new-area-id" class="input" maxlength="3" style="width:90px;" value="' + nextCode + '" placeholder="ex.: E"></div>' +
+      '  <div class="form-field"><label for="org-new-area-name">Nome</label><input type="text" id="org-new-area-name" class="input" placeholder="ex.: Área ' + (nextCode || 'E') + '"></div>' +
+      '  <div class="form-field"><label for="org-new-area-color">Cor</label><input type="color" id="org-new-area-color" value="#8b5cf6"></div>' +
+      '  <label class="checkbox-label" style="margin-bottom:8px;"><input type="checkbox" id="org-new-area-coord" checked> Criar também a respetiva Coordenação</label>' +
+      '  <button type="button" class="btn btn-primary btn-sm" id="btn-org-add-area">Criar área</button>' +
+      '</div>';
     var sectors = org.sectors.slice().sort(function (x, y) { return (x.sortOrder || 0) - (y.sortOrder || 0); });
     var sectorRows = sectors.map(function (x) {
       return '<tr data-org-sector="' + App.escapeHtml(x.id) + '"' + (x.active === false ? ' class="row-inactive"' : '') + '>' +
@@ -470,13 +500,16 @@
     return (
       '  <div class="card" id="org-card">' +
       '    <div class="card-header"><h3 class="card-title"><span class="tip-label" data-tooltip="Só Administradores. As alterações aplicam-se de imediato a todos os utilizadores.">Áreas e Enfermarias</span></h3></div>' +
-      '    <p style="margin:0 0 12px;color:var(--text-muted);font-size:13px;">Altere o nome e a cor das áreas, e crie, renomeie, mude de área ou desative enfermarias. O código de uma enfermaria não pode ser alterado depois de criada (é usado no histórico); para a retirar, desmarque «Ativa». Uma enfermaria só pode ser desativada quando já não tiver pessoas ativas colocadas.</p>' +
-      '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Área</th><th>Nome</th><th>Cor</th><th></th></tr></thead><tbody>' + areaRows + '</tbody></table></div>' +
-      '    <div class="table-wrap" style="margin-top:12px;"><table class="data-table"><thead><tr><th>Código</th><th>Nome</th><th>Área</th><th>Cor</th><th>Ordem</th><th>Estado</th><th></th></tr></thead><tbody>' + sectorRows + '</tbody></table></div>' +
+      '    <p style="margin:0 0 12px;color:var(--text-muted);font-size:13px;">Crie, renomeie ou remova áreas e altere a sua cor; crie, renomeie, mude de área ou desative enfermarias. Uma área só pode ser removida quando nenhuma das suas enfermarias tiver pessoas ativas; ao removê-la, as suas enfermarias ficam inativas e o histórico mantém-se (pode reativá-la mais tarde). O código de uma enfermaria não pode ser alterado depois de criada (é usado no histórico); para a retirar, desmarque «Ativa». Uma enfermaria só pode ser desativada quando já não tiver pessoas ativas colocadas.</p>' +
+      '    <p class="rules-subtitle">Áreas</p>' +
+      '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Área</th><th>Nome</th><th>Cor</th><th>Enfermarias</th><th></th></tr></thead><tbody>' + areaRows + '</tbody></table></div>' +
+      newAreaHtml + removedHtml +
+      '    <p class="rules-subtitle" style="margin-top:18px;">Enfermarias</p>' +
+      '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Código</th><th>Nome</th><th>Área</th><th>Cor</th><th>Ordem</th><th>Estado</th><th></th></tr></thead><tbody>' + sectorRows + '</tbody></table></div>' +
       '    <div class="org-new-sector" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px;">' +
       '      <div class="form-field"><label for="org-new-id">Nova enfermaria: código</label><input type="text" id="org-new-id" class="input" placeholder="ex.: Med. 2-G"></div>' +
       '      <div class="form-field"><label for="org-new-label">Nome</label><input type="text" id="org-new-label" class="input" placeholder="ex.: Med. 2-G"></div>' +
-      '      <div class="form-field"><label for="org-new-area">Área</label><select id="org-new-area" class="input-select">' + areaOpts('A') + '</select></div>' +
+      '      <div class="form-field"><label for="org-new-area">Área</label><select id="org-new-area" class="input-select">' + areaOpts(activeAreas.length ? activeAreas[0].id : '') + '</select></div>' +
       '      <div class="form-field"><label for="org-new-color">Cor</label><input type="color" id="org-new-color" value="#0f766e"></div>' +
       '      <button type="button" class="btn btn-primary btn-sm" id="btn-org-add-sector">Criar enfermaria</button>' +
       '    </div>' +
@@ -531,6 +564,42 @@
         }, 'Enfermaria guardada.');
       });
     });
+    card.querySelectorAll('[data-org-remove-area]').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        var id = btn.getAttribute('data-org-remove-area');
+        var meta = App.getAreaMeta(id);
+        var ok = await App.Modals.openConfirmModal({
+          title: 'Remover área',
+          message: 'Remover a ' + meta.name + '? As suas enfermarias (incluindo a Coordenação) ficam inativas. O histórico mantém-se e a área pode ser reativada mais tarde.',
+          confirmLabel: 'Remover',
+          danger: true
+        });
+        if (!ok) return;
+        run(function () { return App.Store.removeArea(id); }, 'Área removida.');
+      });
+    });
+    card.querySelectorAll('[data-org-restore-area]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-org-restore-area');
+        run(function () { return App.Store.restoreArea(id); }, 'Área reativada. Reative também as enfermarias de que precisar.');
+      });
+    });
+    var addAreaBtn = card.querySelector('#btn-org-add-area');
+    if (addAreaBtn) {
+      addAreaBtn.addEventListener('click', function () {
+        var color = card.querySelector('#org-new-area-color').value;
+        run(function () {
+          return App.Store.saveArea({
+            isNew: true,
+            id: card.querySelector('#org-new-area-id').value,
+            name: card.querySelector('#org-new-area-name').value,
+            color: color,
+            bg: lightBg(color),
+            createCoordination: card.querySelector('#org-new-area-coord').checked
+          });
+        }, 'Área criada.');
+      });
+    }
     var addBtn = card.querySelector('#btn-org-add-sector');
     if (addBtn) {
       addBtn.addEventListener('click', function () {
