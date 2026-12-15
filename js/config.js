@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.5.0',
+    APP_VERSION: '2.6.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-15',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -351,6 +351,38 @@
 
   App.getAreaSectors = function (areaId) {
     return (App.CONFIG.SECTORS || []).filter(function (s) { return s.areaId === areaId; });
+  };
+
+  // Pesquisa por nome (sem acentos nem maiúsculas); também aceita n.º mecanográfico, de aluno ou de Ordem.
+  App.normalizeSearch = function (txt) {
+    return String(txt || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  };
+
+  App.matchesMemberSearch = function (member, query) {
+    var q = App.normalizeSearch(query);
+    if (!q) return true;
+    if (!member) return false;
+    var hay = App.normalizeSearch([App.formatMemberName(member), member.name, member.mecanografico, member.studentNumber, member.omNumber].join(' '));
+    return q.split(/\s+/).every(function (w) { return hay.indexOf(w) >= 0; });
+  };
+
+  // Caixa de pesquisa reutilizável (Internos, Alunos). Mantém o foco e o cursor depois de cada nova pesquisa.
+  App.renderSearchBox = function (id, value, placeholder) {
+    return '<input type="search" class="input" id="' + id + '" placeholder="' + App.escapeHtml(placeholder) + '" aria-label="' + App.escapeHtml(placeholder) + '" value="' + App.escapeHtml(value || '') + '" style="min-width:240px;">';
+  };
+
+  App.bindSearchBox = function (container, id, onChange) {
+    var el = container.querySelector('#' + id);
+    if (!el) return;
+    var timer = null;
+    el.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        onChange(el.value);
+        var again = document.getElementById(id);
+        if (again) { again.focus(); var n = again.value.length; try { again.setSelectionRange(n, n); } catch (e) {} }
+      }, 250);
+    });
   };
 
   App.isInternCategory = function (cat) {

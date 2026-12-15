@@ -8,6 +8,7 @@
     subTab: 'lista', // 'lista' | 'estagios' | 'avaliacoes' | 'mapa'
     ganttYear: D.parseISO(D.todayISO()).getFullYear(),
     ganttSector: 'ALL',
+    search: '',
     areaFilter: App.AreaFilter.create('internos'),
     listSort: { key: 'name', dir: 'asc' },
     ganttCollapsed: {},
@@ -92,6 +93,7 @@
     return App.Store.getInterns().filter(function (m) {
       if (flt.sector !== 'ALL' && m.sector !== flt.sector) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
+      if (!App.matchesMemberSearch(m, ui.search)) return false;
       if (flt.category !== 'ALL' && m.category !== flt.category) return false;
       if (flt.startYear !== 'ALL') {
         var sy = m.internStartDate ? m.internStartDate.slice(0, 4) : '';
@@ -140,6 +142,7 @@
       if (!m) return false;
       if (effSec !== 'ALL' && m.sector !== effSec) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
+      if (!App.matchesMemberSearch(m, ui.search)) return false;
       if (flt.memberId !== 'ALL' && r.memberId !== flt.memberId) return false;
       if (flt.rotationType !== 'ALL' && r.rotationType !== flt.rotationType) return false;
       if (flt.year !== 'ALL') {
@@ -161,6 +164,7 @@
       if (!m) return false;
       if (effSec !== 'ALL' && m.sector !== effSec) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
+      if (!App.matchesMemberSearch(m, ui.search)) return false;
       if (flt.memberId !== 'ALL' && ev.memberId !== flt.memberId) return false;
       if (flt.evaluationType !== 'ALL' && ev.evaluationType !== flt.evaluationType) return false;
       if (flt.residencyYear !== 'ALL' && (ev.residencyYear || '') !== flt.residencyYear) return false;
@@ -183,6 +187,7 @@
       'Ano Início: ' + (ui.filters.startYear === 'ALL' ? 'Todos' : ui.filters.startYear),
       'Estado: ' + (ui.filters.status === 'ALL' ? 'Todos' : (ui.filters.status === 'active' ? 'Ativos' : 'Inativos'))
     ];
+    if (ui.search) parts.push('Pesquisa: ' + ui.search);
     return parts.join('  |  ');
   }
 
@@ -600,6 +605,7 @@
       if (m.active === false) return false;
       if (effGanttSector !== 'ALL' && m.sector !== effGanttSector) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
+      if (!App.matchesMemberSearch(m, ui.search)) return false;
       if (ui.filters.category !== 'ALL' && m.category !== ui.filters.category) return false;
       return App.Store.isMemberActiveInRange(m, yearStart, yearEnd);
     }).sort(function (a, b) {
@@ -734,6 +740,7 @@
         return '<button type="button" class="segmented-btn' + (ui.subTab === t.id ? ' active' : '') + '" data-int-tab="' + t.id + '">' + t.label + '</button>';
       }).join('') +
       '    </div>' +
+      '    ' + App.renderSearchBox('int-search', ui.search, 'Pesquisar interno (nome ou n.º)') +
       '    <span style="font-size:12px;color:var(--text-light);">Sincronização bidirecional: Internos ↔ Equipa · Estágios Externos ↔ Calendários</span>' +
       '  </div>' +
       '</div>'
@@ -774,6 +781,7 @@
   function bind(container, rerender) {
     lastRerender = rerender;
     App.AreaFilter.bind(container, ui.areaFilter, 'int', rerender);
+    App.bindSearchBox(container, 'int-search', function (v) { ui.search = v; rerender(); });
     var dismissBtn = container.querySelector('#ev-alert-dismiss');
     if (dismissBtn) {
       dismissBtn.addEventListener('click', function () {
@@ -800,6 +808,7 @@
     if (fltTutor) fltTutor.addEventListener('change', function () { ui.filters.tutorId = fltTutor.value; rerender(); });
     if (fltStatus) fltStatus.addEventListener('change', function () { ui.filters.status = fltStatus.value; rerender(); });
     if (fltReset) fltReset.addEventListener('click', function () {
+      ui.search = '';
       ui.filters = { sector: 'ALL', category: 'ALL', startYear: 'ALL', tutorId: 'ALL', status: 'active' };
       rerender();
     });

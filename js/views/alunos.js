@@ -8,6 +8,7 @@
     subTab: 'lista', // 'lista' | 'avaliacoes' | 'mapa'
     ganttYear: D.parseISO(D.todayISO()).getFullYear(),
     ganttSector: 'ALL',
+    search: '',
     areaFilter: App.AreaFilter.create('alunos'),
     listSort: { key: 'name', dir: 'asc' },
     ganttCollapsed: {},
@@ -85,6 +86,7 @@
     return App.Store.getStudents().filter(function (m) {
       if (flt.sector !== 'ALL' && m.sector !== flt.sector) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
+      if (!App.matchesMemberSearch(m, ui.search)) return false;
       var sc = (m.medicalSchool || App.CONFIG.DEFAULT_MEDICAL_SCHOOL).trim();
       if (flt.school !== 'ALL' && sc !== flt.school) return false;
       var cy = (m.curricularYear || App.CONFIG.DEFAULT_STUDENT_YEAR).trim();
@@ -123,6 +125,7 @@
       if (!m) return false;
       if (effSec !== 'ALL' && m.sector !== effSec) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
+      if (!App.matchesMemberSearch(m, ui.search)) return false;
       if (flt.memberId !== 'ALL' && ev.memberId !== flt.memberId) return false;
       if (flt.year !== 'ALL' && (!ev.evaluationDate || ev.evaluationDate.slice(0, 4) !== flt.year)) return false;
       if (flt.status && flt.status !== 'ALL') {
@@ -491,6 +494,7 @@
       if (m.active === false) return false;
       if (effGanttSector !== 'ALL' && m.sector !== effGanttSector) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
+      if (!App.matchesMemberSearch(m, ui.search)) return false;
       return App.Store.isMemberActiveInRange(m, yearStart, yearEnd);
     }).sort(function (a, b) {
       var sCmp = a.sector.localeCompare(b.sector, 'pt');
@@ -605,6 +609,7 @@
         return '<button type="button" class="segmented-btn' + (ui.subTab === t.id ? ' active' : '') + '" data-stu-tab="' + t.id + '">' + t.label + '</button>';
       }).join('') +
       '    </div>' +
+      '    ' + App.renderSearchBox('stu-search', ui.search, 'Pesquisar aluno (nome ou n.º)') +
       '    <span style="font-size:12px;color:var(--text-light);">Sincronização bidirecional: Alunos ↔ Equipa · Excluídos dos alertas de cobertura</span>' +
       '  </div>' +
       '</div>'
@@ -644,6 +649,7 @@
   function bind(container, rerender) {
     lastRerender = rerender;
     App.AreaFilter.bind(container, ui.areaFilter, 'stu', rerender);
+    App.bindSearchBox(container, 'stu-search', function (v) { ui.search = v; rerender(); });
     var dismissBtn = container.querySelector('#sev-alert-dismiss');
     if (dismissBtn) {
       dismissBtn.addEventListener('click', function () {
@@ -670,6 +676,7 @@
     if (fltTutor) fltTutor.addEventListener('change', function () { ui.filters.tutorId = fltTutor.value; rerender(); });
     if (fltStatus) fltStatus.addEventListener('change', function () { ui.filters.status = fltStatus.value; rerender(); });
     if (fltReset) fltReset.addEventListener('click', function () {
+      ui.search = '';
       ui.filters = { sector: 'ALL', school: 'ALL', curricularYear: 'ALL', tutorId: 'ALL', status: 'active' };
       rerender();
     });
