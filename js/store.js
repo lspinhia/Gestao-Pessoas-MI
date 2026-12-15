@@ -269,7 +269,8 @@
       actorId: actorId,
       actorName: actor ? App.formatMemberName(actor) : 'Sistema',
       actorRole: actor ? (actor.role || '') : '',
-      sector: sector || (actor ? actor.sector : '') || '',
+      // Alterações gerais de um Administrador (sem enfermaria) ficam sem área: só os Administradores as vêem.
+      sector: sector || (actor && actor.role !== 'administrador' ? actor.sector : '') || '',
       action: action,
       entityType: entityType,
       entityId: entityId || null,
@@ -2435,7 +2436,7 @@
       var myArea = getUserArea(user);
       return (state.auditLogs || []).filter(function (entry) {
         var area = entry && (entry.area || App.getSectorArea(entry.sector));
-        return entry && area === myArea && entry.actorRole !== 'administrador';
+        return entry && !!area && area === myArea;
       });
     }
     if (user.role === 'gestor_sector') {
@@ -2602,6 +2603,7 @@
     memberInArea: memberInArea,
     getServiceOverview: getServiceOverview,
     getOrganization: getOrganization,
+    notifyChange: notify,
     saveArea: saveArea,
     removeArea: removeArea,
     restoreArea: restoreArea,

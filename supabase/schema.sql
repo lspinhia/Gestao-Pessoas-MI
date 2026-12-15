@@ -124,7 +124,9 @@ create table if not exists public.coverage_rules (
 create table if not exists public.app_settings (
   id integer primary key default 1 check (id = 1),
   custom_holidays jsonb not null default '[]'::jsonb,
-  alert_only_working_days boolean not null default true
+  alert_only_working_days boolean not null default true,
+  last_backup_at timestamptz,                -- última cópia de segurança completa (Administrador)
+  last_backup_by text not null default ''
 );
 insert into public.app_settings (id) values (1) on conflict (id) do nothing;
 
@@ -324,6 +326,25 @@ returns boolean language sql stable security definer set search_path = '' as $$
       and exists (select 1 from public.members m where m.id = p_member and private.is_dir_sector(m.sector))
     );
 $$;
+
+-- Última cópia de segurança completa do Serviço (v2.7.0)
+create or replace function public.record_service_backup()
+returns timestamptz language plpgsql security definer set search_path = '' as $$
+declare
+  v_name text;
+  v_now timestamptz := now();
+begin
+  if not (select private.is_admin()) then
+    raise exception 'Apenas um Administrador regista cópias de segurança completas.' using errcode = '42501';
+  end if;
+  select trim(coalesce(name, '')) into v_name from public.members where user_id = auth.uid() and active = true limit 1;
+  insert into public.app_settings (id) values (1) on conflict (id) do nothing;
+  update public.app_settings set last_backup_at = v_now, last_backup_by = coalesce(v_name, '') where id = 1;
+  return v_now;
+end;
+$$;
+revoke execute on function public.record_service_backup() from public, anon;
+grant execute on function public.record_service_backup() to authenticated;
 
 revoke all on schema private from public, anon;
 grant usage on schema private to authenticated;
@@ -806,7 +827,7 @@ $$;
 create policy audit_logs_select on public.audit_logs for select to authenticated
   using (
     (select private.is_admin())
-    or ((select private.get_my_role()) = 'coordenador' and area = (select private.get_my_area()) and actor_role <> 'administrador')
+    or ((select private.get_my_role()) = 'coordenador' and area <> '' and area = (select private.get_my_area()))
     or (
       (select private.get_my_role()) = 'gestor_sector'
       and actor_role not in ('administrador', 'coordenador')
@@ -868,8 +889,11 @@ begin
   end;
   new.actor_role := v_m.role;
   -- A enfermaria (e a área) do registo é a da pessoa afectada quando indicada; senão a de quem regista.
-  if new.sector is null or new.sector = '' or v_m.role not in ('administrador', 'coordenador') then
+  -- Alterações gerais de um Administrador (sem enfermaria) ficam sem área: só os Administradores as vêem.
+  if v_m.role not in ('administrador', 'coordenador') then
     new.sector := v_m.sector;
+  elsif new.sector is null or new.sector = '' then
+    new.sector := case when v_m.role = 'administrador' then '' else v_m.sector end;
   end if;
   select area_id into v_area from public.sectors where id = new.sector;
   new.area := coalesce(v_area, '');

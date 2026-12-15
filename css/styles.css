@@ -2960,3 +2960,9 @@ body.login-gate-open { overflow: hidden; }
 .settings-tabs { flex-wrap: wrap; }
 
 .org-area-badge { width: 22px; height: 22px; vertical-align: middle; object-fit: contain; }
+
+.backup-banner {
+  background: var(--warning-soft, #fef3c7);
+  border-color: var(--warning, #d97706);
+}
+.update-banner-text strong + strong { font-weight: 700; }

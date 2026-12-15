@@ -1252,6 +1252,50 @@ async function testCreateAndRemoveAreas() {
 
 }
 
+async function testBackupWarningAndAdminAudit() {
+  const box = createAppSandbox();
+  box.load('js/backup.js');
+  const App = box.sandbox.App;
+  const S = App.Store;
+  const st = S.getState();
+  st.members = [
+    { id: 'dir', userId: 'u-dir', name: 'Director', sector: 'Direção', category: 'Especialista', role: 'administrador', active: true },
+    { id: 'cA', userId: 'u-ca', name: 'Coord A', sector: 'Coord. A', category: 'Especialista', role: 'coordenador', active: true },
+    { id: 'cC', userId: 'u-cc', name: 'Coord C', sector: 'Coord. C', category: 'Especialista', role: 'coordenador', active: true }
+  ];
+  st.mode = 'cloud';
+  st.cloudUser = { id: 'u-dir' };
+  st.settings = Object.assign({}, st.settings, { lastBackupAt: null });
+  const recorded = [];
+  App.Cloud = { isConfigured: () => true, isSdkAvailable: () => true, recordServiceBackup: async () => { recorded.push(1); return new Date().toISOString(); }, insertAuditLog: async () => {} };
+  assert(App.Backup.needsAdminWarning(), 'Administrator warned when there is no service backup');
+  st.settings.lastBackupAt = new Date(Date.now() - 8 * 86400000).toISOString();
+  assert(App.Backup.needsAdminWarning(), 'Administrator warned after 7 days');
+  st.settings.lastBackupAt = new Date(Date.now() - 2 * 86400000).toISOString();
+  assert(!App.Backup.needsAdminWarning(), 'No warning with a recent service backup');
+  st.settings.lastBackupAt = null;
+  App.UI = { toast: function () {} };
+  box.sandbox.desktopBridge = { saveBackup: async function (name) { return { ok: true, path: 'C:\\' + name }; } };
+  await App.Backup.maybeRunWeekly({ force: true });
+  assert.strictEqual(recorded.length, 1, 'Administrator backup is recorded for the whole Service');
+  assert(!App.Backup.needsAdminWarning(), 'Warning cleared after backup');
+  st.cloudUser = { id: 'u-ca' };
+  assert(!App.Backup.needsAdminWarning(), 'Coordinators never get the Service backup warning');
+
+  // Auditoria: o Coordenador vê o que o Administrador alterou na sua área, mas não as alterações gerais
+  st.auditLogs = [];
+  st.cloudUser = { id: 'u-dir' };
+  st.auditLogs.push(
+    { id: 'a1', actorRole: 'administrador', sector: 'Med. 3-B', area: 'A', summary: 'admin 3-B' },
+    { id: 'a2', actorRole: 'administrador', sector: '', area: '', summary: 'admin geral' },
+    { id: 'a3', actorRole: 'administrador', sector: 'Med. 1-D', area: 'C', summary: 'admin 1-D' }
+  );
+  st.cloudUser = { id: 'u-ca' };
+  assert.deepStrictEqual(Array.from(S.getVisibleAuditLogs()).map(e => e.id), ['a1'], 'Coord A sees admin changes in Área A only');
+  st.cloudUser = { id: 'u-dir' };
+  assert.strictEqual(S.getVisibleAuditLogs().length, 3, 'Administrator sees everything');
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -1268,7 +1312,8 @@ const tests = [
   ['Security (sign-up rules, audit, bundled SDK), weekly backup and privacy notice', testSecurityBackupAndPrivacy],
   ['Service areas, area coordinators, administrators and placements by period', testServiceAreasAndAssignments],
   ['Area filters (memory), placement history in counts, Service view privacy and 2.3.0 texts', testAreaFilterHistoryAndServiceView],
-  ['Create, remove and reactivate areas (Administrators)', testCreateAndRemoveAreas]
+  ['Create, remove and reactivate areas (Administrators)', testCreateAndRemoveAreas],
+  ['Service backup warning (Administrators) and admin changes in coordinators\' audit', testBackupWarningAndAdminAudit]
 ];
 
 (async function runAll() {

@@ -597,7 +597,9 @@
       coverageRules: (results[2].data || []).map(mapRuleFromDb),
       settings: {
         customHolidays: (settingsRow && settingsRow.custom_holidays) || [],
-        alertOnlyWorkingDays: settingsRow ? settingsRow.alert_only_working_days !== false : true
+        alertOnlyWorkingDays: settingsRow ? settingsRow.alert_only_working_days !== false : true,
+        lastBackupAt: (settingsRow && settingsRow.last_backup_at) || null,
+        lastBackupBy: (settingsRow && settingsRow.last_backup_by) || ''
       }
     };
   }
@@ -693,6 +695,14 @@
     } catch (err) {
       return null;
     }
+  }
+
+  // Regista no Supabase a última cópia de segurança completa (só Administradores; v2.7.0).
+  async function recordServiceBackup() {
+    var sb = getClient();
+    var res = await sb.rpc('record_service_backup');
+    if (res.error) throw res.error;
+    return res.data;
   }
 
   async function saveSettings(settings) {
@@ -811,6 +821,7 @@
     upsertCoverageRule: upsertCoverageRule,
     insertAuditLog: insertAuditLog,
     saveSettings: saveSettings,
+    recordServiceBackup: recordServiceBackup,
     pushLocalDataToCloud: pushLocalDataToCloud,
     subscribeRealtime: subscribeRealtime,
     unsubscribeRealtime: unsubscribeRealtime

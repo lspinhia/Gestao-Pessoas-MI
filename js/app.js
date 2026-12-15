@@ -254,6 +254,55 @@
     return 0;
   }
 
+  // Aviso ao Administrador quando a última cópia de segurança completa do Serviço tem mais de 7 dias (v2.7.0).
+  var BACKUP_BANNER_DISMISS_KEY = 'gpmi_backup_banner_dismissed_v1';
+  function updateBackupBanner() {
+    var existing = document.getElementById('app-backup-banner');
+    var dismissed = false;
+    try { dismissed = global.sessionStorage.getItem(BACKUP_BANNER_DISMISS_KEY) === '1'; } catch (e) {}
+    var show = !dismissed && App.Backup && typeof App.Backup.needsAdminWarning === 'function' && App.Backup.needsAdminWarning();
+    if (!show) {
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+      return;
+    }
+    var main = document.getElementById('main-content');
+    var parent = main ? main.parentNode : null;
+    if (!parent) return;
+    var last = App.Backup.getServiceLastBackup();
+    var state = App.Store.getState();
+    var days = last ? Math.floor((Date.now() - Date.parse(last)) / 86400000) : null;
+    var by = state.settings && state.settings.lastBackupBy ? ' (feita por ' + App.escapeHtml(state.settings.lastBackupBy) + ')' : '';
+    var text = last
+      ? 'A última cópia de segurança completa do Serviço foi há <strong>' + days + ' dias</strong>' + by + '.'
+      : 'Ainda não há registo de nenhuma cópia de segurança completa do Serviço.';
+    var html =
+      '<div class="update-banner-text"><strong>Cópia de segurança em atraso.</strong> ' + text +
+      ' <span>O plano gratuito do Supabase não guarda cópias diárias.</span></div>' +
+      '<div class="update-banner-actions">' +
+      '  <button type="button" class="btn btn-primary btn-xs" id="btn-backup-banner-now">Fazer cópia agora</button>' +
+      '  <button type="button" class="btn btn-ghost btn-xs" id="btn-dismiss-backup-banner" aria-label="Dispensar aviso">✕</button>' +
+      '</div>';
+    if (existing) {
+      if (existing.getAttribute('data-html') === html) return;
+    } else {
+      existing = document.createElement('div');
+      existing.id = 'app-backup-banner';
+      existing.className = 'update-banner backup-banner no-print';
+      existing.setAttribute('role', 'status');
+      parent.insertBefore(existing, main);
+    }
+    existing.setAttribute('data-html', html);
+    existing.innerHTML = html;
+    document.getElementById('btn-backup-banner-now').addEventListener('click', async function () {
+      var res = await App.Backup.maybeRunWeekly({ force: true });
+      if (res) updateBackupBanner();
+    });
+    document.getElementById('btn-dismiss-backup-banner').addEventListener('click', function () {
+      try { global.sessionStorage.setItem(BACKUP_BANNER_DISMISS_KEY, '1'); } catch (e) {}
+      updateBackupBanner();
+    });
+  }
+
   function showUpdateBanner(newVersion, releaseUrl) {
     if (!newVersion) return;
     var main = document.getElementById('main-content');
@@ -1090,6 +1139,7 @@
     bindLoginGate();
     initSegmentedAria();
     App.Store.subscribe(updateLoginGate);
+    App.Store.subscribe(updateBackupBanner);
     Promise.resolve(App.Store.init()).then(function () {
       storeReady = true;
       updateLoginGate();

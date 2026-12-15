@@ -92,6 +92,45 @@
     }
   }
 
+  // Em Modo Cloud, uma cópia feita por um Administrador é completa: regista-se para todo o Serviço.
+  async function recordServiceBackup(state, when) {
+    if (state.mode !== 'cloud') return;
+    var user = App.Store.getCurrentUser ? App.Store.getCurrentUser() : null;
+    if (!user || user.role !== 'administrador') return;
+    try {
+      if (App.Cloud && typeof App.Cloud.recordServiceBackup === 'function') await App.Cloud.recordServiceBackup();
+      state.settings = Object.assign({}, state.settings, { lastBackupAt: when.toISOString(), lastBackupBy: user.name || '' });
+      if (typeof App.Store.notifyChange === 'function') App.Store.notifyChange();
+    } catch (e) {
+      // A base de dados pode ainda não ter a actualização 2.7.0: o aviso continua baseado neste dispositivo.
+    }
+  }
+
+  // Última cópia completa conhecida: a do Serviço (Cloud) ou, se mais recente, a deste dispositivo.
+  function getServiceLastBackup(state) {
+    var st = state || (App.Store && App.Store.getState());
+    if (!st) return null;
+    var candidates = [getLastBackup(st.mode)];
+    if (st.mode === 'cloud' && st.settings && st.settings.lastBackupAt) candidates.push(st.settings.lastBackupAt);
+    var best = null;
+    candidates.forEach(function (c) {
+      var ms = c ? Date.parse(c) : NaN;
+      if (isFinite(ms) && (!best || ms > Date.parse(best))) best = c;
+    });
+    return best;
+  }
+
+  // Aviso ao Administrador: sem cópia completa há mais de 7 dias (ou nunca).
+  function needsAdminWarning(state, nowMs) {
+    var st = state || (App.Store && App.Store.getState());
+    if (!st || st.mode !== 'cloud' || running) return false;
+    var user = App.Store.getCurrentUser ? App.Store.getCurrentUser() : null;
+    if (!user || user.role !== 'administrador' || st.cloudProfileLinked === false) return false;
+    var last = getServiceLastBackup(st);
+    if (!last) return true;
+    return ((nowMs || Date.now()) - Date.parse(last)) >= INTERVAL_DAYS * DAY_MS;
+  }
+
   async function maybeRunWeekly(options) {
     var opts = options || {};
     if (running || !App.Store) return null;
@@ -106,6 +145,7 @@
       var meta = readMeta();
       meta[state.mode === 'cloud' ? 'cloud' : 'local'] = now.toISOString();
       writeMeta(meta);
+      await recordServiceBackup(state, now);
       if (result.desktop) {
         notify('Cópia de segurança semanal guardada automaticamente em: ' + result.location, 'success');
       } else {
@@ -126,6 +166,8 @@
     getLastBackup: getLastBackup,
     isDue: isDue,
     isEligible: isEligible,
+    getServiceLastBackup: getServiceLastBackup,
+    needsAdminWarning: needsAdminWarning,
     buildFilename: buildFilename,
     maybeRunWeekly: maybeRunWeekly
   };

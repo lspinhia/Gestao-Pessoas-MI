@@ -69,6 +69,8 @@
           'Colocações por período: cada pessoa tem um histórico de colocações (enfermaria e datas), editável na sua ficha. Quando alguém muda de enfermaria ou de área, os calendários, as análises e as exportações contam-na na enfermaria em que estava em cada dia; o coordenador da área anterior continua a ver o período em que a pessoa lá esteve.',
           'Direção e Coordenações: quem pertence à Direção ou a uma Coordenação vê, só para consulta, as pessoas e as ausências da Direção e de todas as Coordenações; os restantes membros não vêem esta informação. Cada coordenador edita apenas a sua área, exceto se tiver também o perfil de Administrador. Nas Regras de Cobertura, a Direção e as Coordenações têm uma única regra conjunta (mínimo de presentes, sem categorias), definida pelos Administradores.',
           'Áreas e Enfermarias (Definições & Cloud, só Administradores): criar uma área nova (com código, nome, cor e, opcionalmente, a respetiva Coordenação), alterar o nome e a cor, ou remover uma área. Uma área só pode ser removida quando nenhuma das suas enfermarias tiver pessoas ativas; as suas enfermarias ficam então inativas, o histórico mantém-se e a área pode ser reativada mais tarde.',
+          'Pesquisa: em Equipa, Internos e Alunos há uma caixa de pesquisa por nome (sem distinguir acentos nem maiúsculas), que também aceita o n.º mecanográfico ou de aluno; em Internos e Alunos aplica-se a todas as tabelas do separador.',
+          'Cópias de segurança: o plano gratuito do Supabase não guarda cópias diárias. A app faz uma cópia semanal automática; se a última cópia completa do Serviço (feita por um Administrador) tiver mais de 7 dias, os Administradores vêem um aviso com o botão «Fazer cópia agora».',
           'Botões de área: em Equipa, Calendários, Internos, Alunos, Aprovações e Análises, os botões Todas, um por cada área e Direção/Coordenações filtram a vista; «Por enfermaria» desdobra a área nas suas enfermarias. A escolha fica memorizada neste dispositivo.',
           'Vista Serviço (Administradores e Coordenadores): ausências aprovadas por área (com o primeiro cartão para a Direção e as Coordenações) e painel de Cobertura por área, com os presentes em cada dia útil e alerta a vermelho quando uma enfermaria fica abaixo do mínimo definido nas Regras de Cobertura.'
         ]
@@ -159,7 +161,7 @@
         title: 'Definições, Cobertura Mínima, Feriados e Backups',
         summary: 'Configuração de mínimos por sector, feriados multi-ano e cópias de segurança.',
         paragraphs: [
-          'Em Definições & Cloud os Administradores configuram as regras gerais (feriados, áreas e enfermarias) e a sincronização na Cloud; cada Coordenador de Área define as regras de cobertura da sua área.'
+          'Em Definições & Cloud os Administradores configuram as regras gerais (feriados, áreas e enfermarias) e a sincronização na Cloud; cada Coordenador de Área define as regras de cobertura da sua área. No registo de alterações, cada Coordenador vê também o que os Administradores alteraram na sua área.'
         ],
         bullets: [
           'Regras de Cobertura Mínima: matriz editável por Sector (' + sectorList + ') x Categoria (Esp., IFE, IFG, Outro e Mín. Total). A categoria Aluno é excluída dos alertas e contagens de cobertura mínima, mantendo-se nos calendários e análises. Quando algum valor fica abaixo do mínimo configurado, surgem alertas visuais nos calendários e aprovações.',

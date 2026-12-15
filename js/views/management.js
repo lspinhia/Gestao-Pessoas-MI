@@ -903,7 +903,8 @@
       : 'Em Modo Local, é criada sempre que existam dados neste dispositivo.';
     return '<div class="banner banner-info" style="margin:0 0 12px;font-size:12.5px;">' +
       '<div><strong>Cópia de segurança automática semanal:</strong> de 7 em 7 dias, ao abrir a aplicação, é guardada automaticamente uma cópia JSON ' + App.escapeHtml(where) + '. ' + App.escapeHtml(who) +
-      ' Última cópia automática: <strong>' + App.escapeHtml(formatBackupDate(App.Backup.getLastBackup(state.mode))) + '</strong>. ' +
+      ' Última cópia automática neste dispositivo: <strong>' + App.escapeHtml(formatBackupDate(App.Backup.getLastBackup(state.mode))) + '</strong>. ' +
+      (state.mode === 'cloud' && App.Backup.getServiceLastBackup ? 'Última cópia completa do Serviço (feita por um Administrador): <strong>' + App.escapeHtml(formatBackupDate(state.settings && state.settings.lastBackupAt)) + '</strong>' + (state.settings && state.settings.lastBackupBy ? ', por ' + App.escapeHtml(state.settings.lastBackupBy) : '') + '. Se passarem mais de 7 dias, os Administradores recebem um aviso. ' : '') +
       'Os ficheiros contêm dados pessoais: guarde-os em local seguro e não os partilhe.</div>' +
       '</div>';
   }
