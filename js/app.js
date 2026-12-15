@@ -664,9 +664,11 @@
     var areaBadge = document.getElementById('sidebar-area-badge');
     var areaBadgeImg = document.getElementById('sidebar-area-badge-img');
     if (areaBadge && areaBadgeImg) {
+      // Símbolo do Serviço de MI sempre visível; emblema da área por baixo, quando a pessoa tem área.
       var myAreaMeta = App.getAreaMeta(App.getSectorArea(user.sector));
       var showBadge = hasAccess && !!myAreaMeta.badge;
-      areaBadge.classList.toggle('hidden', !showBadge);
+      areaBadge.classList.toggle('hidden', !hasAccess);
+      areaBadgeImg.classList.toggle('hidden', !showBadge);
       if (showBadge && areaBadgeImg.getAttribute('src') !== myAreaMeta.badge) {
         areaBadgeImg.setAttribute('src', myAreaMeta.badge);
         areaBadgeImg.setAttribute('alt', myAreaMeta.name);

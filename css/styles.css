@@ -2601,8 +2601,34 @@ a.btn {
 .sidebar-brand-badge {
   margin-top: 16px;
   display: flex;
+  flex-direction: column;
   justify-content: center;
   align-items: center;
+  gap: 12px;
+}
+
+.sidebar-service-icon {
+  width: 96px;
+  height: 96px;
+  border-radius: 22px;
+  display: block;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.cal-area-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.team-area-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: 0;
 }
 
 .sidebar-area-icon {
@@ -2819,6 +2845,14 @@ a.btn {
   width: 44px;
   height: 44px;
   border-radius: 50%;
+}
+
+.servico-area-wide {
+  grid-column: 1 / -1;
+}
+
+.servico-area-badge-square {
+  border-radius: 10px;
 }
 
 .servico-kpis {

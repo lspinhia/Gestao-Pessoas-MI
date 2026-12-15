@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.0.0',
+    APP_VERSION: '2.1.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-15',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -297,6 +297,23 @@
   App.getAreaMeta = function (areaId) {
     return (App.CONFIG.AREAS || []).find(function (a) { return a.id === areaId; }) ||
       { id: areaId || '', name: areaId ? 'Área ' + areaId : 'Direção do Serviço', color: '#475569', badge: '' };
+  };
+
+  // Grupo de um sector para os botões de área: 'A'..'D', ou 'DIR' para coordenações e Direção.
+  App.getSectorGroupKey = function (sectorId) {
+    var meta = (App.CONFIG.SECTORS || []).find(function (s) { return s.id === sectorId; });
+    if (!meta || meta.isCoordination || !meta.areaId) return 'DIR';
+    return meta.areaId;
+  };
+
+  // Botões de área (só os grupos com sectores na lista dada).
+  App.getAreaGroupButtons = function (sectors) {
+    var keys = {};
+    (sectors || []).forEach(function (s) { keys[App.getSectorGroupKey(s.id)] = true; });
+    var list = (App.CONFIG.AREAS || []).filter(function (a) { return keys[a.id]; })
+      .map(function (a) { return { id: a.id, label: a.name, color: a.color }; });
+    if (keys.DIR) list.push({ id: 'DIR', label: 'Coordenação/Direção', color: '#475569' });
+    return list;
   };
 
   App.getAreaSectors = function (areaId) {

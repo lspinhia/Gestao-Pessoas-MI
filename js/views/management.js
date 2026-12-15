@@ -8,12 +8,19 @@
   var aboutSubTab = 'resumo'; // 'resumo' | 'manual'
 
   var teamFilters = {
+    area: 'ALL', // 'ALL' | 'A'..'D' | 'DIR' (Coordenação/Direção)
     sector: 'ALL',
     category: 'ALL',
     role: 'ALL',
     specialty: 'ALL',
     status: 'ALL' // 'ALL' | 'active' | 'inactive'
   };
+
+  function teamAreaKey(sectorId) { return App.getSectorGroupKey(sectorId); }
+
+  function getTeamAreaButtons() {
+    return App.getAreaGroupButtons(App.Store.Permissions.getVisibleSectors());
+  }
 
   function getFilteredTeamMembers(flt) {
     flt = flt || teamFilters;
@@ -22,6 +29,7 @@
     return App.Store.getState().members.filter(function (m) {
       if (!App.Store.Permissions.canViewMember(m)) return false;
       if (effSec && effSec !== 'ALL' && m.sector !== effSec) return false;
+      if (flt.area && flt.area !== 'ALL' && teamAreaKey(m.sector) !== flt.area) return false;
       if (flt.category && flt.category !== 'ALL' && m.category !== flt.category) return false;
       if (flt.role && flt.role !== 'ALL' && m.role !== flt.role) return false;
       var spec = m.specialty || App.CONFIG.DEFAULT_SPECIALTY;
@@ -36,7 +44,9 @@
     flt = flt || teamFilters;
     var visibleSectors = App.Store.Permissions.getVisibleSectors();
     var effSec = visibleSectors.length === 1 ? visibleSectors[0].id : (flt.sector || 'ALL');
+    var areaLabel = flt.area === 'DIR' ? 'Coordenação/Direção' : (flt.area && flt.area !== 'ALL' ? App.getAreaMeta(flt.area).name : 'Todas');
     var parts = [
+      'Área: ' + areaLabel,
       'Sector: ' + (effSec === 'ALL' ? 'Todos' : effSec),
       'Categoria: ' + (flt.category === 'ALL' ? 'Todas' : flt.category),
       'Função: ' + (flt.role === 'ALL' ? 'Todas' : ((App.CONFIG.ROLES[flt.role] && App.CONFIG.ROLES[flt.role].label) || flt.role)),
@@ -252,10 +262,14 @@
       );
     }
 
+    var teamAreaButtons = getTeamAreaButtons();
+    if (teamFilters.area !== 'ALL' && !teamAreaButtons.some(function (a) { return a.id === teamFilters.area; })) teamFilters.area = 'ALL';
     var effTeamSec = visibleSectors.length === 1 ? visibleSectors[0].id : teamFilters.sector;
     var sectorOpts = visibleSectors.length === 1
       ? '<option value="' + App.escapeHtml(visibleSectors[0].id) + '" selected>' + App.escapeHtml(visibleSectors[0].label) + '</option>'
-      : '<option value="ALL">Todos os Sectores</option>' + visibleSectors.map(function (s) {
+      : '<option value="ALL">Todos os Sectores</option>' + visibleSectors.filter(function (s) {
+          return !teamFilters.area || teamFilters.area === 'ALL' || teamAreaKey(s.id) === teamFilters.area;
+        }).map(function (s) {
           return '<option value="' + App.escapeHtml(s.id) + '"' + (effTeamSec === s.id ? ' selected' : '') + '>' + App.escapeHtml(s.label) + '</option>';
         }).join('');
 
@@ -345,6 +359,15 @@
       (canManage ? '<button type="button" class="btn btn-primary btn-sm" id="btn-add-member">+ Adicionar Membro</button>' : '') +
       '      </div>' +
       '    </div>' +
+      (teamAreaButtons.length > 1
+        ? '    <div class="segmented team-area-seg no-print" role="group" aria-label="Filtrar por área" style="margin-bottom:10px;">' +
+          '<button type="button" class="segmented-btn' + (teamFilters.area === 'ALL' ? ' active' : '') + '" data-team-area="ALL">Todas</button>' +
+          teamAreaButtons.map(function (a) {
+            return '<button type="button" class="segmented-btn' + (teamFilters.area === a.id ? ' active' : '') + '" data-team-area="' + App.escapeHtml(a.id) + '">' +
+              '<span class="team-area-dot" style="background:' + App.escapeHtml(a.color) + ';"></span>' + App.escapeHtml(a.label) + '</button>';
+          }).join('') +
+          '</div>'
+        : '') +
       '    <div class="filters-row no-print" style="margin-bottom:12px;">' +
       '      <select class="input-select" id="team-sector-flt" aria-label="Filtrar por sector">' + sectorOpts + '</select>' +
       '      <select class="input-select" id="team-cat-flt" aria-label="Filtrar por categoria">' + catOpts + '</select>' +
@@ -880,13 +903,22 @@
     var fltStatus = container.querySelector('#team-status-flt');
     var fltReset = container.querySelector('#team-flt-reset');
 
+    Array.prototype.forEach.call(container.querySelectorAll('[data-team-area]'), function (btn) {
+      btn.addEventListener('click', function () {
+        teamFilters.area = btn.getAttribute('data-team-area');
+        if (teamFilters.sector !== 'ALL' && teamFilters.area !== 'ALL' && teamAreaKey(teamFilters.sector) !== teamFilters.area) {
+          teamFilters.sector = 'ALL';
+        }
+        rerender();
+      });
+    });
     if (fltSec) fltSec.addEventListener('change', function () { teamFilters.sector = fltSec.value; rerender(); });
     if (fltCat) fltCat.addEventListener('change', function () { teamFilters.category = fltCat.value; rerender(); });
     if (fltRole) fltRole.addEventListener('change', function () { teamFilters.role = fltRole.value; rerender(); });
     if (fltSpec) fltSpec.addEventListener('change', function () { teamFilters.specialty = fltSpec.value; rerender(); });
     if (fltStatus) fltStatus.addEventListener('change', function () { teamFilters.status = fltStatus.value; rerender(); });
     if (fltReset) fltReset.addEventListener('click', function () {
-      teamFilters = { sector: 'ALL', category: 'ALL', role: 'ALL', specialty: 'ALL', status: 'ALL' };
+      teamFilters = { area: 'ALL', sector: 'ALL', category: 'ALL', role: 'ALL', specialty: 'ALL', status: 'ALL' };
       rerender();
     });
 

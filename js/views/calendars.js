@@ -20,6 +20,8 @@
     alertsCollapsed: false,
     listYearScope: 'all', // 'all' | 'year'
     anchorDate: D.todayISO(),
+    calArea: 'ALL', // 'ALL' | 'A'..'D' | 'DIR'
+    showSectorPills: false,
     filters: {
       sectors: ALL_SECTOR_IDS.slice(),
       category: 'ALL',
@@ -119,8 +121,14 @@
     var visibleSectors = App.Store.Permissions.getVisibleSectors();
     var activeSectors = getNormalizedSectorsFilter();
     if (visibleSectors.length > 1 && activeSectors.length !== visibleSectors.length) {
-      var secLabel = activeSectors.length === 0 ? 'Nenhum' : activeSectors.join(', ');
-      chips.push({ key: 'sectors', label: 'Sectores: ' + secLabel });
+      var areaIds = ui.calArea === 'ALL' ? [] : visibleSectors.filter(function (s) { return App.getSectorGroupKey(s.id) === ui.calArea; }).map(function (s) { return s.id; });
+      var wholeArea = areaIds.length && areaIds.length === activeSectors.length && areaIds.every(function (id) { return activeSectors.indexOf(id) >= 0; });
+      if (wholeArea) {
+        chips.push({ key: 'sectors', label: ui.calArea === 'DIR' ? 'Coordenação/Direção' : App.getAreaMeta(ui.calArea).name });
+      } else {
+        var secLabel = activeSectors.length === 0 ? 'Nenhum' : activeSectors.join(', ');
+        chips.push({ key: 'sectors', label: 'Sectores: ' + secLabel });
+      }
     }
     if (ui.filters.category !== 'ALL') {
       var cMeta = App.getCategoryMeta(ui.filters.category);
@@ -149,6 +157,7 @@
   }
 
   function resetAllFilters() {
+    ui.calArea = 'ALL';
     ui.filters = {
       sectors: getVisibleSectorIds(),
       category: 'ALL',
@@ -162,7 +171,7 @@
   }
 
   function clearSingleFilter(key) {
-    if (key === 'sectors') ui.filters.sectors = getVisibleSectorIds();
+    if (key === 'sectors') { ui.filters.sectors = getVisibleSectorIds(); ui.calArea = 'ALL'; }
     else if (key === 'category') ui.filters.category = 'ALL';
     else if (key === 'member') ui.filters.memberId = 'ALL';
     else if (key === 'reason') ui.filters.reason = 'ALL';
@@ -357,13 +366,28 @@
 
     var sectorChecksHtml = '';
     if (visibleSectors.length > 1) {
-      var allSectorsChecked = activeSectors.length === visibleSectors.length;
-      sectorChecksHtml = (
-        '<div class="sector-checks" role="group" aria-label="Sectores">' +
+      var areaButtons = App.getAreaGroupButtons(visibleSectors);
+      if (ui.calArea !== 'ALL' && !areaButtons.some(function (a) { return a.id === ui.calArea; })) ui.calArea = 'ALL';
+      var pillSectors = ui.calArea === 'ALL' ? visibleSectors : visibleSectors.filter(function (s) { return App.getSectorGroupKey(s.id) === ui.calArea; });
+      var allSectorsChecked = pillSectors.every(function (s) { return activeSectors.indexOf(s.id) >= 0; });
+      var areaSeg = areaButtons.length > 1
+        ? '<div class="segmented cal-area-seg" role="group" aria-label="Filtrar por área">' +
+          '<button type="button" class="segmented-btn' + (ui.calArea === 'ALL' ? ' active' : '') + '" data-cal-area="ALL">Todas</button>' +
+          areaButtons.map(function (a) {
+            return '<button type="button" class="segmented-btn' + (ui.calArea === a.id ? ' active' : '') + '" data-cal-area="' + App.escapeHtml(a.id) + '">' +
+              '<span class="team-area-dot" style="background:' + App.escapeHtml(a.color) + ';"></span>' + App.escapeHtml(a.label) + '</button>';
+          }).join('') +
+          '</div>'
+        : '';
+      var partial = !allSectorsChecked;
+      var toggleBtn = '<button type="button" class="btn btn-ghost btn-sm" id="flt-sec-toggle" aria-expanded="' + (ui.showSectorPills ? 'true' : 'false') + '">' +
+        (ui.showSectorPills ? 'Ocultar enfermarias ▴' : 'Por enfermaria ▾') + (partial && !ui.showSectorPills ? ' •' : '') + '</button>';
+      var pills = !ui.showSectorPills ? '' : (
+        '<div class="sector-checks" role="group" aria-label="Enfermarias">' +
         '  <label class="sector-check-pill' + (allSectorsChecked ? ' checked' : '') + '">' +
-        '    <input type="checkbox" id="flt-sec-all"' + (allSectorsChecked ? ' checked' : '') + '> Todos' +
+        '    <input type="checkbox" id="flt-sec-all"' + (allSectorsChecked ? ' checked' : '') + '> Todas' +
         '  </label>' +
-        visibleSectors.map(function (s) {
+        pillSectors.map(function (s) {
           var checked = activeSectors.indexOf(s.id) >= 0;
           return (
             '<label class="sector-check-pill' + (checked ? ' checked' : '') + '">' +
@@ -373,6 +397,7 @@
         }).join('') +
         '</div>'
       );
+      sectorChecksHtml = '<div class="cal-area-filter">' + areaSeg + toggleBtn + '</div>' + pills;
     } else if (visibleSectors.length === 1) {
       var ownSec = visibleSectors[0];
       sectorChecksHtml = '<span class="badge" style="background:' + ownSec.bg + ';color:' + ownSec.color + ';">Sector ' + App.escapeHtml(ownSec.label) + '</span>';
@@ -1436,10 +1461,26 @@
     if (todayBtn) todayBtn.addEventListener('click', function () { ui.anchorDate = D.todayISO(); rerender(); });
     if (picker) picker.addEventListener('change', function () { if (picker.value) { ui.anchorDate = picker.value; rerender(); } });
 
+    function areaSectorIds(key) {
+      return App.Store.Permissions.getVisibleSectors().filter(function (s) {
+        return key === 'ALL' || App.getSectorGroupKey(s.id) === key;
+      }).map(function (s) { return s.id; });
+    }
+    container.querySelectorAll('[data-cal-area]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        ui.calArea = btn.getAttribute('data-cal-area');
+        ui.filters.sectors = areaSectorIds(ui.calArea);
+        rerender();
+      });
+    });
+    var secToggle = container.querySelector('#flt-sec-toggle');
+    if (secToggle) {
+      secToggle.addEventListener('click', function () { ui.showSectorPills = !ui.showSectorPills; rerender(); });
+    }
     var secAll = container.querySelector('#flt-sec-all');
     if (secAll) {
       secAll.addEventListener('change', function () {
-        ui.filters.sectors = secAll.checked ? getVisibleSectorIds() : [];
+        ui.filters.sectors = secAll.checked ? areaSectorIds(ui.calArea) : [];
         rerender();
       });
     }

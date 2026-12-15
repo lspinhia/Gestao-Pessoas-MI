@@ -32,14 +32,16 @@
     var today = ui.start;
     var membersById = {};
     data.members.forEach(function (m) { membersById[m.id] = m; });
-    var areas = (App.CONFIG.AREAS || []).map(function (a) {
+    // Primeiro cartão: Direção e Coordenações (grupo 'DIR'); depois as quatro áreas.
+    var dirMeta = { id: 'DIR', name: 'Direção e Coordenações', color: '#475569', badge: 'icons/icon-192.png', isGroup: true };
+    var areas = [dirMeta].concat(App.CONFIG.AREAS || []).map(function (a) {
       return { meta: a, total: 0, absentToday: 0, rows: [] };
     });
     var byArea = {};
     areas.forEach(function (x) { byArea[x.meta.id] = x; });
 
     data.members.forEach(function (m) {
-      var area = App.getSectorArea(sectorOn(data.assignments, m, today));
+      var area = App.getSectorGroupKey(sectorOn(data.assignments, m, today));
       if (byArea[area]) byArea[area].total += 1;
     });
 
@@ -49,7 +51,7 @@
       if (!m) return;
       var refDay = a.startDate > ui.start ? a.startDate : ui.start;
       var sector = sectorOn(data.assignments, m, refDay);
-      var area = App.getSectorArea(sector);
+      var area = App.getSectorGroupKey(sector);
       if (!byArea[area]) return;
       byArea[area].rows.push({ member: m, sector: sector, absence: a });
       if (a.startDate <= today && a.endDate >= today && !countedToday[m.id]) {
@@ -88,11 +90,11 @@
             (r.absence.period && r.absence.period !== 'full' ? ' (' + periodLabel(r.absence.period) + ')' : '') + '</td>' +
           '</tr>';
       }).join('') : '<tr><td colspan="5"><em>Sem ausências aprovadas neste período.</em></td></tr>';
-      return '<div class="card servico-area' + (x.meta.id === myArea ? ' servico-area-mine' : '') + '" style="border-top:4px solid ' + App.escapeHtml(x.meta.color) + ';">' +
+      return '<div class="card servico-area' + (x.meta.isGroup ? ' servico-area-wide' : '') + (x.meta.id === myArea ? ' servico-area-mine' : '') + '" style="border-top:4px solid ' + App.escapeHtml(x.meta.color) + ';">' +
         '<div class="card-header servico-area-header">' +
-        (x.meta.badge ? '<img src="' + App.escapeHtml(x.meta.badge) + '" alt="" class="servico-area-badge">' : '') +
+        (x.meta.badge ? '<img src="' + App.escapeHtml(x.meta.badge) + '" alt="" class="servico-area-badge' + (x.meta.isGroup ? ' servico-area-badge-square' : '') + '">' : '') +
         '<div class="servico-area-title"><h3 class="card-title">' + App.escapeHtml(x.meta.name) + (x.meta.id === myArea ? ' <small>(a sua área)</small>' : '') + '</h3>' +
-        '<small>' + App.escapeHtml(App.getAreaSectors(x.meta.id).filter(function (s) { return !s.isCoordination; }).map(function (s) { return s.label; }).join(' · ')) + '</small></div>' +
+        '<small>' + App.escapeHtml((App.CONFIG.SECTORS || []).filter(function (s) { return App.getSectorGroupKey(s.id) === x.meta.id; }).map(function (s) { return s.label; }).join(' · ')) + '</small></div>' +
         '<div class="servico-kpis"><span><strong>' + x.total + '</strong> pessoas</span><span><strong>' + x.absentToday + '</strong> ausentes em ' + D.formatDatePT(ui.start) + '</span></div>' +
         '</div>' +
         '<div class="table-wrap"><table class="data-table"><thead><tr><th>Pessoa</th><th>Enfermaria</th><th>Cat.</th><th>Motivo</th><th>Datas</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
