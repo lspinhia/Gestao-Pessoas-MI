@@ -1077,6 +1077,110 @@ async function testServiceAreasAndAssignments() {
   assert(Array.from(ov.absences).every(function (a) { return a.reason !== 'Baixa/Atestado'; }));
 }
 
+async function testAreaFilterHistoryAndServiceView() {
+  const iso = function (offset) { const d = new Date(); d.setDate(d.getDate() + offset); return d.toISOString().slice(0, 10); };
+  const sampleData = {
+    members: [
+      { id: 'dir', title: 'Dr.', name: 'Director', email: 'dir@x.pt', sector: 'Direção', category: 'Especialista', role: 'administrador', active: true },
+      { id: 'cA', title: 'Dr.ª', name: 'Coord A', email: 'ca@x.pt', sector: 'Coord. A', category: 'Especialista', role: 'coordenador', active: true },
+      { id: 'cB', title: 'Dr.ª', name: 'Coord B', email: 'cb@x.pt', sector: 'Coord. B', category: 'Especialista', role: 'coordenador', active: true },
+      { id: 'p3b', title: 'Dr.', name: 'Pessoa 3B', email: 'p3b@x.pt', sector: 'Med. 3-B', category: 'Especialista', role: 'membro', active: true },
+      { id: 'p1a', title: 'Dr.', name: 'Pessoa 1A', email: 'p1a@x.pt', sector: 'Med. 1-A', category: 'Especialista', role: 'membro', active: true },
+      { id: 'mov', title: 'Dr.', name: 'Muda de área', sector: 'Med. 1-A', category: 'Interno Formação Específica', role: 'membro', active: true }
+    ],
+    assignments: [
+      { id: 'as1', memberId: 'mov', sectorId: 'Med. 3-B', startDate: iso(-120), endDate: iso(-61) },
+      { id: 'as2', memberId: 'mov', sectorId: 'Med. 1-A', startDate: iso(-60), endDate: null }
+    ],
+    absences: [
+      { id: 'a1', memberId: 'p3b', startDate: iso(1), endDate: iso(1), reason: 'Baixa/Atestado', period: 'full', status: 'aprovada' },
+      { id: 'a2', memberId: 'p1a', startDate: iso(1), endDate: iso(1), reason: 'Férias', period: 'full', status: 'aprovada' },
+      { id: 'a3', memberId: 'p3b', startDate: iso(2), endDate: iso(2), reason: 'Férias', period: 'morning', status: 'aprovada' }
+    ],
+    internRotations: [], internEvaluations: [],
+    coverageRules: [{ id: 'r1', sector: 'Med. 3-B', category: 'TOTAL', minPresent: 2 }],
+    settings: { customHolidays: [], alertOnlyWorkingDays: true },
+    demoUserId: 'dir'
+  };
+  const { sandbox, storage } = createAppSandbox({ gpmi_dados_v1: JSON.stringify(sampleData) });
+  const App = sandbox.App;
+  const S = App.Store;
+  S.init();
+
+  // 1. Filtro por área: botões, permissões e memória das escolhas
+  const AF = App.AreaFilter;
+  const st = AF.create('teste');
+  assert(!AF.isActive(st) && AF.allows(st, 'Med. 1-A'), 'Default filter shows everything');
+  const html = AF.render(st, 'x');
+  ['data-af-area="A"', 'data-af-area="B"', 'data-af-area="C"', 'data-af-area="D"', 'data-af-area="DIR"', 'Por enfermaria'].forEach(function (frag) {
+    assert(html.includes(frag), 'Area filter must render ' + frag);
+  });
+  st.area = 'A';
+  assert(AF.allows(st, 'Med. 3-B') && !AF.allows(st, 'Med. 1-A'), 'Área A filter keeps only Área A wards');
+  st.sectors = ['Med. 3-C'];
+  assert(!AF.allows(st, 'Med. 3-B') && AF.allows(st, 'Med. 3-C'), 'Ward selection narrows the area');
+  assert(/Área A \(Med\. 3-C\)/.test(AF.summary(st)), 'Summary names area and wards');
+  st.sectors = null;
+  // bind() memoriza a escolha neste dispositivo
+  const fakeBtn = { getAttribute: function (k) { return k === 'data-af-area' ? 'B' : null; }, addEventListener: function (ev, fn) { this.fn = fn; } };
+  const fakeContainer = { querySelectorAll: function (sel) { return sel.indexOf('[data-af-area]') >= 0 ? [fakeBtn] : []; }, querySelector: function () { return null; } };
+  let changed = 0;
+  AF.bind(fakeContainer, st, 'x', function () { changed += 1; });
+  fakeBtn.fn();
+  assert.strictEqual(changed, 1);
+  assert.strictEqual(JSON.parse(storage.gpmi_area_filters_v1).teste.area, 'B', 'Area choice persisted');
+  assert.strictEqual(AF.create('teste').area, 'B', 'Persisted choice restored');
+
+  // 2. Histórico de colocações nas contagens
+  assert.strictEqual(S.getMemberSectorOn(S.getMemberById('mov'), iso(-90)), 'Med. 3-B');
+  assert.strictEqual(S.getMemberMainSector(S.getMemberById('mov'), iso(-100), iso(-70)), 'Med. 3-B');
+  const past = S.filterMembers({ sectors: ['Med. 3-B'] }, iso(-90));
+  assert(Array.from(past).some(function (m) { return m.id === 'mov'; }), 'Person counted in the ward where they were on that date');
+  const now = S.filterMembers({ sectors: ['Med. 3-B'] }, iso(0));
+  assert(!Array.from(now).some(function (m) { return m.id === 'mov'; }), 'Not counted there after moving');
+  const snapPast = S.getDaySnapshot(iso(-90), {});
+  assert.strictEqual(snapPast.sectorMatrix['Med. 3-B'].total, 2, 'Day snapshot uses the placement of that day');
+
+  // 3. Vista Serviço: motivos ocultos fora da própria área; mínimos de cobertura incluídos
+  S.setDemoUser('cA');
+  const ov = await S.getServiceOverview(iso(0), iso(7));
+  const r = function (id) { return Array.from(ov.absences).find(function (a) { return a.memberId === id && a.startDate === iso(id === 'p3b' ? 2 : 1); }); };
+  assert.strictEqual(r('p3b').reason, 'Férias', 'Own area: holiday reason shown');
+  assert.strictEqual(r('p1a').reason, 'Ausência', 'Other area: reason hidden');
+  assert(Array.from(ov.absences).every(function (a) { return a.reason !== 'Baixa/Atestado'; }), 'Sick leave never shown');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ov.rules)), [{ sector: 'Med. 3-B', minPresent: 2 }]);
+  S.setDemoUser('dir');
+  const ovAdmin = await S.getServiceOverview(iso(0), iso(7));
+  assert.strictEqual(Array.from(ovAdmin.absences).find(function (a) { return a.memberId === 'p1a'; }).reason, 'Férias', 'Administrator sees reasons everywhere');
+
+  // 4. Backup semanal e estado da ausência também para o Administrador; coluna Área nas exportações
+  const backupCode = fs.readFileSync(path.join(rootDir, 'js/backup.js'), 'utf8');
+  assert(/isLeadershipRole\(user\.role\)/.test(backupCode), 'Weekly backup must include Administrador');
+  const modalsCode = fs.readFileSync(path.join(rootDir, 'js/modals.js'), 'utf8');
+  assert(/App\.isLeadershipRole\(user\.role\) && canEdit/.test(modalsCode), 'Absence status field for Administrador');
+  assert.strictEqual(App.getSectorAreaLabel('Med. 2-F'), 'Área D');
+  assert.strictEqual(App.getSectorAreaLabel('Direção'), 'Direção do Serviço');
+  const xlsxCode = fs.readFileSync(path.join(rootDir, 'js/xlsx-export.js'), 'utf8');
+  assert(!/'1-D \|/.test(xlsxCode), 'Template example must use the new ward names');
+  assert((xlsxCode.match(/'Enfermaria', 'Área'/g) || []).length >= 2, 'Exports must include the Área column');
+
+  // 5. Ecrã de entrada, textos do Serviço e migração SQL
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  assert(indexHtml.includes('id="login-gate"') && indexHtml.includes('assets/logotipo.png'), 'Login screen with logo');
+  const css = fs.readFileSync(path.join(rootDir, 'css/styles.css'), 'utf8');
+  assert(css.includes('fundo-login-16x9.jpg') && css.includes('fundo-login-9x16.jpg'), 'Login background images');
+  const about = String(App.Views.About.render());
+  assert(!/Área C do Serviço/.test(about), 'Privacy notice must describe the whole Service');
+  assert(/Vista do Serviço/.test(about), 'Privacy notice must explain the Service view');
+  const manual = fs.readFileSync(path.join(rootDir, 'js/manual.js'), 'utf8');
+  assert(/Administrador: acesso total/.test(manual) && /Colocações por período/.test(manual), 'Manual describes Administrador and placements');
+  const mig = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.3.0_vista_servico.sql'), 'utf8');
+  const schema = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
+  assert(/private\.member_in_area\(a\.member_id, v_area/.test(mig) && /'rules'/.test(mig), 'Migration hides other-area reasons and returns rules');
+  const fnOf = function (src) { return src.slice(src.indexOf('create or replace function public.get_service_overview'), src.indexOf('grant execute on function public.get_service_overview')); };
+  assert.strictEqual(fnOf(mig), fnOf(schema), 'Migration and schema.sql must define the same function');
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -1091,7 +1195,8 @@ const tests = [
   ['No native confirm/prompt dialogs and SHA256SUMS generator', testNoNativeDialogsAndGenerateChecksums],
   ['Aluno category (FMUL default + student no.) and Mec./OM IDs across app, XLSX & PDF', testStudentCategoryAndMemberIds],
   ['Security (sign-up rules, audit, bundled SDK), weekly backup and privacy notice', testSecurityBackupAndPrivacy],
-  ['Service areas, area coordinators, administrators and placements by period', testServiceAreasAndAssignments]
+  ['Service areas, area coordinators, administrators and placements by period', testServiceAreasAndAssignments],
+  ['Area filters (memory), placement history in counts, Service view privacy and 2.3.0 texts', testAreaFilterHistoryAndServiceView]
 ];
 
 (async function runAll() {

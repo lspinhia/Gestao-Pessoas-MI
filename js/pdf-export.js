@@ -676,9 +676,10 @@
       var mpCellMeta = [];
       var hierarchy = getGroupHierarchy(mpGroupBy);
 
+      var mpSecOf = function (m) { return App.Store.getMemberMainSector(m, summaryData.days[0], summaryData.days[numDays - 1], mpOpts.filters); };
       hierarchy.topDefs.forEach(function (top) {
         var topMembers = mpMembers.filter(function (m) {
-          return hierarchy.isBySector ? m.sector === top.id : m.category === top.id;
+          return hierarchy.isBySector ? mpSecOf(m) === top.id : m.category === top.id;
         });
         if (!topMembers.length) return;
 
@@ -688,7 +689,7 @@
 
         hierarchy.subDefs.forEach(function (sub) {
           var subMembers = topMembers.filter(function (m) {
-            return hierarchy.isBySector ? m.category === sub.id : m.sector === sub.id;
+            return hierarchy.isBySector ? m.category === sub.id : mpSecOf(m) === sub.id;
           });
           if (!subMembers.length) return;
 
@@ -822,9 +823,10 @@
     var body = [];
     var rowMeta = [];
 
+    var wkSecOf = function (m) { return App.Store.getMemberMainSector(m, weekStartIso, weekEndIso, options.filters); };
     hierarchy.topDefs.forEach(function (top) {
       var topMembers = members.filter(function (m) {
-        return hierarchy.isBySector ? m.sector === top.id : m.category === top.id;
+        return hierarchy.isBySector ? wkSecOf(m) === top.id : m.category === top.id;
       });
       if (!topMembers.length) return;
       body.push([{ content: safePdfText(top.label + ' (' + topMembers.length + ')'), colSpan: 8 }]);
@@ -832,7 +834,7 @@
 
       hierarchy.subDefs.forEach(function (sub) {
         var subMembers = topMembers.filter(function (m) {
-          return hierarchy.isBySector ? m.category === sub.id : m.sector === sub.id;
+          return hierarchy.isBySector ? m.category === sub.id : wkSecOf(m) === sub.id;
         });
         if (!subMembers.length) return;
         body.push([{ content: safePdfText('  ' + sub.label + ' (' + subMembers.length + ')'), colSpan: 8 }]);

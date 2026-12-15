@@ -784,6 +784,84 @@
     document.getElementById('sidebar-backdrop').classList.add('hidden');
   }
 
+  // ---------------------------------------------------------------------------
+  // Ecrã de entrada: quando a app está ligada à Cloud (Supabase), só abre depois de iniciar sessão.
+  // O modo local (dados só neste dispositivo) continua disponível por escolha explícita, nesta sessão do navegador.
+  // ---------------------------------------------------------------------------
+  var storeReady = false;
+  var LOCAL_BYPASS_KEY = 'gpmi_local_bypass_v1';
+
+  function localBypassActive() {
+    try { return global.sessionStorage.getItem(LOCAL_BYPASS_KEY) === '1'; } catch (e) { return false; }
+  }
+
+  function loginGateRequired() {
+    if (!App.Cloud || !App.Cloud.isConfigured() || !App.Cloud.isSdkAvailable()) return false;
+    if (localBypassActive()) return false;
+    return App.Store.getState().mode !== 'cloud';
+  }
+
+  function updateLoginGate() {
+    var gate = document.getElementById('login-gate');
+    if (!gate) return;
+    var show = !storeReady || loginGateRequired();
+    gate.classList.toggle('hidden', !show);
+    document.body.classList.toggle('login-gate-open', show);
+    var body = document.getElementById('login-gate-body');
+    if (!body) return;
+    var wantReady = storeReady ? 'ready' : 'loading';
+    if (body.getAttribute('data-state') === wantReady) return;
+    body.setAttribute('data-state', wantReady);
+    if (!storeReady) {
+      body.innerHTML = '<p class="login-gate-text">A verificar a sessão…</p>';
+      return;
+    }
+    body.innerHTML =
+      '<p class="login-gate-text">Para entrar, use o email profissional que foi registado na app pela Direção ou pelo Coordenador da sua área.</p>' +
+      '<div class="login-gate-actions">' +
+      '  <button type="button" class="btn btn-primary" id="login-gate-signin">Entrar</button>' +
+      '  <button type="button" class="btn btn-secondary" id="login-gate-signup">Criar conta (primeira vez)</button>' +
+      '</div>' +
+      '<p class="login-gate-help">Esqueceu-se da palavra-passe? Carregue em «Entrar», escreva o seu email e escolha «Esqueci-me da palavra-passe».</p>' +
+      '<button type="button" class="btn btn-link btn-sm login-gate-local" id="login-gate-local">Usar sem sessão, com dados apenas neste dispositivo (modo local)</button>';
+  }
+
+  // Acessibilidade: os botões segmentados (filtros de área, vistas, etc.) anunciam o estado ao leitor de ecrã.
+  function syncSegmentedAria(root) {
+    Array.prototype.forEach.call((root || document).querySelectorAll('.segmented-btn'), function (b) {
+      var want = b.classList.contains('active') ? 'true' : 'false';
+      if (b.getAttribute('aria-pressed') !== want) b.setAttribute('aria-pressed', want);
+    });
+  }
+
+  function initSegmentedAria() {
+    syncSegmentedAria(document);
+    if (typeof global.MutationObserver !== 'function') return;
+    var pending = false;
+    new global.MutationObserver(function () {
+      if (pending) return;
+      pending = true;
+      global.requestAnimationFrame(function () { pending = false; syncSegmentedAria(document); });
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  }
+
+  function bindLoginGate() {
+    var gate = document.getElementById('login-gate');
+    if (!gate) return;
+    gate.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.id) return;
+      if (t.id === 'login-gate-signin') App.Modals.openAuthModal('login');
+      else if (t.id === 'login-gate-signup') App.Modals.openAuthModal('signup');
+      else if (t.id === 'login-gate-local') {
+        try { global.sessionStorage.setItem(LOCAL_BYPASS_KEY, '1'); } catch (e) { /* ignorar */ }
+        updateLoginGate();
+        toast('Modo local: os dados ficam apenas neste dispositivo. Para trabalhar com a equipa, use «Entrar na Cloud».', 'info', 8000);
+      }
+    });
+    updateLoginGate();
+  }
+
   function bindGlobalEvents() {
     document.querySelectorAll('#sidebar-nav .nav-item').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -1009,7 +1087,12 @@
         if (App.Cloud.consumeRecoveryRedirect()) App.Modals.openPasswordRecoveryModal();
       });
     }
+    bindLoginGate();
+    initSegmentedAria();
+    App.Store.subscribe(updateLoginGate);
     Promise.resolve(App.Store.init()).then(function () {
+      storeReady = true;
+      updateLoginGate();
       if (App.Cloud && typeof App.Cloud.consumeRecoveryRedirect === 'function' && App.Cloud.consumeRecoveryRedirect()) {
         App.Modals.openPasswordRecoveryModal();
         return;

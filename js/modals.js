@@ -198,7 +198,7 @@
     var periodVal = existing ? existing.period : 'full';
     var reasonVal = existing ? existing.reason : 'Férias';
     var notesVal = existing ? (existing.notes || '') : '';
-    var statusVal = existing ? existing.status : (user.role === 'coordenador' ? 'aprovada' : 'pendente');
+    var statusVal = existing ? existing.status : (App.isLeadershipRole(user.role) ? 'aprovada' : 'pendente');
 
     var memberOptions = allowedMembers.map(function (m) {
       return '<option value="' + App.escapeHtml(m.id) + '"' + (m.id === defaultMemberId ? ' selected' : '') + '>' + App.escapeHtml(App.formatMemberName(m)) + ' (' + App.escapeHtml(m.sector) + ' · ' + App.escapeHtml(App.getCategoryMeta(m.category).short) + ')</option>';
@@ -226,7 +226,7 @@
       '  <div class="form-field"><label for="abs-end">Data Fim</label><input type="date" id="abs-end" class="input" value="' + App.escapeHtml(endVal) + '"' + dis + '></div>' +
       '  <div class="form-field"><label for="abs-reason"><span class="tip-label" data-tooltip="Apenas a razão Férias desconta no plafond anual de férias do membro.">Razão da Ausência</span></label><select id="abs-reason" class="input-select"' + dis + '>' + reasonOptions + '</select></div>' +
       '  <div class="form-field"><label for="abs-period"><span class="tip-label" data-tooltip="Dia completo conta 1,0 dia útil; Manhã ou Tarde conta 0,5 dia útil.">Período</span></label><select id="abs-period" class="input-select"' + dis + '>' + periodOptions + '</select></div>' +
-      (user.role === 'coordenador' && canEdit ? (
+      (App.isLeadershipRole(user.role) && canEdit ? (
         '<div class="form-field full"><label for="abs-status">Estado</label><select id="abs-status" class="input-select">' +
         '<option value="aprovada"' + (statusVal === 'aprovada' ? ' selected' : '') + '>Aprovada</option>' +
         '<option value="pendente"' + (statusVal === 'pendente' ? ' selected' : '') + '>Pendente</option>' +
@@ -776,8 +776,8 @@
     });
   }
 
-  function openAuthModal() {
-    var mode = 'login';
+  function openAuthModal(initialMode) {
+    var mode = initialMode === 'signup' ? 'signup' : 'login';
     function renderBody() {
       var isLogin = mode === 'login';
       var bodyHtml = (
@@ -792,7 +792,7 @@
         (isLogin ? '<div><button type="button" class="btn btn-link btn-sm" id="auth-forgot" style="padding:0;">Esqueci-me da palavra-passe</button></div>' : '') +
         '<p style="margin:0;font-size:12px;color:#64748b;">' + (isLogin
           ? 'Ao iniciar sessão, a sua conta é associada automaticamente ao seu perfil de membro pelo email.'
-          : 'Só é possível criar conta com o email registado pelo Coordenador na aba Equipa. Depois de criar a conta, confirme-a através do email que irá receber.') + '</p>'
+          : 'Só é possível criar conta com o email registado por um Administrador ou Coordenador de Área na aba Equipa. Depois de criar a conta, confirme-a através do email que irá receber.') + '</p>'
       );
       var footerHtml = '<div></div><div style="display:flex;gap:8px;"><button type="button" class="btn btn-secondary" id="auth-cancel">Cancelar</button><button type="button" class="btn btn-primary" id="auth-submit">' + (isLogin ? 'Entrar' : 'Criar Conta') + '</button></div>';
       openModalHtml('Autenticação na Cloud (Supabase)', bodyHtml, footerHtml);
@@ -1798,7 +1798,75 @@
     });
   }
 
+  // Convite por email às pessoas que ainda não criaram conta. A app não envia emails: prepara a mensagem
+  // e abre o programa de email do utilizador (ou copia os endereços), que a envia em seu nome.
+  function openInviteModal(members) {
+    var appUrl = 'https://lspinhia.github.io/Gestao-Pessoas-MI/';
+    var subject = 'Gestão de Pessoas MI: crie a sua conta';
+    var body = [
+      'Bom dia,',
+      '',
+      'O Serviço de Medicina Interna passou a usar a aplicação «Gestão de Pessoas MI» para registar férias, ausências e presenças.',
+      '',
+      'Para criar a sua conta:',
+      '1. Abra ' + appUrl,
+      '2. Carregue em «Criar conta (primeira vez)».',
+      '3. Escreva o seu email profissional (este para o qual recebeu esta mensagem) e escolha uma palavra-passe.',
+      '4. Abra o email de confirmação que vai receber (veja também o Spam) e carregue no link.',
+      '',
+      'Depois disso, entra sempre com «Entrar». A app também pode ser instalada no computador ou no telemóvel.',
+      '',
+      'Obrigado.'
+    ].join('\n');
+    var rows = members.map(function (m) {
+      return '<label class="invite-row"><input type="checkbox" class="invite-chk" value="' + App.escapeHtml(m.email) + '" checked> ' +
+        '<span>' + App.escapeHtml(App.formatMemberName(m)) + '</span> <small>' + App.escapeHtml(m.email) + ' · ' + App.escapeHtml(App.getSectorMeta(m.sector).label) + '</small></label>';
+    }).join('');
+    var bodyHtml = members.length
+      ? '<p style="margin:0 0 8px;font-size:13px;color:var(--text-muted);">Pessoas ativas com email registado que ainda não criaram conta (' + members.length + '). A app não envia emails: «Abrir no email» prepara a mensagem no seu programa de email, com os destinatários em Bcc, para a rever e enviar.</p>' +
+        '<div class="invite-list">' + rows + '</div>' +
+        '<div class="form-field full" style="margin-top:10px;"><label for="invite-text">Texto da mensagem</label><textarea id="invite-text" class="textarea" rows="10">' + App.escapeHtml(body) + '</textarea></div>'
+      : '<p style="margin:0;">Todas as pessoas ativas com email já criaram conta.</p>';
+    var footerHtml = '<div></div><div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+      '<button type="button" class="btn btn-secondary" id="invite-close">Fechar</button>' +
+      (members.length ? '<button type="button" class="btn btn-secondary" id="invite-copy">Copiar endereços</button><button type="button" class="btn btn-primary" id="invite-mail">Abrir no email</button>' : '') +
+      '</div>';
+    openModalHtml('Convidar para criar conta', bodyHtml, footerHtml);
+    var root = getRoot();
+    function selected() {
+      return Array.prototype.filter.call(root.querySelectorAll('.invite-chk'), function (c) { return c.checked; }).map(function (c) { return c.value; });
+    }
+    root.querySelector('#invite-close').addEventListener('click', closeModal);
+    var copyBtn = root.querySelector('#invite-copy');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', function () {
+        var list = selected().join('; ');
+        if (!list) { App.UI.toast('Selecione pelo menos uma pessoa.', 'warning'); return; }
+        var done = function () { App.UI.toast('Endereços copiados. Cole-os no campo Bcc da sua mensagem.', 'success'); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(list).then(done, function () { App.UI.toast('Não foi possível copiar automaticamente.', 'error'); });
+        } else {
+          App.UI.toast('Este navegador não permite copiar automaticamente.', 'error');
+        }
+      });
+    }
+    var mailBtn = root.querySelector('#invite-mail');
+    if (mailBtn) {
+      mailBtn.addEventListener('click', function () {
+        var list = selected();
+        if (!list.length) { App.UI.toast('Selecione pelo menos uma pessoa.', 'warning'); return; }
+        var text = root.querySelector('#invite-text').value;
+        var href = 'mailto:?bcc=' + encodeURIComponent(list.join(',')) + '&subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(text);
+        if (href.length > 1900) {
+          App.UI.toast('A mensagem é longa para alguns programas de email. Se não abrir com tudo, use «Copiar endereços» e cole o texto.', 'warning', 9000);
+        }
+        global.location.href = href;
+      });
+    }
+  }
+
   App.Modals = {
+    openInviteModal: openInviteModal,
     closeModal: closeModal,
     closeDialog: closeDialog,
     isDialogOpen: isDialogOpen,

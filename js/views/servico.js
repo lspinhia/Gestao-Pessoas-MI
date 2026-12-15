@@ -7,7 +7,8 @@
   var App = global.App = global.App || {};
   var D = App.Dates;
 
-  var ui = { start: null, end: null };
+  var ui = { start: null, end: null, covByWard: false };
+  var MAX_COVERAGE_DAYS = 31;
   var lastData = null;
   var loading = false;
   var loadError = '';
@@ -68,6 +69,106 @@
     return areas;
   }
 
+  // Painel de cobertura: presentes (em equivalentes a tempo inteiro) por área e enfermaria em cada dia útil.
+  // Não conta alunos; meio dia de ausência conta 0,5. Assinala a vermelho as enfermarias abaixo do mínimo
+  // definido em «Regras de Cobertura» (categoria Total) e as áreas com alguma enfermaria nessa situação.
+  function buildCoverage(data) {
+    var customHolidays = (App.Store.getState().settings || {}).customHolidays || [];
+    var days = D.eachDayBetween(ui.start, ui.end).filter(function (iso) { return D.isWorkingDay(iso, customHolidays); });
+    var truncated = days.length > MAX_COVERAGE_DAYS;
+    if (truncated) days = days.slice(0, MAX_COVERAGE_DAYS);
+    var minBySector = {};
+    (data.rules || []).forEach(function (r) { minBySector[r.sector] = Number(r.minPresent) || 0; });
+    var absByMember = {};
+    data.absences.forEach(function (a) { (absByMember[a.memberId] = absByMember[a.memberId] || []).push(a); });
+    var wards = (App.CONFIG.SECTORS || []).filter(function (s) { return s.areaId && !s.isCoordination; });
+    var cells = {};
+    wards.forEach(function (w) { cells[w.id] = days.map(function () { return { present: 0, total: 0 }; }); });
+    data.members.forEach(function (m) {
+      if (App.isStudentCategory(m.category)) return;
+      days.forEach(function (iso, idx) {
+        if (m.stayStartDate && m.stayStartDate > iso) return;
+        if (m.stayEndDate && m.stayEndDate < iso) return;
+        var sec = sectorOn(data.assignments, m, iso);
+        if (!cells[sec]) return;
+        var full = false;
+        var half = 0;
+        (absByMember[m.id] || []).forEach(function (a) {
+          if (a.startDate > iso || a.endDate < iso) return;
+          if (!a.period || a.period === 'full') full = true; else half += 0.5;
+        });
+        var absent = full ? 1 : Math.min(1, half);
+        cells[sec][idx].total += 1;
+        cells[sec][idx].present += 1 - absent;
+      });
+    });
+    var areas = (App.CONFIG.AREAS || []).map(function (a) {
+      var aw = wards.filter(function (w) { return w.areaId === a.id; });
+      var totals = days.map(function (iso, idx) {
+        var t = { present: 0, total: 0, alert: false };
+        aw.forEach(function (w) {
+          var c = cells[w.id][idx];
+          t.present += c.present;
+          t.total += c.total;
+          if (minBySector[w.id] && c.total > 0 && c.present < minBySector[w.id]) t.alert = true;
+        });
+        return t;
+      });
+      return {
+        meta: a,
+        totals: totals,
+        wards: aw.map(function (w) {
+          return {
+            meta: w,
+            min: minBySector[w.id] || 0,
+            cells: cells[w.id].map(function (c) {
+              return { present: c.present, total: c.total, alert: !!minBySector[w.id] && c.total > 0 && c.present < minBySector[w.id] };
+            })
+          };
+        })
+      };
+    });
+    return { days: days, truncated: truncated, areas: areas };
+  }
+
+  function fmtFte(n) {
+    return (Math.round(n * 10) / 10).toString().replace('.', ',');
+  }
+
+  function renderCoverage() {
+    if (loading || loadError || !lastData) return '';
+    var cov = buildCoverage(lastData);
+    if (!cov.days.length) {
+      return '<div class="card"><div class="card-header"><h3 class="card-title">Cobertura por área</h3></div><p style="margin:0;">Não há dias úteis no período escolhido.</p></div>';
+    }
+    var head = '<tr><th scope="col">Área / Enfermaria</th>' + cov.days.map(function (iso) {
+      return '<th scope="col">' + D.WEEKDAYS_MON_SHORT[D.weekdayMon0(iso)] + '<br>' + iso.slice(8, 10) + '/' + iso.slice(5, 7) + '</th>';
+    }).join('') + '</tr>';
+    function cell(c) {
+      var cls = 'cov-cell' + (c.alert ? ' cov-alert' : '');
+      var title = fmtFte(c.present) + ' presentes de ' + c.total + (c.alert ? ' (abaixo do mínimo)' : '');
+      return '<td class="' + cls + '" title="' + App.escapeHtml(title) + '">' + (c.total ? fmtFte(c.present) + '<small>/' + c.total + '</small>' : '—') + '</td>';
+    }
+    var body = cov.areas.map(function (a) {
+      var row = '<tr class="cov-area-row"><th scope="row"><span class="team-area-dot" style="background:' + App.escapeHtml(a.meta.color) + ';"></span>' + App.escapeHtml(a.meta.name) + '</th>' +
+        a.totals.map(cell).join('') + '</tr>';
+      if (ui.covByWard) {
+        row += a.wards.map(function (w) {
+          return '<tr class="cov-ward-row"><th scope="row">' + App.escapeHtml(w.meta.label) + (w.min ? ' <small>(mín. ' + w.min + ')</small>' : '') + '</th>' +
+            w.cells.map(cell).join('') + '</tr>';
+        }).join('');
+      }
+      return row;
+    }).join('');
+    return '<div class="card">' +
+      '<div class="card-header"><h3 class="card-title">Cobertura por área (presentes em dias úteis)</h3>' +
+      '<label class="cov-toggle"><input type="checkbox" id="sv-cov-ward"' + (ui.covByWard ? ' checked' : '') + '> Por enfermaria</label></div>' +
+      '<p style="margin:0 0 10px;color:var(--text-muted);font-size:13px;">Cada célula mostra os presentes (meio dia de ausência conta 0,5) sobre o total de pessoas colocadas, sem alunos. A vermelho: enfermaria abaixo do mínimo definido nas Regras de Cobertura (categoria Total), ou área com alguma enfermaria nessa situação.' +
+      (cov.truncated ? ' Mostram-se apenas os primeiros ' + MAX_COVERAGE_DAYS + ' dias úteis do período.' : '') + '</p>' +
+      '<div class="table-wrap"><table class="data-table cov-table"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
+      '</div>';
+  }
+
   function periodLabel(p) {
     if (p === 'morning') return 'Manhã';
     if (p === 'afternoon') return 'Tarde';
@@ -107,7 +208,7 @@
     return (
       '<div class="card">' +
       '  <div class="card-header"><h3 class="card-title">Serviço de Medicina Interna — ausências por área</h3></div>' +
-      '  <p style="margin:0 0 10px;color:var(--text-muted);font-size:13px;">Mostra apenas ausências aprovadas. Por privacidade, baixas e licenças surgem como «Ausência». Os dados detalhados de cada pessoa continuam reservados à respectiva área.</p>' +
+      '  <p style="margin:0 0 10px;color:var(--text-muted);font-size:13px;">Mostra apenas ausências aprovadas. Por privacidade, baixas e licenças surgem sempre como «Ausência»; nas áreas que não coordena, todas as ausências surgem como «Ausência», sem o motivo. Os dados detalhados de cada pessoa continuam reservados à respectiva área.</p>' +
       '  <div class="toolbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">' +
       '    <div class="form-field"><label for="sv-start">De</label><input type="date" id="sv-start" class="input" value="' + ui.start + '"></div>' +
       '    <div class="form-field"><label for="sv-end">Até</label><input type="date" id="sv-end" class="input" value="' + ui.end + '"></div>' +
@@ -116,7 +217,8 @@
       '    <button type="button" class="btn btn-secondary btn-sm" data-sv-range="month">Próximos 30 dias</button>' +
       '  </div>' +
       '</div>' +
-      '<div id="servico-areas">' + renderAreas() + '</div>'
+      '<div id="servico-areas">' + renderAreas() + '</div>' +
+      '<div id="servico-coverage">' + renderCoverage() + '</div>'
     );
   }
 
@@ -134,6 +236,20 @@
     loading = false;
     target = container.querySelector('#servico-areas');
     if (target) target.innerHTML = renderAreas();
+    renderCoverageInto(container);
+  }
+
+  function renderCoverageInto(container) {
+    var covEl = container.querySelector('#servico-coverage');
+    if (!covEl) return;
+    covEl.innerHTML = renderCoverage();
+    var chk = covEl.querySelector('#sv-cov-ward');
+    if (chk) {
+      chk.addEventListener('change', function () {
+        ui.covByWard = chk.checked;
+        renderCoverageInto(container);
+      });
+    }
   }
 
   function bind(container) {

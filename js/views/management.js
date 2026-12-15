@@ -7,7 +7,7 @@
   var holidaysYear = D.parseISO(D.todayISO()).getFullYear();
   var aboutSubTab = 'resumo'; // 'resumo' | 'manual'
 
-  var teamAreaFilter = App.AreaFilter.create();
+  var teamAreaFilter = App.AreaFilter.create('equipa');
   var teamSort = { by: 'name', dir: 'asc' };
   var teamFilters = {
     areaFilter: teamAreaFilter,
@@ -98,7 +98,7 @@
     return parts.join('  |  ');
   }
 
-  var approvalsAreaFilter = App.AreaFilter.create();
+  var approvalsAreaFilter = App.AreaFilter.create('aprovacoes');
 
   function approvalMemberAllowed(memberId) {
     var m = App.Store.getMemberById(memberId);
@@ -401,6 +401,7 @@
       '        <button type="button" class="btn btn-secondary btn-sm" id="team-export-pdf">Exportar PDF</button>' +
       (canManage ? '<button type="button" class="btn btn-secondary btn-sm" id="team-download-template" data-tooltip="Descarregar ficheiro Excel modelo em branco (com listas suspensas e instruções) para preencher e importar a equipa.">Modelo XLSX</button>' : '') +
       (canManage ? '<label class="btn btn-secondary btn-sm" style="cursor:pointer;" data-tooltip="Importar membros a partir do Modelo XLSX. Elementos com email ou nome já existentes são atualizados sem duplicar.">Importar XLSX<input type="file" id="team-import-xlsx" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none;"></label>' : '') +
+      (canManage ? '<button type="button" class="btn btn-secondary btn-sm" id="team-invite" data-tooltip="Preparar um email para as pessoas que ainda não criaram conta na app.">Convidar sem conta</button>' : '') +
       (canManage ? '<button type="button" class="btn btn-primary btn-sm" id="btn-add-member">+ Adicionar Membro</button>' : '') +
       '      </div>' +
       '    </div>' +
@@ -430,6 +431,123 @@
       '  </div>' +
       '</div>'
     );
+  }
+
+  // Cartão «Áreas e Enfermarias» (Administradores com sessão na Cloud)
+  function orgCardHtml() {
+    var state = App.Store.getState();
+    if (!App.Store.Permissions.canManageSettings()) return '';
+    if (state.mode !== 'cloud') {
+      return '  <div class="card"><div class="card-header"><h3 class="card-title">Áreas e Enfermarias</h3></div>' +
+        '<p style="margin:0;color:var(--text-muted);font-size:13px;">Para criar ou alterar áreas e enfermarias, inicie sessão na Cloud com um perfil de Administrador.</p></div>';
+    }
+    var org = App.Store.getOrganization();
+    var areaOpts = function (sel) {
+      return '<option value=""' + (!sel ? ' selected' : '') + '>Direção do Serviço</option>' + org.areas.map(function (a) {
+        return '<option value="' + App.escapeHtml(a.id) + '"' + (a.id === sel ? ' selected' : '') + '>' + App.escapeHtml(a.name) + '</option>';
+      }).join('');
+    };
+    var areaRows = org.areas.map(function (a) {
+      return '<tr data-org-area="' + App.escapeHtml(a.id) + '">' +
+        '<td><strong>' + App.escapeHtml(a.id) + '</strong></td>' +
+        '<td><input type="text" class="input org-area-name" value="' + App.escapeHtml(a.name) + '" aria-label="Nome da área ' + App.escapeHtml(a.id) + '"></td>' +
+        '<td><input type="color" class="org-area-color" value="' + App.escapeHtml(a.color) + '" aria-label="Cor da área ' + App.escapeHtml(a.id) + '"></td>' +
+        '<td><button type="button" class="btn btn-secondary btn-xs" data-org-save-area="' + App.escapeHtml(a.id) + '">Guardar</button></td>' +
+        '</tr>';
+    }).join('');
+    var sectors = org.sectors.slice().sort(function (x, y) { return (x.sortOrder || 0) - (y.sortOrder || 0); });
+    var sectorRows = sectors.map(function (x) {
+      return '<tr data-org-sector="' + App.escapeHtml(x.id) + '"' + (x.active === false ? ' class="row-inactive"' : '') + '>' +
+        '<td><strong>' + App.escapeHtml(x.id) + '</strong>' + (x.isCoordination ? '<br><small style="color:var(--text-light);">Coordenação</small>' : '') + '</td>' +
+        '<td><input type="text" class="input org-sector-label" value="' + App.escapeHtml(x.label) + '" aria-label="Nome de ' + App.escapeHtml(x.id) + '"></td>' +
+        '<td><select class="input-select org-sector-area" aria-label="Área de ' + App.escapeHtml(x.id) + '">' + areaOpts(x.areaId) + '</select></td>' +
+        '<td><input type="color" class="org-sector-color" value="' + App.escapeHtml(x.color || '#0f766e') + '" aria-label="Cor de ' + App.escapeHtml(x.id) + '"></td>' +
+        '<td><input type="number" class="input org-sector-order" value="' + (x.sortOrder || 0) + '" style="width:70px;" aria-label="Ordem de ' + App.escapeHtml(x.id) + '"></td>' +
+        '<td><label class="checkbox-label"><input type="checkbox" class="org-sector-active"' + (x.active !== false ? ' checked' : '') + '> Ativa</label></td>' +
+        '<td><button type="button" class="btn btn-secondary btn-xs" data-org-save-sector="' + App.escapeHtml(x.id) + '">Guardar</button></td>' +
+        '</tr>';
+    }).join('');
+    return (
+      '  <div class="card" id="org-card">' +
+      '    <div class="card-header"><h3 class="card-title"><span class="tip-label" data-tooltip="Só Administradores. As alterações aplicam-se de imediato a todos os utilizadores.">Áreas e Enfermarias</span></h3></div>' +
+      '    <p style="margin:0 0 12px;color:var(--text-muted);font-size:13px;">Altere o nome e a cor das áreas, e crie, renomeie, mude de área ou desative enfermarias. O código de uma enfermaria não pode ser alterado depois de criada (é usado no histórico); para a retirar, desmarque «Ativa». Uma enfermaria só pode ser desativada quando já não tiver pessoas ativas colocadas.</p>' +
+      '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Área</th><th>Nome</th><th>Cor</th><th></th></tr></thead><tbody>' + areaRows + '</tbody></table></div>' +
+      '    <div class="table-wrap" style="margin-top:12px;"><table class="data-table"><thead><tr><th>Código</th><th>Nome</th><th>Área</th><th>Cor</th><th>Ordem</th><th>Estado</th><th></th></tr></thead><tbody>' + sectorRows + '</tbody></table></div>' +
+      '    <div class="org-new-sector" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px;">' +
+      '      <div class="form-field"><label for="org-new-id">Nova enfermaria: código</label><input type="text" id="org-new-id" class="input" placeholder="ex.: Med. 2-G"></div>' +
+      '      <div class="form-field"><label for="org-new-label">Nome</label><input type="text" id="org-new-label" class="input" placeholder="ex.: Med. 2-G"></div>' +
+      '      <div class="form-field"><label for="org-new-area">Área</label><select id="org-new-area" class="input-select">' + areaOpts('A') + '</select></div>' +
+      '      <div class="form-field"><label for="org-new-color">Cor</label><input type="color" id="org-new-color" value="#0f766e"></div>' +
+      '      <button type="button" class="btn btn-primary btn-sm" id="btn-org-add-sector">Criar enfermaria</button>' +
+      '    </div>' +
+      '  </div>'
+    );
+  }
+
+  function lightBg(hex) {
+    var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+    if (!m) return '#e2e8f0';
+    var mix = function (v) { var n = Math.round(parseInt(v, 16) * 0.15 + 255 * 0.85); return ('0' + n.toString(16)).slice(-2); };
+    return '#' + mix(m[1]) + mix(m[2]) + mix(m[3]);
+  }
+
+  function bindOrgCard(container) {
+    var card = container.querySelector('#org-card');
+    if (!card) return;
+    async function run(fn, okMsg) {
+      try {
+        await fn();
+        App.UI.toast(okMsg, 'success');
+      } catch (err) {
+        App.UI.toast(err && err.message ? err.message : String(err), 'error', 8000);
+      }
+    }
+    card.querySelectorAll('[data-org-save-area]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var row = btn.closest('tr');
+        run(function () {
+          return App.Store.saveArea({
+            id: btn.getAttribute('data-org-save-area'),
+            name: row.querySelector('.org-area-name').value,
+            color: row.querySelector('.org-area-color').value
+          });
+        }, 'Área guardada.');
+      });
+    });
+    card.querySelectorAll('[data-org-save-sector]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var row = btn.closest('tr');
+        var color = row.querySelector('.org-sector-color').value;
+        run(function () {
+          return App.Store.saveSector({
+            id: btn.getAttribute('data-org-save-sector'),
+            label: row.querySelector('.org-sector-label').value,
+            areaId: row.querySelector('.org-sector-area').value || null,
+            color: color,
+            bg: lightBg(color),
+            sortOrder: row.querySelector('.org-sector-order').value,
+            active: row.querySelector('.org-sector-active').checked
+          });
+        }, 'Enfermaria guardada.');
+      });
+    });
+    var addBtn = card.querySelector('#btn-org-add-sector');
+    if (addBtn) {
+      addBtn.addEventListener('click', function () {
+        var color = card.querySelector('#org-new-color').value;
+        var id = card.querySelector('#org-new-id').value;
+        run(function () {
+          return App.Store.saveSector({
+            isNew: true,
+            id: id,
+            label: card.querySelector('#org-new-label').value || id,
+            areaId: card.querySelector('#org-new-area').value || null,
+            color: color,
+            bg: lightBg(color)
+          });
+        }, 'Enfermaria criada.');
+      });
+    }
   }
 
   function renderSettings() {
@@ -607,6 +725,7 @@
       '    <p style="margin:0 0 12px;color:var(--text-muted);font-size:13px;">Defina o mínimo de elementos presentes por sector/categoria (0 = sem mínimo exigido). Os alertas aparecem nos calendários, nas análises e nas aprovações.</p>' +
       '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Sector</th>' + ruleHeaders + '</tr></thead><tbody>' + ruleRows + '</tbody></table></div>' +
       '  </div>' +
+      orgCardHtml() +
 
       '  <div class="card">' +
       '    <div class="card-header"><h3 class="card-title">Partilha na Cloud &amp; Acessos Diferenciados (Supabase)</h3><span class="badge ' + (isCloud ? 'badge-status-aprovada' : 'badge-status-pendente') + '">' + (isCloud ? 'Ligado à Cloud' : 'Modo Local') + '</span></div>' +
@@ -667,7 +786,7 @@
       ? 'na pasta Documentos\\Gestão de Pessoas\\Backups deste computador (são mantidas as 12 cópias mais recentes)'
       : 'na pasta de Transferências do navegador';
     var who = state.mode === 'cloud'
-      ? 'Em Modo Cloud, é criada apenas para o perfil Coordenador.'
+      ? 'Em Modo Cloud, é criada para os perfis Administrador e Coordenador de Área.'
       : 'Em Modo Local, é criada sempre que existam dados neste dispositivo.';
     return '<div class="banner banner-info" style="margin:0 0 12px;font-size:12.5px;">' +
       '<div><strong>Cópia de segurança automática semanal:</strong> de 7 em 7 dias, ao abrir a aplicação, é guardada automaticamente uma cópia JSON ' + App.escapeHtml(where) + '. ' + App.escapeHtml(who) +
@@ -681,12 +800,13 @@
       '  <div class="card" id="about-privacy">' +
       '    <div class="card-header"><h3 class="card-title">Privacidade e Proteção de Dados Pessoais (RGPD)</h3></div>' +
       '    <ul class="about-list">' +
-      '      <li><strong>Finalidade:</strong> os dados são tratados exclusivamente para a gestão interna de pessoas da Área C do Serviço de Medicina Interna: planeamento de presenças e ausências, cobertura mínima por sector, acompanhamento formativo de Internos e Alunos e respetivas avaliações.</li>' +
-      '      <li><strong>Dados tratados:</strong> identificação e contacto profissional (nome, título, email, n.º mecanográfico, n.º da Ordem dos Médicos, n.º de aluno e faculdade), enquadramento profissional (sector, categoria, especialidade, perfil de acesso e período de permanência), ausências e férias, estágios, avaliações formativas e registo de auditoria das alterações efetuadas. Não são tratados dados clínicos de doentes.</li>' +
-      '      <li><strong>Onde ficam guardados:</strong> em Modo Cloud, numa base de dados Supabase (PostgreSQL) com acesso cifrado (HTTPS) e reservado a utilizadores autenticados da equipa; em Modo Local, apenas no próprio dispositivo. As cópias de segurança semanais são guardadas no computador do Coordenador.</li>' +
-      '      <li><strong>Quem acede:</strong> cada pessoa acede apenas ao que o seu perfil permite (ver Perfis de Acesso), regra aplicada na própria base de dados. Só é possível criar conta com um email previamente registado pelo Coordenador.</li>' +
-      '      <li><strong>Conservação:</strong> os dados mantêm-se enquanto a pessoa integrar a equipa ou durante o período necessário ao registo formativo, sendo eliminados ou anonimizados pelo Coordenador quando deixarem de ser necessários.</li>' +
-      '      <li><strong>Direitos dos titulares:</strong> qualquer pessoa pode pedir ao Coordenador o acesso, a retificação ou a eliminação dos seus dados. Para questões sobre proteção de dados pode também contactar o Encarregado de Proteção de Dados (EPD/DPO) da ULS Santa Maria.</li>' +
+      '      <li><strong>Finalidade:</strong> os dados são tratados exclusivamente para a gestão interna de pessoas do Serviço de Medicina Interna da ULS Santa Maria (Áreas A, B, C e D, Direção e Coordenações): planeamento de presenças e ausências, colocação nas enfermarias por período, cobertura mínima por enfermaria, acompanhamento formativo de Internos e Alunos e respetivas avaliações.</li>' +
+      '      <li><strong>Dados tratados:</strong> identificação e contacto profissional (nome, título, email, n.º mecanográfico, n.º da Ordem dos Médicos, n.º de aluno e faculdade), enquadramento profissional (área, enfermaria e histórico de colocações, categoria, especialidade, perfil de acesso e período de permanência), ausências e férias, estágios, avaliações formativas e registo de auditoria das alterações efetuadas. Não são tratados dados clínicos de doentes.</li>' +
+      '      <li><strong>Onde ficam guardados:</strong> em Modo Cloud, numa base de dados Supabase (PostgreSQL) com acesso cifrado (HTTPS) e reservado a utilizadores autenticados do Serviço; em Modo Local, apenas no próprio dispositivo. As cópias de segurança semanais são guardadas no computador dos Administradores e Coordenadores de Área.</li>' +
+      '      <li><strong>Quem acede:</strong> cada pessoa acede apenas ao que o seu perfil permite (ver Perfis de Acesso), regra aplicada na própria base de dados. Os Administradores acedem a todo o Serviço; cada Coordenador de Área gere a sua área. Só é possível criar conta com um email previamente registado por um Administrador ou Coordenador.</li>' +
+      '      <li><strong>Vista do Serviço:</strong> para planear a cobertura entre áreas, os Administradores e os Coordenadores de Área vêem, de todo o Serviço, o nome, a categoria, a enfermaria e as ausências aprovadas de cada pessoa. Nas áreas que não coordenam, as ausências surgem apenas como «Ausência», sem o motivo; baixas e licenças surgem sempre como «Ausência». Não vêem contactos, números de identificação nem avaliações de outras áreas.</li>' +
+      '      <li><strong>Conservação:</strong> os dados mantêm-se enquanto a pessoa integrar o Serviço ou durante o período necessário ao registo formativo, sendo eliminados ou anonimizados pelos Administradores ou pelo Coordenador da respetiva área quando deixarem de ser necessários.</li>' +
+      '      <li><strong>Direitos dos titulares:</strong> qualquer pessoa pode pedir ao Coordenador da sua área ou à Direção do Serviço o acesso, a retificação ou a eliminação dos seus dados. Para questões sobre proteção de dados pode também contactar o Encarregado de Proteção de Dados (EPD/DPO) da ULS Santa Maria.</li>' +
       '    </ul>' +
       '  </div>'
     );
@@ -705,7 +825,11 @@
       );
     }).join('');
 
-    var sectorNames = (App.CONFIG.SECTORS || []).map(function (s) { return s.label; }).join(', ');
+    var sectorNames = (App.CONFIG.SECTORS || []).filter(function (s) { return !s.isCoordination; }).map(function (s) { return s.label; }).join(', ');
+    var areaNames = (App.CONFIG.AREAS || []).map(function (a) {
+      var ws = (App.CONFIG.SECTORS || []).filter(function (s) { return s.areaId === a.id && !s.isCoordination; }).map(function (s) { return s.label; });
+      return a.name + ' (' + ws.join(', ') + ')';
+    }).join('; ');
 
     var topToolbar = (
       '<div class="toolbar-card no-print">' +
@@ -736,16 +860,17 @@
       '<div class="stack-md">' +
       topToolbar +
       '  <div class="card">' +
+      '    <img src="assets/logotipo-claro.png" alt="Gestão de Pessoas — Serviço de Medicina Interna" class="about-logo about-logo-light">' +
+      '    <img src="assets/logotipo.png" alt="" class="about-logo about-logo-dark">' +
       '    <div class="about-hero">' +
-      '      <img src="icons/icon-192.png" alt="Gestão de Pessoas MI" class="about-hero-icon">' +
       '      <div style="flex:1;min-width:220px;">' +
       '        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-      '          <h2 style="margin:0;font-size:20px;">Gestão de Pessoas</h2>' +
+      '          <h2 style="margin:0;font-size:20px;">Gestão de Pessoas MI</h2>' +
       '          <span class="badge badge-sector">v' + App.escapeHtml(App.CONFIG.APP_VERSION) + '</span>' +
       '          <span class="badge ' + (isCloud ? 'badge-status-aprovada' : 'badge-status-pendente') + '">' + (isCloud ? 'Cloud Sincronizada' : 'Modo Local') + '</span>' +
       '        </div>' +
       '        <p style="margin:6px 0 0;color:var(--text-muted);font-size:13.5px;line-height:1.5;">' +
-      '          Aplicação autónoma de gestão de presenças, ausências, aprovações, cobertura mínima, gestão de internos (IFE/IFG) e análises de equipa nos sectores ' + App.escapeHtml(sectorNames) + '.' +
+      '          Aplicação de gestão de pessoas do Serviço de Medicina Interna da ULS Santa Maria: presenças, ausências, aprovações, colocações por período, cobertura mínima, internos (IFE/IFG), alunos e análises. Organização: ' + App.escapeHtml(areaNames) + ', além da Direção e das Coordenações.' +
       '        </p>' +
       '      </div>' +
       '    </div>' +
@@ -775,11 +900,12 @@
       '    <div class="card">' +
       '      <div class="card-header"><h3 class="card-title">Funcionalidades Principais</h3></div>' +
       '      <ul class="about-list">' +
+      '        <li><strong>Serviço por Áreas:</strong> quatro áreas (A a D), cada uma com Coordenador de Área; Administradores com acesso a todo o Serviço; histórico de colocações por período; botões de área (com desdobramento por enfermaria) em todas as vistas; vista Serviço com ausências e cobertura por área.</li>' +
       '        <li><strong>6 Vistas de Calendário:</strong> Anual, Mensal, Mensal (Resumo com alertas por categoria e total), Semanal, Diário (Manhã/Tarde) e Lista pesquisável.</li>' +
       '        <li><strong>Aprovações com Impacto:</strong> Fluxo de pedidos pendentes com simulação automática de alertas de cobertura mínima antes de aprovar.</li>' +
-      '        <li><strong>Gestão de Internos (IFE/IFG):</strong> Estágios externos sincronizados nos Calendários, Avaliações com agendamento e alertas de conflito de data/júri, e Mapa Temporal (Gantt) filtrável por sector.</li>' +
-      '        <li><strong>Análises &amp; Plafond de Férias:</strong> Indicadores por Período, Sector, Categoria e Pessoa com cálculo automático de dias úteis disponíveis.</li>' +
-      '        <li><strong>Equipa &amp; Importação XLSX:</strong> Gestão por sector (' + App.escapeHtml(sectorNames) + '), categoria, especialidade e permanência temporária; descarregue o Modelo XLSX, preencha e importe em lote sem duplicados.</li>' +
+      '        <li><strong>Gestão de Internos (IFE/IFG):</strong> Estágios externos sincronizados nos Calendários, Avaliações com agendamento e alertas de conflito de data/júri, e Mapa Temporal (Gantt) filtrável por área e enfermaria.</li>' +
+      '        <li><strong>Análises &amp; Plafond de Férias:</strong> Indicadores por Período, Área, Enfermaria, Categoria e Pessoa com cálculo automático de dias úteis disponíveis.</li>' +
+      '        <li><strong>Equipa &amp; Importação XLSX:</strong> Gestão por área e enfermaria (' + App.escapeHtml(sectorNames) + '), categoria, especialidade e permanência temporária; descarregue o Modelo XLSX, preencha e importe em lote sem duplicados.</li>' +
       '        <li><strong>Feriados Automáticos &amp; Exportações:</strong> Feriados nacionais PT, Municipal de Lisboa (13/06) e multi-ano configuráveis; relatórios em CSV, Excel (XLSX) e PDF desenhados para impressão.</li>' +
       '      </ul>' +
       '    </div>' +
@@ -788,9 +914,9 @@
       '      <div class="card-header"><h3 class="card-title">Cloud, Privacidade &amp; Plataformas</h3></div>' +
       '      <ul class="about-list">' +
       '        <li><strong>Sincronização Cloud (Supabase):</strong> Autenticação por email e palavra-passe com atualização em tempo real entre computadores e dispositivos.</li>' +
-      '        <li><strong>Segurança na Base de Dados (RLS):</strong> Políticas Row-Level Security garantem que apenas utilizadores autenticados da equipa acedem aos registos e que cada perfil apenas executa ações autorizadas. Só é possível criar conta com um email registado pelo Coordenador, e o autor de cada registo de auditoria é preenchido pela própria base de dados.</li>' +
-      '        <li><strong>Cópias de Segurança Semanais:</strong> cópia JSON automática de 7 em 7 dias (Coordenador em Modo Cloud, ou Modo Local).</li>' +
-      '        <li><strong>Separação Código vs Dados:</strong> O código-fonte não contém dados da equipa; todos os elementos, ausências e regras ficam exclusivamente na sua instância Supabase ou em backups locais exportados por si.</li>' +
+      '        <li><strong>Segurança na Base de Dados (RLS):</strong> Políticas Row-Level Security garantem que apenas utilizadores autenticados da equipa acedem aos registos e que cada perfil apenas executa ações autorizadas. Só é possível criar conta com um email previamente registado na app, e o autor de cada registo de auditoria é preenchido pela própria base de dados.</li>' +
+      '        <li><strong>Cópias de Segurança Semanais:</strong> cópia JSON automática de 7 em 7 dias (Administradores e Coordenadores em Modo Cloud, ou Modo Local).</li>' +
+      '        <li><strong>Separação Código vs Dados:</strong> O código-fonte não contém dados da equipa; todos os elementos, ausências e regras ficam exclusivamente na instância Supabase do Serviço ou em backups locais exportados por si.</li>' +
       '        <li><strong>Multi-Plataforma:</strong> Funciona como aplicação Web/PWA instalável no browser e como aplicação Desktop Windows autónoma (instalador ou executável portátil).</li>' +
       '      </ul>' +
       '    </div>' +
@@ -1076,6 +1202,18 @@
     var addBtn = container.querySelector('#btn-add-member');
     if (addBtn) addBtn.addEventListener('click', function () { App.Modals.openMemberModal(null); });
 
+    var inviteBtn = container.querySelector('#team-invite');
+    if (inviteBtn) {
+      inviteBtn.addEventListener('click', function () {
+        var pending = App.Store.getActiveMembers().filter(function (m) {
+          var me = App.Store.getCurrentUser();
+          return m.email && !m.userId && m.role !== 'sem_acesso' && (!me || m.id !== me.id) &&
+            App.Store.Permissions.canManageMember(m) && App.AreaFilter.allows(teamAreaFilter, m.sector);
+        }).sort(function (a, b) { return App.formatMemberName(a).localeCompare(App.formatMemberName(b), 'pt'); });
+        App.Modals.openInviteModal(pending);
+      });
+    }
+
     container.querySelectorAll('[data-edit-member]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         App.Modals.openMemberModal(btn.getAttribute('data-edit-member'));
@@ -1109,6 +1247,7 @@
   }
 
   function bindSettings(container, rerender) {
+    bindOrgCard(container);
     container.querySelectorAll('[data-select-mode]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var mode = btn.getAttribute('data-select-mode');

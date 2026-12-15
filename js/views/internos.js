@@ -8,7 +8,7 @@
     subTab: 'lista', // 'lista' | 'estagios' | 'avaliacoes' | 'mapa'
     ganttYear: D.parseISO(D.todayISO()).getFullYear(),
     ganttSector: 'ALL',
-    areaFilter: App.AreaFilter.create(),
+    areaFilter: App.AreaFilter.create('internos'),
     listSort: { key: 'name', dir: 'asc' },
     ganttCollapsed: {},
     evalCollapsed: {},

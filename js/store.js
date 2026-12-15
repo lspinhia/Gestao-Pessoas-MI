@@ -26,6 +26,7 @@
   };
 
   function notify() {
+    invalidateAssignmentIndex();
     for (var i = 0; i < listeners.length; i++) {
       try {
         listeners[i](state);
@@ -187,7 +188,10 @@
     state.studentEvaluations = data.studentEvaluations || [];
     state.auditLogs = Array.isArray(data.auditLogs) ? data.auditLogs : [];
     state.assignments = Array.isArray(data.assignments) ? data.assignments : [];
-    if (Array.isArray(data.areas) && data.areas.length) applyOrganization(data.areas, data.sectors || []);
+    if (Array.isArray(data.areas) && data.areas.length) {
+      state.organization = { areas: data.areas.slice(), sectors: (data.sectors || []).slice() };
+      applyOrganization(data.areas, data.sectors || []);
+    }
     state.anonMembers = data.anonMembers || [];
     state.anonAbsences = data.anonAbsences || [];
     state.coverageRules = data.coverageRules;
@@ -301,20 +305,94 @@
     return App.Dates.addDaysISO(iso, n);
   }
 
+  // Índice das colocações por pessoa (refeito quando a lista muda), para consultas rápidas por data.
+  var assignIndexSrc = null;
+  var assignIndexLen = -1;
+  var assignIndexSig = '';
+  var assignIndex = {};
+
+  function getAssignmentIndex() {
+    var list = state.assignments || [];
+    var last = list.length ? list[list.length - 1] : null;
+    var sig = last ? (last.id + '|' + last.sectorId + '|' + last.startDate + '|' + (last.endDate || '')) : '';
+    if (list === assignIndexSrc && list.length === assignIndexLen && sig === assignIndexSig) return assignIndex;
+    var idx = {};
+    list.forEach(function (a) {
+      if (!a || !a.memberId) return;
+      (idx[a.memberId] = idx[a.memberId] || []).push(a);
+    });
+    Object.keys(idx).forEach(function (k) {
+      idx[k].sort(function (a, b) { return a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0; });
+    });
+    assignIndexSrc = list;
+    assignIndexLen = list.length;
+    assignIndexSig = sig;
+    assignIndex = idx;
+    return idx;
+  }
+
+  function invalidateAssignmentIndex() {
+    assignIndexSrc = null;
+  }
+
   function getMemberAssignments(memberId) {
-    return (state.assignments || []).filter(function (a) { return a.memberId === memberId; })
-      .sort(function (a, b) { return a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0; });
+    return (getAssignmentIndex()[memberId] || []).slice();
   }
 
   // Enfermaria em que a pessoa estava colocada num dado dia (sem histórico: a enfermaria actual).
   function getMemberSectorOn(member, iso) {
     if (!member) return null;
-    var list = getMemberAssignments(member.id);
+    if (member.isAnonymous || !iso) return member.sector || null;
+    var list = getAssignmentIndex()[member.id] || [];
     for (var i = list.length - 1; i >= 0; i--) {
       var a = list[i];
       if (a.startDate <= iso && (!a.endDate || a.endDate >= iso)) return a.sectorId;
     }
     return member.sector || null;
+  }
+
+  // Enfermarias em que a pessoa esteve colocada em algum dia de [fromISO, toISO].
+  function getMemberSectorsInRange(member, fromISO, toISO) {
+    if (!member) return [];
+    var list = member.isAnonymous ? [] : (getAssignmentIndex()[member.id] || []);
+    var out = [];
+    list.forEach(function (a) {
+      if (a.startDate <= toISO && (!a.endDate || a.endDate >= fromISO) && out.indexOf(a.sectorId) < 0) out.push(a.sectorId);
+    });
+    if (!out.length && member.sector) out.push(member.sector);
+    return out;
+  }
+
+  // Enfermaria principal de uma pessoa num período (onde passou mais dias), preferindo as que passam no filtro.
+  function getMemberMainSector(member, fromISO, toISO, filters) {
+    if (!member) return null;
+    var list = member.isAnonymous ? [] : (getAssignmentIndex()[member.id] || []);
+    var best = null;
+    var bestDays = -1;
+    var bestPass = false;
+    list.forEach(function (a) {
+      if (!(a.startDate <= toISO && (!a.endDate || a.endDate >= fromISO))) return;
+      var s0 = a.startDate > fromISO ? a.startDate : fromISO;
+      var e0 = a.endDate && a.endDate < toISO ? a.endDate : toISO;
+      var days = (Date.parse(e0) - Date.parse(s0)) / 86400000 + 1;
+      var pass = sectorPassesFilter(filters, a.sectorId);
+      if ((pass && !bestPass) || (pass === bestPass && days > bestDays)) {
+        best = a.sectorId; bestDays = days; bestPass = pass;
+      }
+    });
+    return best || member.sector || null;
+  }
+
+  // A enfermaria passa no filtro (lista de enfermarias ou enfermaria única)?
+  function sectorPassesFilter(filters, sectorId) {
+    if (!filters) return true;
+    if (Array.isArray(filters.sectors)) return filters.sectors.indexOf(sectorId) >= 0;
+    if (filters.sector && filters.sector !== 'ALL') return sectorId === filters.sector;
+    return true;
+  }
+
+  function hasSectorFilter(filters) {
+    return !!filters && (Array.isArray(filters.sectors) || (!!filters.sector && filters.sector !== 'ALL'));
   }
 
   function memberInArea(member, areaId, fromISO, toISO) {
@@ -1525,6 +1603,77 @@
     return rule;
   }
 
+  // ---------------------------------------------------------------------------
+  // Organização do Serviço: áreas e enfermarias (só Administradores, só em Modo Cloud)
+  // ---------------------------------------------------------------------------
+  function getOrganization() {
+    if (state.organization) return state.organization;
+    return {
+      areas: (App.CONFIG.AREAS || []).map(function (a, i) { return { id: a.id, name: a.name, color: a.color, sortOrder: i + 1, active: true }; }),
+      sectors: (App.CONFIG.SECTORS || []).map(function (x, i) {
+        return { id: x.id, areaId: x.areaId, label: x.label, color: x.color, bg: x.bg, isCoordination: !!x.isCoordination, sortOrder: i, active: true };
+      })
+    };
+  }
+
+  function checkOrgPermission() {
+    if (!Permissions.canManageSettings()) throw new Error('Apenas um Administrador pode alterar áreas e enfermarias.');
+    if (state.mode !== 'cloud') throw new Error('As áreas e enfermarias só podem ser alteradas com sessão iniciada na Cloud.');
+  }
+
+  function isHexColor(c) {
+    return /^#[0-9a-fA-F]{6}$/.test(String(c || ''));
+  }
+
+  async function saveArea(payload) {
+    checkOrgPermission();
+    var org = getOrganization();
+    var existing = org.areas.find(function (a) { return a.id === payload.id; });
+    if (!existing) throw new Error('Área desconhecida.');
+    var name = String(payload.name || '').trim();
+    if (!name) throw new Error('Indique o nome da área.');
+    if (!isHexColor(payload.color)) throw new Error('Cor inválida.');
+    await App.Cloud.upsertArea({ id: existing.id, name: name, color: payload.color, sortOrder: existing.sortOrder, active: existing.active !== false });
+    recordAudit('editar', 'area', existing.id, '', 'Área ' + existing.id + ' actualizada: ' + name);
+    await refreshFromCloud();
+  }
+
+  async function saveSector(payload) {
+    checkOrgPermission();
+    var org = getOrganization();
+    var isNew = !!payload.isNew;
+    var id = String(payload.id || '').trim();
+    var label = String(payload.label || '').trim();
+    if (!id) throw new Error('Indique o código da enfermaria (ex.: Med. 2-G).');
+    if (!label) throw new Error('Indique o nome da enfermaria.');
+    var existing = org.sectors.find(function (x) { return x.id === id; });
+    if (isNew && existing) throw new Error('Já existe uma enfermaria com o código «' + id + '».');
+    if (!isNew && !existing) throw new Error('Enfermaria desconhecida.');
+    var areaId = payload.areaId || null;
+    if (areaId && !org.areas.some(function (a) { return a.id === areaId; })) throw new Error('Área desconhecida.');
+    if (!isHexColor(payload.color)) throw new Error('Cor inválida.');
+    if (existing && payload.active === false && existing.active !== false) {
+      var inUse = state.members.some(function (m) { return m.active !== false && m.sector === id; });
+      if (inUse) throw new Error('Há pessoas ativas colocadas em «' + label + '». Mude-as primeiro de enfermaria.');
+    }
+    var sameArea = org.sectors.filter(function (x) { return (x.areaId || null) === areaId; });
+    var maxOrder = (sameArea.length ? sameArea : org.sectors).reduce(function (mx, x) { return Math.max(mx, x.sortOrder || 0); }, 0);
+    var record = {
+      id: id,
+      areaId: areaId,
+      label: label,
+      color: payload.color,
+      bg: isHexColor(payload.bg) ? payload.bg : (existing && existing.bg) || '#e2e8f0',
+      isCoordination: existing ? !!existing.isCoordination : !!payload.isCoordination,
+      sortOrder: existing ? (Number(payload.sortOrder) || existing.sortOrder || 0) : (Number(payload.sortOrder) || maxOrder + 1),
+      active: payload.active !== false
+    };
+    await App.Cloud.upsertSector(record);
+    recordAudit(isNew ? 'criar' : 'editar', 'enfermaria', id, id,
+      (isNew ? 'Nova enfermaria: ' : 'Enfermaria actualizada: ') + label + ' (' + (areaId ? App.getAreaMeta(areaId).name : 'Direção do Serviço') + (record.active ? '' : ', inativa') + ')');
+    await refreshFromCloud();
+  }
+
   async function updateSettings(partial) {
     if (!Permissions.canManageSettings()) {
       throw new Error('Apenas um Administrador pode alterar definições.');
@@ -1616,10 +1765,13 @@
         }
       }
       if (!filters) return true;
-      if (Array.isArray(filters.sectors)) {
-        if (filters.sectors.indexOf(m.sector) < 0) return false;
-      } else if (filters.sector && filters.sector !== 'ALL' && m.sector !== filters.sector) {
-        return false;
+      if (hasSectorFilter(filters)) {
+        // Usa o histórico de colocações: conta a enfermaria em que a pessoa estava nessa data (ou período).
+        var secs;
+        if (typeof dateOrRange === 'string') secs = [getMemberSectorOn(m, dateOrRange)];
+        else if (dateOrRange && dateOrRange.start && dateOrRange.end) secs = getMemberSectorsInRange(m, dateOrRange.start, dateOrRange.end);
+        else secs = [m.sector];
+        if (!secs.some(function (sid) { return sectorPassesFilter(filters, sid); })) return false;
       }
       if (filters.category && filters.category !== 'ALL' && m.category !== filters.category) return false;
       if (filters.memberId && filters.memberId !== 'ALL' && m.id !== filters.memberId) return false;
@@ -1678,7 +1830,7 @@
       if (!rule.minPresent || rule.minPresent <= 0) continue;
 
       var pool = active.filter(function (m) {
-        if (m.sector !== rule.sector) return false;
+        if (getMemberSectorOn(m, isoDate) !== rule.sector) return false;
         if (rule.category !== 'TOTAL' && m.category !== rule.category) return false;
         return true;
       });
@@ -1775,13 +1927,14 @@
     for (var mIdx = 0; mIdx < members.length; mIdx++) {
       var member = members[mIdx];
       var mAbs = filteredMemberAbsMap[member.id] || [];
+      var mSector = getMemberSectorOn(member, isoDate);
       var catBucket = categoryTotals[member.category] || (categoryTotals[member.category] = { total: 0, presentFull: 0, partial: 0, absentFull: 0, presentFTE: 0, absentFTE: 0 });
       catBucket.total += 1;
 
-      if (sectorMatrix[member.sector]) {
-        sectorMatrix[member.sector].total += 1;
-        if (sectorMatrix[member.sector].byCategory[member.category]) {
-          sectorMatrix[member.sector].byCategory[member.category].total += 1;
+      if (sectorMatrix[mSector]) {
+        sectorMatrix[mSector].total += 1;
+        if (sectorMatrix[mSector].byCategory[member.category]) {
+          sectorMatrix[mSector].byCategory[member.category].total += 1;
         }
       }
 
@@ -1793,9 +1946,9 @@
         catBucket.presentFTE += 1;
         totalPresentFull += 1;
         totalPresentFTE += 1;
-        if (sectorMatrix[member.sector]) {
-          sectorMatrix[member.sector].presentFTE += 1;
-          sectorMatrix[member.sector].byCategory[member.category].presentFTE += 1;
+        if (sectorMatrix[mSector]) {
+          sectorMatrix[mSector].presentFTE += 1;
+          sectorMatrix[mSector].byCategory[member.category].presentFTE += 1;
         }
       } else {
         var hasFull = mAbs.some(function (x) { return x.period === 'full'; });
@@ -1821,9 +1974,9 @@
           catBucket.absentFTE += 0.5;
           totalPartial += 1;
           totalPresentFTE += 0.5;
-          if (sectorMatrix[member.sector]) {
-            sectorMatrix[member.sector].presentFTE += 0.5;
-            sectorMatrix[member.sector].byCategory[member.category].presentFTE += 0.5;
+          if (sectorMatrix[mSector]) {
+            sectorMatrix[mSector].presentFTE += 0.5;
+            sectorMatrix[mSector].byCategory[member.category].presentFTE += 0.5;
           }
         }
       }
@@ -1980,16 +2133,26 @@
     var byPerson = {};
     var refYear = Number(endIso.slice(0, 4));
     var theoreticalCapacity = 0;
+    var sectorFiltered = hasSectorFilter(filters);
     members.forEach(function (m) {
+      // Capacidade dia a dia, na enfermaria em que a pessoa estava colocada nesse dia (histórico de colocações).
       var mWorkingDays = 0;
+      var secSeen = {};
       for (var wIdx = 0; wIdx < workingDaysList.length; wIdx++) {
-        if (isMemberActiveOnDate(m, workingDaysList[wIdx])) mWorkingDays += 1;
+        var wd = workingDaysList[wIdx];
+        if (!isMemberActiveOnDate(m, wd)) continue;
+        var wSec = getMemberSectorOn(m, wd);
+        if (sectorFiltered && !sectorPassesFilter(filters, wSec)) continue;
+        mWorkingDays += 1;
+        if (bySector[wSec]) {
+          bySector[wSec].capacityDays += 1;
+          if (!secSeen[wSec]) { secSeen[wSec] = true; bySector[wSec].membersCount += 1; }
+        }
+      }
+      if (!Object.keys(secSeen).length && bySector[m.sector] && !sectorFiltered) {
+        bySector[m.sector].membersCount += 1;
       }
       theoreticalCapacity += mWorkingDays;
-      if (bySector[m.sector]) {
-        bySector[m.sector].membersCount += 1;
-        bySector[m.sector].capacityDays += mWorkingDays;
-      }
       if (byCategory[m.category]) {
         byCategory[m.category].membersCount += 1;
         byCategory[m.category].capacityDays += mWorkingDays;
@@ -2035,10 +2198,14 @@
       var factor = (a.period === 'morning' || a.period === 'afternoon') ? 0.5 : 1;
 
       var absWork = 0;
-      var absCal = spanDays.length * factor;
+      var absCal = 0;
+      var secWork = {};
 
       for (var dIdx = 0; dIdx < spanDays.length; dIdx++) {
         var dayIso = spanDays[dIdx];
+        var daySec = getMemberSectorOn(member, dayIso);
+        if (sectorFiltered && !sectorPassesFilter(filters, daySec)) continue;
+        absCal += factor;
         var mKey = dayIso.slice(0, 7);
         if (!monthBuckets[mKey]) {
           monthBuckets[mKey] = { month: mKey, workingDays: 0, reasons: {} };
@@ -2046,6 +2213,7 @@
         }
         if (D.isWorkingDay(dayIso, customHolidays)) {
           absWork += factor;
+          secWork[daySec] = (secWork[daySec] || 0) + factor;
           monthBuckets[mKey].workingDays += factor;
           monthBuckets[mKey].reasons[a.reason] = (monthBuckets[mKey].reasons[a.reason] || 0) + factor;
         }
@@ -2059,11 +2227,12 @@
         byReason[a.reason].calendarDays += absCal;
         byReason[a.reason].count += 1;
       }
-      if (bySector[member.sector]) {
-        bySector[member.sector].workingDays += absWork;
-        bySector[member.sector].calendarDays += absCal;
-        bySector[member.sector].reasons[a.reason] = (bySector[member.sector].reasons[a.reason] || 0) + absWork;
-      }
+      Object.keys(secWork).forEach(function (secId) {
+        if (!bySector[secId]) return;
+        bySector[secId].workingDays += secWork[secId];
+        bySector[secId].calendarDays += absCal * (absWork > 0 ? secWork[secId] / absWork : 0);
+        bySector[secId].reasons[a.reason] = (bySector[secId].reasons[a.reason] || 0) + secWork[secId];
+      });
       if (byCategory[member.category]) {
         byCategory[member.category].workingDays += absWork;
         byCategory[member.category].calendarDays += absCal;
@@ -2278,11 +2447,16 @@
     if (state.mode === 'cloud') {
       return App.Cloud.getServiceOverview(fromISO, toISO);
     }
-    // Motivos mostrados tal como estão; os restantes (saúde, licenças) surgem como «Ausência».
+    // Motivos mostrados tal como estão na própria área (ou a administradores); baixas e licenças surgem como «Ausência».
+    // Nas outras áreas, o coordenador vê apenas «Ausência».
     var shownReasons = ['Férias', 'Folgas', 'Estágio', 'Descanso compensatório'];
+    var user = getCurrentUser();
+    var admin = isAdmin(user);
+    var myArea = getUserArea(user);
     return {
       members: state.members.filter(function (m) { return m.active !== false && m.role !== 'sem_acesso'; }).map(function (m) {
-        return { id: m.id, title: m.title, name: m.name, category: m.category, sector: m.sector, area: App.getSectorArea(m.sector), role: m.role };
+        return { id: m.id, title: m.title, name: m.name, category: m.category, sector: m.sector, area: App.getSectorArea(m.sector), role: m.role,
+          stayStartDate: m.stayStartDate || null, stayEndDate: m.stayEndDate || null };
       }),
       assignments: (state.assignments || []).filter(function (a) {
         return a.startDate <= toISO && (!a.endDate || a.endDate >= fromISO);
@@ -2290,9 +2464,12 @@
       absences: state.absences.filter(function (a) {
         return a.status === 'aprovada' && a.startDate <= toISO && a.endDate >= fromISO;
       }).map(function (a) {
+        var own = admin || memberInArea(getMemberById(a.memberId), myArea, a.startDate, a.endDate);
         return { memberId: a.memberId, startDate: a.startDate, endDate: a.endDate, period: a.period,
-          reason: shownReasons.indexOf(a.reason) >= 0 ? a.reason : 'Ausência' };
-      })
+          reason: own && shownReasons.indexOf(a.reason) >= 0 ? a.reason : 'Ausência' };
+      }),
+      rules: (state.coverageRules || []).filter(function (r) { return r.category === 'TOTAL' && r.minPresent > 0; })
+        .map(function (r) { return { sector: r.sector, minPresent: r.minPresent }; })
     };
   }
 
@@ -2316,8 +2493,12 @@
     deleteAssignment: deleteAssignment,
     getMemberAssignments: getMemberAssignments,
     getMemberSectorOn: getMemberSectorOn,
+    getMemberMainSector: getMemberMainSector,
     memberInArea: memberInArea,
     getServiceOverview: getServiceOverview,
+    getOrganization: getOrganization,
+    saveArea: saveArea,
+    saveSector: saveSector,
     saveInternRotation: saveInternRotation,
     deleteInternRotation: deleteInternRotation,
     saveInternEvaluation: saveInternEvaluation,

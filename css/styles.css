@@ -2895,3 +2895,58 @@ a.btn {
 .area-filter-pills {
   margin-top: 10px;
 }
+
+/* Painel de cobertura por área (vista Serviço) */
+.cov-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.cov-table th, .cov-table td { text-align: center; white-space: nowrap; font-size: 12px; padding: 4px 6px; }
+.cov-table th[scope="row"] { text-align: left; }
+.cov-table .cov-area-row th, .cov-table .cov-area-row td { font-weight: 600; background: var(--surface-alt, rgba(148, 163, 184, 0.08)); }
+.cov-table .cov-ward-row th { padding-left: 22px; font-weight: 400; }
+.cov-table td small { color: var(--text-light); font-weight: 400; }
+.cov-table td.cov-alert { background: #fee2e2; color: #991b1b; }
+.cov-table td.cov-alert small { color: #991b1b; }
+#servico-coverage { margin-top: 16px; }
+
+/* Ecrã de entrada (login obrigatório quando ligado à Cloud) */
+.login-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #06121f url('../assets/fundo-login-16x9.jpg') center / cover no-repeat;
+}
+@media (orientation: portrait) {
+  .login-gate { background-image: url('../assets/fundo-login-9x16.jpg'); }
+}
+.login-gate.hidden { display: none; }
+body.login-gate-open { overflow: hidden; }
+.login-gate-card {
+  width: min(440px, 100%);
+  background: rgba(6, 18, 31, 0.82);
+  border: 1px solid rgba(160, 236, 202, 0.35);
+  border-radius: 16px;
+  padding: 28px 26px 22px;
+  color: #e2f3ec;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+  text-align: center;
+}
+.login-gate-logo { width: 100%; max-width: 340px; height: auto; display: block; margin: 0 auto 6px; }
+.login-gate-sub { margin: 0 0 18px; font-size: 13px; color: #a0ecca; letter-spacing: 0.02em; }
+.login-gate-text { margin: 0 0 16px; font-size: 14px; line-height: 1.55; }
+.login-gate-actions { display: flex; flex-direction: column; gap: 10px; }
+.login-gate-actions .btn { width: 100%; justify-content: center; }
+.login-gate-help { margin: 14px 0 6px; font-size: 12px; color: #b6c8d6; line-height: 1.5; }
+.login-gate .login-gate-local { color: #9fb3c4; font-size: 12px; text-decoration: underline; background: none; border: 0; cursor: pointer; white-space: normal; height: auto; line-height: 1.4; max-width: 100%; }
+.login-gate-logo { margin-bottom: 16px; }
+.about-logo { display: block; width: min(420px, 100%); height: auto; margin: 0 0 12px; }
+.about-logo-dark { display: none; }
+[data-theme="dark"] .about-logo-light { display: none; }
+[data-theme="dark"] .about-logo-dark { display: block; }
+.row-inactive td { opacity: 0.55; }
+.invite-list { max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+.invite-row { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-size: 13px; cursor: pointer; }
+.invite-row small { color: var(--text-light); }

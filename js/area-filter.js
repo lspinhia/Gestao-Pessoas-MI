@@ -7,8 +7,39 @@
   // sectors === null significa «todas as enfermarias da área escolhida».
   var App = global.App = global.App || {};
 
-  function create() {
-    return { area: 'ALL', sectors: null, expanded: false };
+  // Escolhas memorizadas neste dispositivo, por vista (chave opcional passada a create()).
+  var PREFS_KEY = 'gpmi_area_filters_v1';
+
+  function readPrefs() {
+    try {
+      var raw = global.localStorage && global.localStorage.getItem(PREFS_KEY);
+      var parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function persist(st) {
+    if (!st || !st.storeKey || !global.localStorage) return;
+    try {
+      var all = readPrefs();
+      all[st.storeKey] = { area: st.area, sectors: st.sectors, expanded: !!st.expanded };
+      global.localStorage.setItem(PREFS_KEY, JSON.stringify(all));
+    } catch (e) { /* ignorar */ }
+  }
+
+  function create(storeKey) {
+    var st = { area: 'ALL', sectors: null, expanded: false, storeKey: storeKey || null };
+    if (storeKey) {
+      var saved = readPrefs()[storeKey];
+      if (saved && typeof saved.area === 'string' && /^(ALL|DIR|[A-Z])$/.test(saved.area)) {
+        st.area = saved.area;
+        st.sectors = Array.isArray(saved.sectors) ? saved.sectors.filter(function (x) { return typeof x === 'string'; }) : null;
+        st.expanded = !!saved.expanded;
+      }
+    }
+    return st;
   }
 
   function visibleSectors() {
@@ -90,7 +121,8 @@
     return '<div class="area-filter no-print"><div class="cal-area-filter">' + seg + toggle + '</div>' + pills + '</div>';
   }
 
-  function bind(container, st, id, onChange) {
+  function bind(container, st, id, onChangeRaw) {
+    var onChange = function () { persist(st); onChangeRaw(); };
     var sel = '[data-af="' + id + '"]';
     Array.prototype.forEach.call(container.querySelectorAll(sel + '[data-af-area]'), function (btn) {
       btn.addEventListener('click', function () {
@@ -119,6 +151,7 @@
   function reset(st) {
     st.area = 'ALL';
     st.sectors = null;
+    persist(st);
   }
 
   App.AreaFilter = {

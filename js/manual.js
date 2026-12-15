@@ -22,6 +22,10 @@
 
   function getSections() {
     var sectorList = (App.CONFIG.SECTORS || []).map(function (s) { return s.label; }).join(', ');
+    var areaList = (App.CONFIG.AREAS || []).map(function (a) {
+      var ws = (App.CONFIG.SECTORS || []).filter(function (s) { return s.areaId === a.id && !s.isCoordination; }).map(function (s) { return s.label; });
+      return a.name + ': ' + ws.join(', ');
+    }).join('; ');
     var reasonList = (App.CONFIG.ABSENCE_REASONS || []).map(function (r) {
       return r.label + (r.consumesQuota ? ' (desconta no plafond de férias)' : '');
     });
@@ -33,33 +37,38 @@
         title: 'Introdução, Modos de Dados e Aparência',
         summary: 'Visão geral da aplicação, funcionamento Local vs Cloud e personalização visual.',
         paragraphs: [
-          'A aplicação Gestão de Pessoas permite gerir presenças, ausências, aprovações, cobertura mínima, internos (IFE e IFG) e análises de equipa por sector, categoria profissional e especialidade.',
+          'A aplicação Gestão de Pessoas MI serve todo o Serviço de Medicina Interna da ULS Santa Maria. Permite gerir presenças, ausências, aprovações, colocações nas enfermarias, cobertura mínima, internos (IFE e IFG), alunos e análises por área, enfermaria, categoria profissional e especialidade.',
+          'Organização do Serviço: ' + areaList + '. Cada área tem ainda a sua Coordenação (Coord. A a Coord. D) e existe a Direção do Serviço.',
           'Pode ser utilizada diretamente no browser (como Web App / PWA instalável) ou como aplicação Desktop autónoma para Windows (instalador ou versão portátil).'
         ],
         bullets: [
           'Modo Local: os dados ficam guardados no dispositivo atual (localStorage), ideal para testes ou utilização individual sem servidor. Permite exportar/importar backups JSON a qualquer momento.',
           'Modo Cloud (Supabase): sincronização multi-utilizador com autenticação por email e palavra-passe, atualização em tempo real e proteção por políticas RLS na base de dados.',
-          'Criar Conta e Palavra-passe: só é possível criar conta com o email previamente registado pelo Coordenador na aba Equipa; após criar a conta, confirme-a através do email recebido. Se se esquecer da palavra-passe, escreva o seu email em "Entrar na Cloud" e carregue em "Esqueci-me da palavra-passe": receberá um link para definir uma nova.',
+          'Criar Conta e Palavra-passe: só é possível criar conta com o email previamente registado por um Administrador ou Coordenador de Área na aba Equipa; após criar a conta, confirme-a através do email recebido. Se se esquecer da palavra-passe, escreva o seu email em "Entrar na Cloud" e carregue em "Esqueci-me da palavra-passe": receberá um link para definir uma nova.',
           'Personalização Visual, Pesquisa Rápida e Desktop: no topo direito pode usar "Pesquisar" (Ctrl+K) para saltar rapidamente para qualquer pessoa, vista ou data, e alternar Modo Claro/Escuro. Em Definições & Cloud escolhe entre 7 paletas e 6 fontes. Na app Desktop Windows, a posição/tamanho da janela é memorizada e surgem avisos automáticos com links diretos quando existir nova versão online.'
         ],
-        callout: 'Dica: Ao iniciar num computador novo em Modo Local sem membros registados, adicione primeiro o elemento Coordenador para manter acesso total às definições e equipa.'
+        callout: 'Dica: Ao iniciar num computador novo em Modo Local sem membros registados, adicione primeiro um elemento com perfil Administrador para manter acesso total às definições e equipa.'
       },
       {
         id: 'perfis',
         number: '2',
-        title: 'Perfis de Acesso e Privacidade',
-        summary: 'Permissões diferenciadas por perfil para proteger dados individuais e de coordenação.',
+        title: 'Perfis de Acesso, Áreas e Privacidade',
+        summary: 'Permissões por perfil e por área, colocações por período e vista do Serviço.',
         paragraphs: [
           'Cada membro da equipa tem um perfil de acesso associado que controla que ecrãs pode consultar e que ações pode executar (tanto na interface como ao nível da base de dados Supabase).',
-          'Regra de privacidade: apenas utilizadores com perfil Coordenador visualizam todos os sectores e dados de coordenadores. Todos os restantes perfis visualizam exclusivamente informação (individual ou agregada) do seu próprio Sector.'
+          'Regra de privacidade: os Administradores visualizam todo o Serviço; cada Coordenador de Área visualiza e gere a sua área (todas as enfermarias da área). Os restantes perfis visualizam exclusivamente informação (individual ou agregada) da sua própria enfermaria.'
         ],
         bullets: [
-          'Coordenador: acesso total a todos os sectores, gestão da equipa, feriados, regras de cobertura, internos e aprovação/rejeição de todas as ausências.',
-          'Gestor de Sector: consulta apenas o seu sector (exceto coordenadores) e aprova/gere ausências, estágios e avaliações desse sector; os seus próprios pedidos de ausência são decididos pelo Coordenador.',
+          'Administrador: acesso total a todo o Serviço (pessoas, ausências, aprovações, regras, áreas, enfermarias, feriados e perfis, incluindo atribuir o perfil de Administrador). Inicialmente: o Diretor do Serviço e o responsável pela app.',
+          'Coordenador de Área: gere a sua área (pessoas, colocações, ausências, aprovações, estágios, avaliações e regras de cobertura). Na vista Serviço consulta as outras áreas: quem está ausente, sem o motivo e sem dados pessoais.',
+          'Gestor de Sector: consulta apenas o seu sector (exceto coordenadores) e aprova/gere ausências, estágios e avaliações desse sector; os seus próprios pedidos de ausência são decididos pelo Coordenador de Área.',
           'Membro Plus: consulta todos os membros e calendários do seu sector (exceto coordenadores) e submete/edita os seus pedidos enquanto Pendentes.',
           'Membro Clássico: consulta apenas os seus registos individuais e os totais agregados do seu sector; submete pedidos próprios (perfil atribuído por defeito a novos Internos).',
           'Consulta: acesso apenas de leitura a calendários, presenças, internos, alunos e análises do seu sector (exceto coordenadores).',
-          'Sem Acesso: bloqueado de toda a aplicação (nem consulta), atribuído por defeito a Alunos.'
+          'Sem Acesso: bloqueado de toda a aplicação (nem consulta), atribuído por defeito a Alunos.',
+          'Colocações por período: cada pessoa tem um histórico de colocações (enfermaria e datas), editável na sua ficha. Quando alguém muda de enfermaria ou de área, os calendários, as análises e as exportações contam-na na enfermaria em que estava em cada dia; o coordenador da área anterior continua a ver o período em que a pessoa lá esteve.',
+          'Botões de área: em Equipa, Calendários, Internos, Alunos, Aprovações e Análises, os botões Todas, Área A a D e Direção/Coordenações filtram a vista; «Por enfermaria» desdobra a área nas suas enfermarias. A escolha fica memorizada neste dispositivo.',
+          'Vista Serviço (Administradores e Coordenadores): ausências aprovadas por área (com o primeiro cartão para a Direção e as Coordenações) e painel de Cobertura por área, com os presentes em cada dia útil e alerta a vermelho quando uma enfermaria fica abaixo do mínimo definido nas Regras de Cobertura.'
         ]
       },
       {
@@ -87,7 +96,7 @@
         title: 'Ausências, Dias Úteis e Aprovações',
         summary: 'Submissão de pedidos, contabilização automática de férias e simulação de cobertura.',
         paragraphs: [
-          'Para registar uma ausência, clique em "+ Nova Ausência" no topo da aplicação (ou diretamente numa célula de calendário). Se o utilizador for Coordenador ou Gestor de Sector, pode aprovar imediatamente ou deixar pendente; os membros submetem pedidos para aprovação.',
+          'Para registar uma ausência, clique em "+ Nova Ausência" no topo da aplicação (ou diretamente numa célula de calendário). Se o utilizador for Administrador, Coordenador de Área ou Gestor de Sector, pode aprovar imediatamente ou deixar pendente; os membros submetem pedidos para aprovação.',
           'Os dias úteis são calculados automaticamente entre a Data Início e a Data Fim, excluindo fins-de-semana e os feriados de Portugal / municipais / personalizados configurados, com suporte a dia completo, Manhã (0,5d) ou Tarde (0,5d).'
         ],
         bullets: [
@@ -119,7 +128,7 @@
         title: 'Equipa e Importação/Exportação XLSX',
         summary: 'Gestão de membros, perfis coloridos, remoção segura e importação em lote sem duplicados.',
         paragraphs: [
-          'No separador Equipa (visível conforme o perfil de acesso), o Coordenador pode adicionar, editar ou remover elementos e consultar os saldos de férias de cada pessoa.'
+          'No separador Equipa (visível conforme o perfil de acesso), os Administradores e os Coordenadores de Área (na sua área) podem adicionar, editar ou remover elementos, pesquisar pelo nome, ordenar a tabela clicando no título de cada coluna e preparar com «Convidar sem conta» um email para as pessoas que ainda não criaram conta (a mensagem abre no programa de email de quem a envia) e consultar os saldos de férias de cada pessoa.'
         ],
         bullets: [
           'Campos completos por elemento: Título opcional (se omitido ou "Outro(a)", não é prefixado na lista), Nome, Email, Sector (' + sectorList + '), Categoria (Especialista, IFE, IFG, Aluno, Outro), Nº Mecanográfico e Nº OM (para Especialista, IFE e IFG), Faculdade de Origem (predefinição: FMUL), Ano Curricular (predefinição: 6.º Ano) e Nº de Aluno (para Aluno), Especialidade Médica (Ordem dos Médicos), Perfil de Acesso (Sem Acesso por defeito para Alunos), Permanência temporária, Plafond de Férias e Estado (Ativo/Inativo).',
@@ -148,13 +157,13 @@
         title: 'Definições, Cobertura Mínima, Feriados e Backups',
         summary: 'Configuração de mínimos por sector, feriados multi-ano e cópias de segurança.',
         paragraphs: [
-          'Em Definições & Cloud o Coordenador configura as regras operacionais e a sincronização na Cloud.'
+          'Em Definições & Cloud os Administradores configuram as regras gerais (feriados, áreas e enfermarias) e a sincronização na Cloud; cada Coordenador de Área define as regras de cobertura da sua área.'
         ],
         bullets: [
           'Regras de Cobertura Mínima: matriz editável por Sector (' + sectorList + ') x Categoria (Esp., IFE, IFG, Outro e Mín. Total). A categoria Aluno é excluída dos alertas e contagens de cobertura mínima, mantendo-se nos calendários e análises. Quando algum valor fica abaixo do mínimo configurado, surgem alertas visuais nos calendários e aprovações.',
           'Feriados de Portugal & Municipais: cálculo automático dos feriados nacionais e Santo António (13/06), com seletor multi-ano para adicionar feriados pontuais ou recorrentes todos os anos.',
           'Cloud & Backups JSON: em Modo Local pode exportar/importar backups JSON completos (incluindo membros, ausências, estágios, avaliações, regras e feriados) ou migrá-los para o Supabase através de "Enviar Dados Locais -> Cloud".',
-          'Cópia de Segurança Automática Semanal: de 7 em 7 dias, ao abrir a aplicação, é criada automaticamente uma cópia JSON (Coordenador em Modo Cloud, ou Modo Local). Na App Windows fica em Documentos\\Gestão de Pessoas\\Backups (12 cópias mais recentes); na versão Web é descarregada para a pasta de Transferências. A data da última cópia é indicada no cartão Backup & Dados Locais.'
+          'Cópia de Segurança Automática Semanal: de 7 em 7 dias, ao abrir a aplicação, é criada automaticamente uma cópia JSON (Administradores e Coordenadores de Área em Modo Cloud, ou Modo Local). Na App Windows fica em Documentos\\Gestão de Pessoas\\Backups (12 cópias mais recentes); na versão Web é descarregada para a pasta de Transferências. A data da última cópia é indicada no cartão Backup & Dados Locais.'
         ]
       }
     ];

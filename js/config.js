@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.2.0',
+    APP_VERSION: '2.3.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-15',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -292,6 +292,13 @@
   App.getSectorArea = function (sectorId) {
     var s = (App.CONFIG.SECTORS || []).find(function (x) { return x.id === sectorId; });
     return s ? (s.areaId || null) : null;
+  };
+
+  // Nome da área de uma enfermaria ('Área A' … ou 'Direção do Serviço'), para exportações e listas.
+  App.getSectorAreaLabel = function (sectorId) {
+    if (!sectorId) return '';
+    var areaId = App.getSectorArea(sectorId);
+    return areaId ? App.getAreaMeta(areaId).name : 'Direção do Serviço';
   };
 
   App.getAreaMeta = function (areaId) {

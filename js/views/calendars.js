@@ -63,6 +63,11 @@
       if (typeof parsed.alertsCollapsed === 'boolean') ui.alertsCollapsed = parsed.alertsCollapsed;
       if (isPlainObject(parsed.monthlyCollapsed)) ui.monthlyCollapsed = sanitizeCollapsedMap(parsed.monthlyCollapsed);
       if (isPlainObject(parsed.weeklyCollapsed)) ui.weeklyCollapsed = sanitizeCollapsedMap(parsed.weeklyCollapsed);
+      if (typeof parsed.calArea === 'string' && /^(ALL|DIR|[A-Z])$/.test(parsed.calArea)) ui.calArea = parsed.calArea;
+      if (typeof parsed.showSectorPills === 'boolean') ui.showSectorPills = parsed.showSectorPills;
+      if (Array.isArray(parsed.sectors) && parsed.sectors.length) {
+        ui.filters.sectors = parsed.sectors.filter(function (x) { return typeof x === 'string'; });
+      }
     } catch (e) {}
   }
 
@@ -78,7 +83,10 @@
         listYearScope: ui.listYearScope,
         alertsCollapsed: ui.alertsCollapsed,
         monthlyCollapsed: ui.monthlyCollapsed,
-        weeklyCollapsed: ui.weeklyCollapsed
+        weeklyCollapsed: ui.weeklyCollapsed,
+        calArea: ui.calArea,
+        showSectorPills: ui.showSectorPills,
+        sectors: ui.filters.sectors
       }));
     } catch (e) {}
   }
@@ -233,6 +241,13 @@
 
   function buildCollapsibleGroupRows(opts) {
     var isBySector = opts.groupBy !== 'category';
+    // Agrupa cada pessoa pela enfermaria onde esteve colocada no período mostrado (histórico de colocações).
+    var secCache = {};
+    function secOf(m) {
+      if (!opts.refStart) return m.sector;
+      if (!(m.id in secCache)) secCache[m.id] = App.Store.getMemberMainSector(m, opts.refStart, opts.refEnd || opts.refStart, getActiveFilterObj());
+      return secCache[m.id];
+    }
     var visibleSectors = App.Store.Permissions.getVisibleSectors();
     var topDefs = isBySector
       ? visibleSectors.map(function (s) { return { id: s.id, label: 'Sector ' + s.label, meta: s, kind: 'sector' }; })
@@ -253,7 +268,7 @@
 
     topDefs.forEach(function (top) {
       var topMembers = opts.members.filter(function (m) {
-        return isBySector ? m.sector === top.id : m.category === top.id;
+        return isBySector ? secOf(m) === top.id : m.category === top.id;
       });
       if (topMembers.length === 0) return;
 
@@ -274,7 +289,7 @@
 
       subDefs.forEach(function (sub) {
         var subMembers = topMembers.filter(function (m) {
-          return isBySector ? m.category === sub.id : m.sector === sub.id;
+          return isBySector ? m.category === sub.id : secOf(m) === sub.id;
         });
         if (subMembers.length === 0) return;
 
@@ -723,6 +738,8 @@
 
     var mpRes = buildCollapsibleGroupRows({
       members: members,
+      refStart: data.days[0],
+      refEnd: data.days[data.days.length - 1],
       groupBy: ui.monthlyGroupBy,
       collapsedMap: ui.monthlyCollapsed,
       toggleAttr: 'data-mp-toggle',
@@ -932,6 +949,8 @@
 
     var wkRes = buildCollapsibleGroupRows({
       members: members,
+      refStart: weekDays[0],
+      refEnd: weekDays[weekDays.length - 1],
       groupBy: ui.weeklyGroupBy,
       collapsedMap: ui.weeklyCollapsed,
       toggleAttr: 'data-wk-toggle',
@@ -1338,6 +1357,7 @@
   }
 
   function render() {
+    saveCalendarPrefs();
     var bodyHtml = '';
     if (ui.subView === 'anual') bodyHtml = renderAnnualView();
     else if (ui.subView === 'mensal') bodyHtml = renderMonthlyView();

@@ -6,7 +6,7 @@
 
   var now = D.parseISO(D.todayISO());
   var ui = {
-    areaFilter: App.AreaFilter.create(),
+    areaFilter: App.AreaFilter.create('analises'),
     periodMode: 'year', // 'year' | 'quarter' | 'month' | 'custom'
     year: now.getFullYear(),
     quarter: Math.floor(now.getMonth() / 3) + 1,

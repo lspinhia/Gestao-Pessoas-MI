@@ -504,12 +504,30 @@
     if (res.error) throw res.error;
   }
 
+  // Organização do Serviço (só administradores podem gravar; a RLS confirma)
+  async function upsertArea(a) {
+    var sb = getClient();
+    var res = await sb.from('areas').upsert({ id: a.id, name: a.name, color: a.color, sort_order: a.sortOrder || 0, active: a.active !== false }).select().single();
+    if (res.error) throw res.error;
+    return res.data;
+  }
+
+  async function upsertSector(x) {
+    var sb = getClient();
+    var res = await sb.from('sectors').upsert({
+      id: x.id, area_id: x.areaId || null, label: x.label, color: x.color, bg: x.bg,
+      is_coordination: !!x.isCoordination, sort_order: x.sortOrder || 0, active: x.active !== false
+    }).select().single();
+    if (res.error) throw res.error;
+    return mapSectorFromDb(res.data);
+  }
+
   async function getServiceOverview(fromISO, toISO) {
     var sb = getClient();
     var res = await sb.rpc('get_service_overview', { p_from: fromISO, p_to: toISO });
     if (res.error) throw res.error;
     var d = res.data || {};
-    return { members: d.members || [], assignments: d.assignments || [], absences: d.absences || [] };
+    return { members: d.members || [], assignments: d.assignments || [], absences: d.absences || [], rules: d.rules || [] };
   }
 
   async function claimProfile() {
@@ -772,6 +790,8 @@
     upsertAssignment: upsertAssignment,
     deleteAssignment: deleteAssignment,
     getServiceOverview: getServiceOverview,
+    upsertArea: upsertArea,
+    upsertSector: upsertSector,
     deleteMember: deleteMember,
     upsertAbsence: upsertAbsence,
     deleteAbsence: deleteAbsence,

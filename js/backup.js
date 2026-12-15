@@ -50,7 +50,7 @@
     if (state.mode === 'cloud') {
       if (state.cloudProfileLinked === false) return false;
       var user = App.Store && typeof App.Store.getCurrentUser === 'function' ? App.Store.getCurrentUser() : null;
-      return !!(user && user.role === 'coordenador');
+      return !!(user && App.isLeadershipRole(user.role));
     }
     return Array.isArray(state.members) && state.members.length > 0;
   }

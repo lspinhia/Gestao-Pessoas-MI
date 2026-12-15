@@ -2,7 +2,9 @@
 
 Aplicação web e desktop autónoma (HTML5 + CSS3 + JavaScript vanilla, sem build) para gestão de presenças, ausências, aprovações e análises do Serviço de Medicina Interna (quatro áreas, cada uma com as suas enfermarias). Deriva da app Gestão de Pessoas da Área C (versão 1.6.0), que substitui.
 
-> Em desenvolvimento (versão 2.0.0): áreas, enfermarias por período e perfis Administrador/Coordenador de área.
+> Versão 2.3.0: correcções da auditoria (cópia semanal e estado das ausências para Administradores, histórico de colocações em todas as contagens, coluna Área nas exportações), ecrã de entrada obrigatório na versão web, painel de cobertura por área, gestão de áreas e enfermarias, convite por email, filtros memorizados e textos (manual e privacidade) do Serviço.
+>
+> **Actualização da base de dados:** quem já tem o projecto Supabase criado deve executar uma vez `supabase/migracoes/2.3.0_vista_servico.sql` no SQL Editor (instalações novas: basta `supabase/schema.sql`).
 
 ## Funcionalidades Principais
 
@@ -23,7 +25,7 @@ Aplicação web e desktop autónoma (HTML5 + CSS3 + JavaScript vanilla, sem buil
 - **Aparência e Documentação:** Modo Claro/Escuro, paletas de cores, fontes configuráveis e Manual de Utilização interativo no separador **Acerca** (com download em PDF)
 - **Feriados Nacionais de Portugal** calculados automaticamente (incluindo Sexta-Feira Santa, Páscoa e Corpo de Deus) + feriado municipal de Lisboa (13 de Junho) + gestão multi-ano de feriados personalizados/recorrentes
 - **Alertas de Cobertura Mínima** configuráveis por Sector e Categoria
-- **Acessos Diferenciados (5 Perfis):** `Coordenador`, `Gestor de Sector`, `Membro Plus`, `Membro Clássico`, `Consulta`
+- **Acessos Diferenciados (7 Perfis):** `Administrador`, `Coordenador de Área`, `Gestor de Sector`, `Membro Plus`, `Membro Clássico`, `Consulta`, `Sem Acesso`
 - **Importação/Exportação Equipa:** Modelo XLSX de 15 colunas (com colunas opcionais de Internos, `UCIMI` e resolução automática de orientadores) + PDF/XLSX/CSV
 - **App Desktop Windows & Releases Automáticas:** guarda posição/tamanho da janela, verifica atualizações online com links diretos e botão manual em Acerca, arquiva automaticamente executáveis anteriores em `desktop/dist/Versoes_anteriores/`, gera `SHA256SUMS.txt` e publica Releases via GitHub Actions ao publicar tags `v*`
 

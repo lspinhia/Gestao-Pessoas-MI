@@ -1,7 +1,7 @@
 'use strict';
 
 var CACHE_PREFIX = 'gestao-pessoas-mi-';
-var CACHE_NAME = 'gestao-pessoas-mi-v3';
+var CACHE_NAME = 'gestao-pessoas-mi-v4';
 var PRECACHE_URLS = [
   './',
   './index.html',
@@ -38,7 +38,11 @@ var PRECACHE_URLS = [
   './icons/areas/area-A.png',
   './icons/areas/area-B.png',
   './icons/areas/area-C.png',
-  './icons/areas/area-D.png'
+  './icons/areas/area-D.png',
+  './assets/logotipo.png',
+  './assets/logotipo-claro.png',
+  './assets/fundo-login-16x9.jpg',
+  './assets/fundo-login-9x16.jpg'
 ];
 
 self.addEventListener('install', function (event) {

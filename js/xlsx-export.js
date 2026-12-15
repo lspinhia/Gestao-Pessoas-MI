@@ -37,6 +37,10 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1200);
   }
 
+  function areaOf(sectorId) {
+    return App.getSectorAreaLabel ? App.getSectorAreaLabel(sectorId) : '';
+  }
+
   function hexArgb(hex) {
     return 'FF' + String(hex || '#475569').replace('#', '').toUpperCase();
   }
@@ -116,7 +120,7 @@
   async function exportListXLSX(records, filtersSummary) {
     var wb = createWorkbook();
     var ws = wb.addWorksheet('Ausências', { views: [{ state: 'frozen', ySplit: 4 }] });
-    var headers = ['Início', 'Fim', 'Pessoa', 'Sector', 'Categoria', 'Razão', 'Período', 'Dias Úteis', 'Estado', 'Observações'];
+    var headers = ['Início', 'Fim', 'Pessoa', 'Enfermaria', 'Área', 'Categoria', 'Razão', 'Período', 'Dias Úteis', 'Estado', 'Observações'];
     setupSheetHeader(ws, 'Lista de Ausências da Equipa', filtersSummary || 'Todos os registos filtrados', headers.length);
 
     ws.addRow(headers);
@@ -134,6 +138,7 @@
         D.formatDatePT(it.absence.endDate),
         App.formatMemberName(it.member),
         it.member.sector,
+        areaOf(it.member.sector),
         it.member.category,
         rMeta.label,
         pMeta.label,
@@ -141,28 +146,28 @@
         sMeta.label,
         it.absence.notes || ''
       ]);
-      styleDataRow(row, idx % 2 === 1, [8]);
-      row.getCell(8).numFmt = '0.0';
-      row.getCell(6).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hexArgb(rMeta.bg) } };
-      row.getCell(6).font = { name: 'Calibri', size: 10, bold: true, color: { argb: hexArgb(rMeta.text) } };
+      styleDataRow(row, idx % 2 === 1, [9]);
+      row.getCell(10).numFmt = '0.0';
+      row.getCell(7).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hexArgb(rMeta.bg) } };
+      row.getCell(7).font = { name: 'Calibri', size: 10, bold: true, color: { argb: hexArgb(rMeta.text) } };
       var statusColors = {
         aprovada: { bg: 'FFDCFCE7', fg: 'FF166534' },
         pendente: { bg: 'FFFEF3C7', fg: 'FF92400E' },
         rejeitada: { bg: 'FFFEE2E2', fg: 'FF991B1B' }
       }[it.absence.status] || { bg: 'FFF1F5F9', fg: 'FF334155' };
-      row.getCell(9).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: statusColors.bg } };
-      row.getCell(9).font = { name: 'Calibri', size: 10, bold: true, color: { argb: statusColors.fg } };
+      row.getCell(10).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: statusColors.bg } };
+      row.getCell(10).font = { name: 'Calibri', size: 10, bold: true, color: { argb: statusColors.fg } };
     });
 
-    var totRow = ws.addRow(['TOTAL', records.length + ' registo(s)', '', '', '', '', '', totalDays, '', '']);
+    var totRow = ws.addRow(['TOTAL', records.length + ' registo(s)', '', '', '', '', '', '', totalDays, '', '']);
     totRow.eachCell({ includeEmpty: true }, function (c, colN) {
       c.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
       c.border = THIN_BORDER;
-      if (colN === 8) { c.alignment = { horizontal: 'right', vertical: 'middle' }; c.numFmt = '0.0'; }
+      if (colN === 9) { c.alignment = { horizontal: 'right', vertical: 'middle' }; c.numFmt = '0.0'; }
     });
 
-    ws.autoFilter = { from: 'A4', to: 'J4' };
+    ws.autoFilter = { from: 'A4', to: 'K4' };
     autoFitColumns(ws, 11, 36);
     addFooterRow(ws, headers.length);
     await downloadWorkbook(wb, 'ausencias_equipa_' + D.todayISO() + '.xlsx');
@@ -351,16 +356,17 @@
         r.getCell(1).border = THIN_BORDER;
       }
 
+      var mpSecOf = function (m) { return App.Store.getMemberMainSector(m, summaryData.days[0], summaryData.days[numDays - 1], mpOpts.filters); };
       topDefs.forEach(function (top) {
         var topMembers = mpMembers.filter(function (m) {
-          return isBySector ? m.sector === top.id : m.category === top.id;
+          return isBySector ? mpSecOf(m) === top.id : m.category === top.id;
         });
         if (!topMembers.length) return;
         addMpBanner(top.label + ' (' + topMembers.length + ')', false);
 
         subDefs.forEach(function (sub) {
           var subMembers = topMembers.filter(function (m) {
-            return isBySector ? m.category === sub.id : m.sector === sub.id;
+            return isBySector ? m.category === sub.id : mpSecOf(m) === sub.id;
           });
           if (!subMembers.length) return;
           addMpBanner('  ' + sub.label + ' (' + subMembers.length + ')', true);
@@ -475,16 +481,16 @@
 
     // Aba 2: Por Sector
     var ws2 = wb.addWorksheet('Por Sector', { views: [{ state: 'frozen', ySplit: 4 }] });
-    var h2 = ['Sector', 'Membros', 'Dias Úteis Ausência', 'Média/Pessoa', 'Presença (%)', 'Dias Alerta'].concat(reasons.map(function (r) { return r.label; }));
+    var h2 = ['Enfermaria', 'Área', 'Membros', 'Dias Úteis Ausência', 'Média/Pessoa', 'Presença (%)', 'Dias Alerta'].concat(reasons.map(function (r) { return r.label; }));
     setupSheetHeader(ws2, 'Análise por Sector (' + periodTxt + ')', filtersSummary || '', h2.length);
     ws2.addRow(h2);
     styleHeaderRow(ws2, 4);
     analyticsData.bySector.forEach(function (s, idx) {
-      var vals = [s.sector, s.membersCount, s.workingDays, s.avgPerPerson, s.presenceRate / 100, s.alertDays]
+      var vals = [s.sector, areaOf(s.sector), s.membersCount, s.workingDays, s.avgPerPerson, s.presenceRate / 100, s.alertDays]
         .concat(reasons.map(function (r) { return s.reasons[r.id] || 0; }));
       var r = ws2.addRow(vals);
-      styleDataRow(r, idx % 2 === 1, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
-      r.getCell(5).numFmt = '0.0%';
+      styleDataRow(r, idx % 2 === 1, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+      r.getCell(6).numFmt = '0.0%';
     });
     ws2.autoFilter = { from: 'A4', to: String.fromCharCode(64 + h2.length) + '4' };
     autoFitColumns(ws2, 12, 30);
@@ -553,7 +559,7 @@
   async function exportTeamXLSX(members, filtersSummary, year) {
     var wb = createWorkbook();
     var ws = wb.addWorksheet('Equipa', { views: [{ state: 'frozen', ySplit: 4 }] });
-    var headers = ['Título', 'Nome Completo', 'Email', 'Sector', 'Categoria', 'Nº Mecanográfico', 'Nº OM', 'Faculdade Origem', 'Ano Curricular', 'Nº Aluno', 'Especialidade', 'Função', 'Permanência Início', 'Permanência Fim', 'Plafond Férias', 'Gozadas (' + year + ')', 'Disponíveis (' + year + ')', 'Estado'];
+    var headers = ['Título', 'Nome Completo', 'Email', 'Enfermaria', 'Área', 'Categoria', 'Nº Mecanográfico', 'Nº OM', 'Faculdade Origem', 'Ano Curricular', 'Nº Aluno', 'Especialidade', 'Função', 'Permanência Início', 'Permanência Fim', 'Plafond Férias', 'Gozadas (' + year + ')', 'Disponíveis (' + year + ')', 'Estado'];
 
     setupSheetHeader(ws, 'Lista da Equipa (' + members.length + ' membros)', filtersSummary || 'Todos os membros', headers.length);
     ws.addRow(headers);
@@ -569,6 +575,7 @@
         App.formatMemberName(m),
         m.email || '',
         m.sector,
+        areaOf(m.sector),
         m.category,
         isMed ? (m.mecanografico || '') : '',
         isMed ? (m.omNumber || '') : '',
@@ -584,19 +591,19 @@
         vac.remainingDays,
         m.active === false ? 'Inativo' : 'Ativo'
       ]);
-      styleDataRow(row, idx % 2 === 1, [15, 16, 17]);
-      row.getCell(16).numFmt = '0.0';
+      styleDataRow(row, idx % 2 === 1, [16, 17, 18]);
       row.getCell(17).numFmt = '0.0';
+      row.getCell(19).numFmt = '0.0';
       if (roleMeta.bg && roleMeta.color) {
-        row.getCell(12).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hexArgb(roleMeta.bg) } };
-        row.getCell(12).font = { name: 'Calibri', size: 10, bold: true, color: { argb: hexArgb(roleMeta.color) } };
+        row.getCell(13).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hexArgb(roleMeta.bg) } };
+        row.getCell(13).font = { name: 'Calibri', size: 10, bold: true, color: { argb: hexArgb(roleMeta.color) } };
       }
       var isAct = m.active !== false;
-      row.getCell(18).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isAct ? 'FFDCFCE7' : 'FFFEE2E2' } };
-      row.getCell(18).font = { name: 'Calibri', size: 10, bold: true, color: { argb: isAct ? 'FF166534' : 'FF991B1B' } };
+      row.getCell(19).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isAct ? 'FFDCFCE7' : 'FFFEE2E2' } };
+      row.getCell(19).font = { name: 'Calibri', size: 10, bold: true, color: { argb: isAct ? 'FF166534' : 'FF991B1B' } };
     });
 
-    ws.autoFilter = { from: 'A4', to: 'R4' };
+    ws.autoFilter = { from: 'A4', to: 'S4' };
     autoFitColumns(ws, 11, 34);
     addFooterRow(ws, headers.length);
     await downloadWorkbook(wb, 'equipa_' + D.todayISO() + '.xlsx');
@@ -759,7 +766,7 @@
       ['Título', 'Não', titles.join(', '), 'Opcional — deixar em branco para sem título'],
       ['Nome', 'Sim', 'Texto (ex.: João Silva)', 'Não precisa repetir o título no nome'],
       ['Email', 'Recomendado', 'email@dominio.pt', 'Necessário para login na Cloud e deteção de atualizações'],
-      ['Sector', 'Sim', sectors.join(', '), 'Lista suspensa disponível na coluna'],
+      ['Sector', 'Sim', sectors.join(', '), 'Enfermaria (lista suspensa disponível na coluna). A área é deduzida da enfermaria.'],
       ['Categoria', 'Sim', categories.join(', '), 'Também aceita siglas: Esp., IFE, IFG, Aluno'],
       ['Especialidade', 'Não', 'Ex.: Medicina Interna', 'Predefinição: ' + App.CONFIG.DEFAULT_SPECIALTY],
       ['Perfil', 'Não', roles.join(', '), 'Predefinição: Membro Clássico (Alunos: Sem Acesso)'],
@@ -791,7 +798,7 @@
     var exTitle = wsInfo.addRow(['Exemplo de linha preenchida (apenas referência — não está na folha Equipa):']);
     wsInfo.mergeCells(exTitle.number, 1, exTitle.number, 4);
     exTitle.getCell(1).font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF475569' } };
-    var exRow = wsInfo.addRow(['Dr.', 'Exemplo Silva', 'exemplo@hospital.pt', '1-D | Especialista | Medicina Interna | Membro Clássico | 22 dias | Ativo']);
+    var exRow = wsInfo.addRow(['Dr.', 'Exemplo Silva', 'exemplo@hospital.pt', 'Med. 1-D | Especialista | Medicina Interna | Membro Clássico | 22 dias | Ativo']);
     wsInfo.mergeCells(exRow.number, 4, exRow.number, 4);
     styleDataRow(exRow, false, []);
 
@@ -835,7 +842,7 @@
         if (key === 'titulo') candidate.title = colNumber;
         else if (key === 'nome' || key === 'nome completo') candidate.name = colNumber;
         else if (key === 'email' || key === 'e-mail') candidate.email = colNumber;
-        else if (key === 'sector' || key === 'setor') candidate.sector = colNumber;
+        else if (key === 'sector' || key === 'setor' || key === 'enfermaria') candidate.sector = colNumber;
         else if (key === 'categoria') candidate.category = colNumber;
         else if (key === 'especialidade') candidate.specialty = colNumber;
         else if (key === 'perfil' || key === 'funcao' || key === 'perfil de acesso') candidate.role = colNumber;
@@ -861,7 +868,7 @@
     }
 
     if (headerRowNum < 0) {
-      throw new Error('Cabeçalho inválido. Utilize o Modelo XLSX oficial (colunas Nome e Sector obrigatórias).');
+      throw new Error('Cabeçalho inválido. Utilize o Modelo XLSX oficial (colunas Nome e Sector/Enfermaria obrigatórias).');
     }
 
     var titleLookup = {};
@@ -1077,7 +1084,7 @@
     var evalList = Array.isArray(evaluations) ? evaluations : [];
 
     var ws1 = wb.addWorksheet('Internos', { views: [{ state: 'frozen', ySplit: 4 }] });
-    var h1 = ['Nome', 'Email', 'Nº Mecanográfico', 'Nº OM', 'Tipologia', 'Data Início Internato', 'Sector', 'Especialidade', 'Origem', 'Orientador', 'Permanência Início', 'Permanência Fim', 'Férias Gozadas', 'Plafond', 'Notas Formação'];
+    var h1 = ['Nome', 'Email', 'Nº Mecanográfico', 'Nº OM', 'Tipologia', 'Data Início Internato', 'Enfermaria', 'Área', 'Especialidade', 'Origem', 'Orientador', 'Permanência Início', 'Permanência Fim', 'Férias Gozadas', 'Plafond', 'Notas Formação'];
     setupSheetHeader(ws1, 'Lista de Internos (' + interns.length + ')', filtersSummary || 'IFE / IFG', h1.length);
     ws1.addRow(h1);
     styleHeaderRow(ws1, 4);
@@ -1093,6 +1100,7 @@
         m.category,
         m.internStartDate ? D.formatDatePT(m.internStartDate) : '',
         m.sector,
+        areaOf(m.sector),
         m.specialty || App.CONFIG.DEFAULT_SPECIALTY,
         m.originService || '',
         tutor ? App.formatMemberName(tutor) : '',
@@ -1102,10 +1110,10 @@
         vac.quota,
         m.trainingNotes || ''
       ]);
-      styleDataRow(row, idx % 2 === 1, [13, 14]);
-      row.getCell(13).numFmt = '0.0';
+      styleDataRow(row, idx % 2 === 1, [14, 15]);
+      row.getCell(14).numFmt = '0.0';
     });
-    ws1.autoFilter = { from: 'A4', to: 'O4' };
+    ws1.autoFilter = { from: 'A4', to: 'P4' };
     autoFitColumns(ws1, 12, 34);
     addFooterRow(ws1, h1.length);
 
@@ -1179,7 +1187,7 @@
     var evalList = Array.isArray(evaluations) ? evaluations : [];
 
     var ws1 = wb.addWorksheet('Alunos', { views: [{ state: 'frozen', ySplit: 4 }] });
-    var h1 = ['Nome', 'Email', 'Nº Aluno', 'Faculdade', 'Ano Curricular', 'Sector', 'Tutor', 'Permanência Início', 'Permanência Fim', 'Observações'];
+    var h1 = ['Nome', 'Email', 'Nº Aluno', 'Faculdade', 'Ano Curricular', 'Enfermaria', 'Área', 'Tutor', 'Permanência Início', 'Permanência Fim', 'Observações'];
     setupSheetHeader(ws1, 'Lista de Alunos (' + students.length + ')', filtersSummary || 'Todos os alunos', h1.length);
     ws1.addRow(h1);
     styleHeaderRow(ws1, 4);
@@ -1193,6 +1201,7 @@
         m.medicalSchool || App.CONFIG.DEFAULT_MEDICAL_SCHOOL,
         m.curricularYear || App.CONFIG.DEFAULT_STUDENT_YEAR,
         m.sector,
+        areaOf(m.sector),
         tutor ? App.formatMemberName(tutor) : '',
         m.stayStartDate ? D.formatDatePT(m.stayStartDate) : 'Permanente',
         m.stayEndDate ? D.formatDatePT(m.stayEndDate) : 'Permanente',
@@ -1200,7 +1209,7 @@
       ]);
       styleDataRow(row, idx % 2 === 1, []);
     });
-    ws1.autoFilter = { from: 'A4', to: 'J4' };
+    ws1.autoFilter = { from: 'A4', to: 'K4' };
     autoFitColumns(ws1, 12, 34);
     addFooterRow(ws1, h1.length);
 
