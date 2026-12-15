@@ -492,6 +492,22 @@
   }
 
   // Opções de enfermaria agrupadas por área (optgroup). sectors: lista de CONFIG.SECTORS.
+  // Enfermarias que o utilizador pode atribuir (mais a actual da pessoa, se for outra).
+  function sectorsForPerson(m) {
+    var list = App.Store.Permissions.getAssignableSectors().slice();
+    if (m && m.sector && !list.some(function (s) { return s.id === m.sector; })) {
+      list.push(App.getSectorMeta(m.sector));
+    }
+    return list;
+  }
+
+  // Enfermaria por omissão para uma pessoa nova: a primeira enfermaria (não de coordenação) que o utilizador pode atribuir.
+  function defaultWardForNew() {
+    var list = App.Store.Permissions.getAssignableSectors();
+    var ward = list.find(function (s) { return !s.isCoordination && s.areaId; }) || list[0];
+    return ward ? ward.id : '';
+  }
+
   function buildSectorOptionsByArea(sectors, selectedId) {
     var groups = [];
     var byKey = {};
@@ -1054,10 +1070,10 @@
     var existing = memberId ? App.Store.getMemberById(memberId) : null;
     var isNew = !existing;
     var m = existing || {
-      title: 'Dr.',
+      title: '',
       name: '',
       email: '',
-      sector: '1-D',
+      sector: defaultWardForNew(),
       category: 'Interno Formação Específica',
       specialty: App.CONFIG.DEFAULT_SPECIALTY,
       mecanografico: '',
@@ -1078,9 +1094,7 @@
       var lbl = t === '' ? '(Sem título)' : t;
       return '<option value="' + App.escapeHtml(t) + '"' + (currentTitle === t ? ' selected' : '') + '>' + App.escapeHtml(lbl) + '</option>';
     }).join('');
-    var sectorOpts = App.CONFIG.SECTORS.map(function (s) {
-      return '<option value="' + App.escapeHtml(s.id) + '"' + (m.sector === s.id ? ' selected' : '') + '>' + App.escapeHtml(s.label) + '</option>';
-    }).join('');
+    var sectorOpts = buildSectorOptionsByArea(sectorsForPerson(m), m.sector);
     var catOpts = App.CONFIG.INTERN_CATEGORIES.map(function (c) {
       return '<option value="' + App.escapeHtml(c) + '"' + (m.category === c ? ' selected' : '') + '>' + App.escapeHtml(c) + '</option>';
     }).join('');
@@ -1512,10 +1526,10 @@
     var existing = memberId ? App.Store.getMemberById(memberId) : null;
     var isNew = !existing;
     var m = existing || {
-      title: 'Aluno(a)',
+      title: '',
       name: '',
       email: '',
-      sector: '1-D',
+      sector: defaultWardForNew(),
       category: 'Aluno',
       specialty: 'Não aplicável / Outra',
       medicalSchool: App.CONFIG.DEFAULT_MEDICAL_SCHOOL,
@@ -1535,9 +1549,7 @@
       var lbl = t === '' ? '(Sem título)' : t;
       return '<option value="' + App.escapeHtml(t) + '"' + (currentTitle === t ? ' selected' : '') + '>' + App.escapeHtml(lbl) + '</option>';
     }).join('');
-    var sectorOpts = App.CONFIG.SECTORS.map(function (s) {
-      return '<option value="' + App.escapeHtml(s.id) + '"' + (m.sector === s.id ? ' selected' : '') + '>' + App.escapeHtml(s.label) + '</option>';
-    }).join('');
+    var sectorOpts = buildSectorOptionsByArea(sectorsForPerson(m), m.sector);
     var tutors = App.Store.getActiveMembers().filter(function (sp) {
       return App.isStudentTutorEligible(sp);
     }).sort(function (a, b) {

@@ -559,6 +559,12 @@
     );
   }
 
+  // Sectores de coordenação/direcção só aparecem no cronograma se lá houver alguém.
+  function isCoordSector(id) {
+    var meta = (App.CONFIG.SECTORS || []).find(function (s) { return s.id === id; });
+    return !!(meta && (meta.isCoordination || !meta.areaId));
+  }
+
   function renderGanttTab() {
     var year = ui.ganttYear;
     var yearStart = year + '-01-01';
@@ -566,13 +572,13 @@
 
     var visibleSectors = App.Store.Permissions.getVisibleSectors();
     var hasCoordIntern = App.Store.getInterns().some(function (m) {
-      return m.active !== false && m.sector === 'Coordenação';
+      return m.active !== false && isCoordSector(m.sector);
     });
-    if (!hasCoordIntern && ui.ganttSector === 'Coordenação') {
+    if (!hasCoordIntern && isCoordSector(ui.ganttSector)) {
       ui.ganttSector = 'ALL';
     }
     var ganttSectors = visibleSectors.filter(function (s) {
-      return s.id !== 'Coordenação' || hasCoordIntern;
+      return !isCoordSector(s.id) || hasCoordIntern;
     });
     var effGanttSector = visibleSectors.length === 1 ? visibleSectors[0].id : ui.ganttSector;
     var sectorButtons = visibleSectors.length > 1
