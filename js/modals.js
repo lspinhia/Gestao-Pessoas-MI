@@ -894,14 +894,14 @@
     var sectorOpts = visibleSectors.length === 1
       ? '<option value="' + App.escapeHtml(visibleSectors[0].id) + '" selected>' + App.escapeHtml(visibleSectors[0].label) + '</option>'
       : '<option value="ALL">Todos os Sectores</option>' + visibleSectors.map(function (s) {
-          return '<option value="' + App.escapeHtml(s.id) + '"' + (effSec === s.id ? ' selected' : '') + '>' + App.escapeHtml(s.label) + '</option>';
+          return '<option value="' + App.escapeHtml(s.id) + '"' + App.msSel(effSec, s.id) + '>' + App.escapeHtml(s.label) + '</option>';
         }).join('');
     var catOpts = '<option value="ALL">Todas as Categorias</option>' + App.CONFIG.CATEGORIES.map(function (c) {
-      return '<option value="' + App.escapeHtml(c.id) + '"' + (flt.category === c.id ? ' selected' : '') + '>' + App.escapeHtml(c.label) + '</option>';
+      return '<option value="' + App.escapeHtml(c.id) + '"' + App.msSel(flt.category, c.id) + '>' + App.escapeHtml(c.label) + '</option>';
     }).join('');
     var roleOpts = '<option value="ALL">Todas as Funções</option>' + Object.keys(App.CONFIG.ROLES).map(function (k) {
       var r = App.CONFIG.ROLES[k];
-      return '<option value="' + k + '"' + (flt.role === k ? ' selected' : '') + '>' + App.escapeHtml(r.label) + '</option>';
+      return '<option value="' + k + '"' + App.msSel(flt.role, k) + '>' + App.escapeHtml(r.label) + '</option>';
     }).join('');
     var specsPresent = {};
     state.members.forEach(function (m) {
@@ -910,19 +910,19 @@
     App.CONFIG.MEDICAL_SPECIALTIES.forEach(function (sp) { specsPresent[sp] = true; });
     var specList = Object.keys(specsPresent).sort(function (a, b) { return a.localeCompare(b, 'pt'); });
     var specOpts = '<option value="ALL">Todas as Especialidades</option>' + specList.map(function (sp) {
-      return '<option value="' + App.escapeHtml(sp) + '"' + (flt.specialty === sp ? ' selected' : '') + '>' + App.escapeHtml(sp) + '</option>';
+      return '<option value="' + App.escapeHtml(sp) + '"' + App.msSel(flt.specialty, sp) + '>' + App.escapeHtml(sp) + '</option>';
     }).join('');
-    var statusOpts = '<option value="ALL"' + (flt.status === 'ALL' ? ' selected' : '') + '>Todos os Estados</option>' +
-      '<option value="active"' + (flt.status === 'active' ? ' selected' : '') + '>Ativos</option>' +
-      '<option value="inactive"' + (flt.status === 'inactive' ? ' selected' : '') + '>Inativos</option>';
+    var statusOpts = '<option value="ALL"' + App.msSel(flt.status, 'ALL') + '>Todos os Estados</option>' +
+      '<option value="active"' + App.msSel(flt.status, 'active') + '>Ativos</option>' +
+      '<option value="inactive"' + App.msSel(flt.status, 'inactive') + '>Inativos</option>';
 
     var bodyHtml = (
       '<form class="form-grid">' +
-      '  <div class="form-field"><label for="texp-sector">Sector</label><select id="texp-sector" class="input-select">' + sectorOpts + '</select></div>' +
-      '  <div class="form-field"><label for="texp-category">Categoria</label><select id="texp-category" class="input-select">' + catOpts + '</select></div>' +
-      '  <div class="form-field"><label for="texp-role">Função (Perfil)</label><select id="texp-role" class="input-select">' + roleOpts + '</select></div>' +
-      '  <div class="form-field"><label for="texp-status">Estado</label><select id="texp-status" class="input-select">' + statusOpts + '</select></div>' +
-      '  <div class="form-field full"><label for="texp-specialty">Especialidade</label><select id="texp-specialty" class="input-select">' + specOpts + '</select></div>' +
+      '  <div class="form-field"><label for="texp-sector">Sector</label><select id="texp-sector" class="input-select" multiple data-ms="">' + sectorOpts + '</select></div>' +
+      '  <div class="form-field"><label for="texp-category">Categoria</label><select id="texp-category" class="input-select" multiple data-ms="">' + catOpts + '</select></div>' +
+      '  <div class="form-field"><label for="texp-role">Função (Perfil)</label><select id="texp-role" class="input-select" multiple data-ms="">' + roleOpts + '</select></div>' +
+      '  <div class="form-field"><label for="texp-status">Estado</label><select id="texp-status" class="input-select" multiple data-ms="">' + statusOpts + '</select></div>' +
+      '  <div class="form-field full"><label for="texp-specialty">Especialidade</label><select id="texp-specialty" class="input-select" multiple data-ms="">' + specOpts + '</select></div>' +
       '</form>' +
       '<div id="texp-preview" class="banner banner-info"></div>'
     );
@@ -938,11 +938,11 @@
     var root = getRoot();
     function readFilters() {
       return {
-        sector: root.querySelector('#texp-sector').value,
-        category: root.querySelector('#texp-category').value,
-        role: root.querySelector('#texp-role').value,
-        specialty: root.querySelector('#texp-specialty').value,
-        status: root.querySelector('#texp-status').value
+        sector: App.readFilter(root.querySelector('#texp-sector')),
+        category: App.readFilter(root.querySelector('#texp-category')),
+        role: App.readFilter(root.querySelector('#texp-role')),
+        specialty: App.readFilter(root.querySelector('#texp-specialty')),
+        status: App.readFilter(root.querySelector('#texp-status'))
       };
     }
     function refreshPreview() {
@@ -962,8 +962,16 @@
         var cur = readFilters();
         var list = App.Views.Team.getFilteredTeamMembers(cur);
         var year = D.parseISO(D.todayISO()).getFullYear();
-        App.PdfExport.exportTeamPDF(list, App.Views.Team.formatTeamFiltersSummary(cur), year);
+        var runTeam = function () { App.PdfExport.exportTeamPDF(list, App.Views.Team.formatTeamFiltersSummary(cur), year); };
         closeModal();
+        if (App.PdfDialog) {
+          App.PdfDialog.run({ key: 'equipa', title: 'PDF — Lista da Equipa', sections: [
+            { id: 'resumo', label: 'Resumo da seleção' },
+            { id: 'lista', label: 'Lista nominal' }
+          ] }, runTeam);
+          return;
+        }
+        runTeam();
         App.UI.toast('PDF da equipa gerado com sucesso.', 'success');
       } catch (err) {
         App.UI.toast('Erro ao gerar PDF: ' + err.message, 'error');

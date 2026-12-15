@@ -72,7 +72,7 @@
           'Pesquisa: em Equipa, Internos e Alunos há uma caixa de pesquisa por nome (sem distinguir acentos nem maiúsculas), que também aceita o n.º mecanográfico ou de aluno; em Internos e Alunos aplica-se a todas as tabelas do separador.',
           'Cópias de segurança: o plano gratuito do Supabase não guarda cópias diárias. A app faz uma cópia semanal automática; se a última cópia completa do Serviço (feita por um Administrador) tiver mais de 7 dias, os Administradores vêem um aviso com o botão «Fazer cópia agora».',
           'Botões de área: em Equipa, Calendários, Internos, Alunos, Aprovações e Análises, os botões Todas, um por cada área e Direção/Coordenações filtram a vista; «Por enfermaria» desdobra a área nas suas enfermarias. A escolha fica memorizada neste dispositivo.',
-          'Vista Serviço (Administradores e Coordenadores): ausências aprovadas por área (com o primeiro cartão para a Direção e as Coordenações) e painel de Cobertura por área, com os presentes em cada dia útil e alerta a vermelho quando uma enfermaria fica abaixo do mínimo definido nas Regras de Cobertura.'
+          'Vista Serviço (Administradores e Coordenadores): aba «Visão Geral» com as ausências aprovadas por área (cartão da Direção e Coordenações, primeiras 5 linhas de cada área e «Mostrar todas») e aba «Cobertura por Área», com os presentes em cada dia útil, alerta a vermelho abaixo do mínimo e, ao passar o cursor sobre um número, os nomes de quem está presente (verde) e ausente (vermelho).'
         ]
       },
       {
@@ -86,13 +86,14 @@
         bullets: [
           '1. Anual: inclui o Mapa Anual (12 Meses) e a Linha Temporal por Pessoa; clicar no nome do mês abre a vista Mensal desse mês e clicar no nome de uma pessoa abre a respetiva Lista.',
           '2. Mensal: grelha semanal (Seg-Dom) com indicação de fins-de-semana, feriados nacionais/municipais e contagem diária de presentes/ausentes.',
-          '3. Mensal (Resumo): inclui a Matriz Mensal por Pessoa com agrupamentos enroláveis/desenroláveis em dois níveis (Sector -> Categoria e Categoria -> Sector, com botão Recolher/Expandir todos) e a matriz numérica anónima por categoria e total (FTE) com alertas de cobertura mínima. Tanto o PDF como o XLSX exportam ambas as matrizes.',
-          '4. Semanal: grelha Pessoas x Dias com o mesmo agrupamento hierárquico enrolável em dois níveis (Sector -> Categoria e Categoria -> Sector, com Recolher/Expandir todos) e resumo diário de presentes por categoria no rodapé.',
-          '5. Diário: lista comparativa de Presentes vs Ausentes (incluindo meios-dias Manhã/Tarde) e matriz resumo Sector x Categoria.',
+          '3. Mensal (Resumo): duas abas, «Matriz Mensal Nominal» (pessoas agrupadas em dois níveis, Sector -> Categoria ou Categoria -> Sector, com Recolher/Expandir todos, só os Sectores ou só as Categorias) e «Matriz Mensal Agregada» (números por categoria e total, em FTE, com alertas de cobertura mínima). Cada aba tem as suas exportações CSV, XLSX e PDF.',
+          '4. Semanal: grelha Pessoas x Dias com o mesmo agrupamento enrolável em dois níveis e os mesmos botões (todos, só Sectores, só Categorias), e resumo diário de presentes por categoria no rodapé.',
+          '5. Diário: caixas Presentes e Ausentes (incluindo meios-dias Manhã/Tarde) agrupadas até três níveis à escolha (Área, Sector ou Categoria), cada nível enrolável em separado ou em conjunto, e matriz resumo Sector x Categoria.',
           '6. Lista: tabela pesquisável com seletor explícito de âmbito ("Todos os anos" vs ano selecionado) e exportação em CSV, XLSX, .ICS (Outlook/Google Calendar) e PDF.',
+          'Filtros de seleção múltipla: em todas as listas de filtro (categorias, pessoas, razões, sectores, estados) pode escolher uma ou várias opções. Ao passar o cursor sobre uma ausência, em qualquer vista, surge um resumo (pessoa, datas, duração, turno e estado).',
           'Avisos Próximos: painel retrátil no topo de Calendários com pedidos pendentes, alertas de cobertura nos próximos 14 dias e avaliações agendadas nos próximos 30 dias.'
         ],
-        callout: 'Exportações PDF: todas as vistas de calendário (Anual, Mensal, Mensal Resumo, Semanal, Diário e Lista) geram relatórios PDF desenhados de raiz para formato A4, com cabeçalho, filtros aplicados e paginação.'
+        callout: 'Exportações PDF: antes de gerar o PDF abre-se uma caixa para escolher o papel (A4 ou A3), a orientação, o tamanho do texto e as secções a incluir; as escolhas ficam memorizadas neste dispositivo.'
       },
       {
         id: 'ausencias',
@@ -145,13 +146,14 @@
         id: 'analises',
         number: '7',
         title: 'Análises e Indicadores',
-        summary: 'Métricas por período, sector, categoria e pessoa, dias críticos e relatório multi-aba.',
+        summary: 'Indicadores, evolução, áreas, categorias, absentismo, pessoas e cobertura, em abas, com os filtros no topo.',
         paragraphs: [
           'O separador Análises agrega os dados para qualquer intervalo de datas selecionado, permitindo cruzar indicadores por Sector, Categoria, Pessoa e Razão de ausência.'
         ],
         bullets: [
-          'KPIs principais: Taxa de Presença Média (%), Total de Dias Úteis de Ausência, Dias de Férias e Número de Dias Críticos de Cobertura no período.',
-          'Decomposição visual: gráficos e tabelas comparativas por Razão, por Sector (com taxa de presença e dias úteis), por Categoria, Lista de Dias Críticos e mapa Individual com Plafond de Férias.',
+          'Abas: Resumo (indicadores e destaques), Evolução (taxa de presença mensal, ausências por dia da semana e quadro mensal), Áreas e Sectores, Categorias, Absentismo e Episódios, Pessoas e Férias, e Cobertura (dias críticos).',
+          'Definições: taxa de presença = 1 - (dias úteis de ausência ÷ capacidade em dias úteis); absentismo por doença = dias úteis de Baixa/Atestado ÷ capacidade; episódio = um registo de ausência com pelo menos um dia útil no período.',
+          'Cada aba exporta o seu CSV; o PDF permite escolher as secções.',
           'Exportação Completa: relatórios PDF multipágina e Excel XLSX com 5 folhas estruturadas (Resumo, Por Razão, Por Sector, Por Pessoa e Férias, Dias Críticos).'
         ]
       },

@@ -45,7 +45,7 @@
     return '<option value="ALL">Todos os Sectores</option>' + visible.filter(function (s) {
       return App.AreaFilter.allows(ui.areaFilter, s.id);
     }).map(function (s) {
-      return '<option value="' + App.escapeHtml(s.id) + '"' + (selectedVal === s.id ? ' selected' : '') + '>' + App.escapeHtml(s.label) + '</option>';
+      return '<option value="' + App.escapeHtml(s.id) + '"' + App.msSel(selectedVal, s.id) + '>' + App.escapeHtml(s.label) + '</option>';
     }).join('');
   }
 
@@ -91,17 +91,13 @@
     var sortKey = (ui.listSort && ui.listSort.key) || 'name';
     var sortDir = (ui.listSort && ui.listSort.dir) === 'desc' ? 'desc' : 'asc';
     return App.Store.getInterns().filter(function (m) {
-      if (flt.sector !== 'ALL' && m.sector !== flt.sector) return false;
+      if (!App.Flt.match(flt.sector, m.sector)) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (!App.matchesMemberSearch(m, ui.search)) return false;
-      if (flt.category !== 'ALL' && m.category !== flt.category) return false;
-      if (flt.startYear !== 'ALL') {
-        var sy = m.internStartDate ? m.internStartDate.slice(0, 4) : '';
-        if (sy !== flt.startYear) return false;
-      }
-      if (flt.tutorId !== 'ALL' && (m.tutorId || '') !== flt.tutorId) return false;
-      if (flt.status === 'active' && m.active === false) return false;
-      if (flt.status === 'inactive' && m.active !== false) return false;
+      if (!App.Flt.match(flt.category, m.category)) return false;
+      if (!App.Flt.match(flt.startYear, m.internStartDate ? m.internStartDate.slice(0, 4) : '')) return false;
+      if (!App.Flt.match(flt.tutorId, (m.tutorId || ''))) return false;
+      if (!App.Flt.matchActive(flt.status, m)) return false;
       return true;
     }).sort(function (a, b) {
       var va = getInternSortValue(a, sortKey);
@@ -140,16 +136,12 @@
     return getVisibleRotations().filter(function (r) {
       var m = App.Store.getMemberById(r.memberId);
       if (!m) return false;
-      if (effSec !== 'ALL' && m.sector !== effSec) return false;
+      if (!App.Flt.match(effSec, m.sector)) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (!App.matchesMemberSearch(m, ui.search)) return false;
-      if (flt.memberId !== 'ALL' && r.memberId !== flt.memberId) return false;
-      if (flt.rotationType !== 'ALL' && r.rotationType !== flt.rotationType) return false;
-      if (flt.year !== 'ALL') {
-        var yStart = flt.year + '-01-01';
-        var yEnd = flt.year + '-12-31';
-        if (r.endDate < yStart || r.startDate > yEnd) return false;
-      }
+      if (!App.Flt.match(flt.memberId, r.memberId)) return false;
+      if (!App.Flt.match(flt.rotationType, r.rotationType)) return false;
+      if (!App.Flt.matchYearRange(flt.year, r.startDate, r.endDate)) return false;
       return true;
     }).sort(function (a, b) {
       return b.startDate.localeCompare(a.startDate);
@@ -162,18 +154,14 @@
     return getVisibleEvaluations().filter(function (ev) {
       var m = App.Store.getMemberById(ev.memberId);
       if (!m) return false;
-      if (effSec !== 'ALL' && m.sector !== effSec) return false;
+      if (!App.Flt.match(effSec, m.sector)) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (!App.matchesMemberSearch(m, ui.search)) return false;
-      if (flt.memberId !== 'ALL' && ev.memberId !== flt.memberId) return false;
-      if (flt.evaluationType !== 'ALL' && ev.evaluationType !== flt.evaluationType) return false;
-      if (flt.residencyYear !== 'ALL' && (ev.residencyYear || '') !== flt.residencyYear) return false;
-      if (flt.year !== 'ALL' && (!ev.evaluationDate || ev.evaluationDate.slice(0, 4) !== flt.year)) return false;
-      if (flt.status && flt.status !== 'ALL') {
-        var hasScore = ev.score !== null && ev.score !== undefined && !isNaN(Number(ev.score));
-        if (flt.status === 'scheduled' && hasScore) return false;
-        if (flt.status === 'graded' && !hasScore) return false;
-      }
+      if (!App.Flt.match(flt.memberId, ev.memberId)) return false;
+      if (!App.Flt.match(flt.evaluationType, ev.evaluationType)) return false;
+      if (!App.Flt.match(flt.residencyYear, (ev.residencyYear || ''))) return false;
+      if (!App.Flt.isAll(flt.year) && (!ev.evaluationDate || !App.Flt.match(flt.year, ev.evaluationDate.slice(0, 4)))) return false;
+      if (!App.Flt.matchEvalStatus(flt.status, ev)) return false;
       return true;
     }).sort(function (a, b) {
       return b.evaluationDate.localeCompare(a.evaluationDate);
@@ -182,10 +170,10 @@
 
   function formatFiltersSummary() {
     var parts = [
-      'Sector: ' + (ui.filters.sector === 'ALL' ? 'Todos' : ui.filters.sector),
-      'Tipologia: ' + (ui.filters.category === 'ALL' ? 'Todas (IFE + IFG)' : ui.filters.category),
-      'Ano Início: ' + (ui.filters.startYear === 'ALL' ? 'Todos' : ui.filters.startYear),
-      'Estado: ' + (ui.filters.status === 'ALL' ? 'Todos' : (ui.filters.status === 'active' ? 'Ativos' : 'Inativos'))
+      'Sector: ' + App.Flt.label(ui.filters.sector, 'Todos'),
+      'Tipologia: ' + App.Flt.label(ui.filters.category, 'Todas (IFE + IFG)'),
+      'Ano Início: ' + App.Flt.label(ui.filters.startYear, 'Todos'),
+      'Estado: ' + App.statusFilterLabel(ui.filters.status)
     ];
     if (ui.search) parts.push('Pesquisa: ' + ui.search);
     return parts.join('  |  ');
@@ -254,17 +242,17 @@
 
     var sectorOpts = buildSectorOptions(effSector);
     var catOpts = '<option value="ALL">Todas (IFE + IFG)</option>' + App.CONFIG.INTERN_CATEGORIES.map(function (c) {
-      return '<option value="' + App.escapeHtml(c) + '"' + (ui.filters.category === c ? ' selected' : '') + '>' + App.escapeHtml(c) + '</option>';
+      return '<option value="' + App.escapeHtml(c) + '"' + App.msSel(ui.filters.category, c) + '>' + App.escapeHtml(c) + '</option>';
     }).join('');
     var startYearOpts = '<option value="ALL">Todos os Inícios</option>' + startYearList.map(function (y) {
-      return '<option value="' + App.escapeHtml(y) + '"' + (ui.filters.startYear === y ? ' selected' : '') + '>Início em ' + App.escapeHtml(y) + '</option>';
+      return '<option value="' + App.escapeHtml(y) + '"' + App.msSel(ui.filters.startYear, y) + '>Início em ' + App.escapeHtml(y) + '</option>';
     }).join('');
     var tutorOpts = '<option value="ALL">Todos os Orientadores</option>' + tutors.map(function (t) {
-      return '<option value="' + App.escapeHtml(t.id) + '"' + (ui.filters.tutorId === t.id ? ' selected' : '') + '>' + App.escapeHtml(App.formatMemberName(t)) + '</option>';
+      return '<option value="' + App.escapeHtml(t.id) + '"' + App.msSel(ui.filters.tutorId, t.id) + '>' + App.escapeHtml(App.formatMemberName(t)) + '</option>';
     }).join('');
-    var statusOpts = '<option value="active"' + (ui.filters.status === 'active' ? ' selected' : '') + '>Ativos</option>' +
-      '<option value="ALL"' + (ui.filters.status === 'ALL' ? ' selected' : '') + '>Todos</option>' +
-      '<option value="inactive"' + (ui.filters.status === 'inactive' ? ' selected' : '') + '>Inativos</option>';
+    var statusOpts = '<option value="active"' + App.msSel(ui.filters.status, 'active') + '>Ativos</option>' +
+      '<option value="ALL"' + App.msSel(ui.filters.status, 'ALL') + '>Todos</option>' +
+      '<option value="inactive"' + App.msSel(ui.filters.status, 'inactive') + '>Inativos</option>';
 
     var rows = interns.map(function (m) {
       var sMeta = App.getSectorMeta(m.sector);
@@ -347,11 +335,11 @@
       '    </div>' +
       '  </div>' +
       '  <div class="filters-row no-print" style="margin-bottom:12px;">' +
-      '    <select class="input-select" id="int-flt-sector" aria-label="Filtrar por sector">' + sectorOpts + '</select>' +
-      '    <select class="input-select" id="int-flt-cat" aria-label="Filtrar por tipologia">' + catOpts + '</select>' +
-      '    <select class="input-select" id="int-flt-startyear" aria-label="Filtrar por ano de início">' + startYearOpts + '</select>' +
-      '    <select class="input-select" id="int-flt-tutor" aria-label="Filtrar por orientador">' + tutorOpts + '</select>' +
-      '    <select class="input-select" id="int-flt-status" aria-label="Filtrar por estado">' + statusOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="int-flt-sector" aria-label="Filtrar por sector">' + sectorOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="int-flt-cat" aria-label="Filtrar por tipologia">' + catOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="int-flt-startyear" aria-label="Filtrar por ano de início">' + startYearOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="int-flt-tutor" aria-label="Filtrar por orientador">' + tutorOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="int-flt-status" aria-label="Filtrar por estado">' + statusOpts + '</select>' +
       '    <button type="button" class="btn btn-ghost btn-sm" id="int-flt-reset">Limpar</button>' +
       '  </div>' +
       '  <div class="table-wrap"><table class="data-table"><thead><tr>' +
@@ -377,16 +365,16 @@
 
     var sectorOpts = buildSectorOptions(getEffectiveSectorFilter(ui.rotFilters.sector));
     var internOpts = '<option value="ALL">Todos os Internos</option>' + interns.map(function (m) {
-      return '<option value="' + App.escapeHtml(m.id) + '"' + (ui.rotFilters.memberId === m.id ? ' selected' : '') + '>' + App.escapeHtml(App.formatMemberName(m)) + ' (' + App.escapeHtml(m.sector) + ')</option>';
+      return '<option value="' + App.escapeHtml(m.id) + '"' + App.msSel(ui.rotFilters.memberId, m.id) + '>' + App.escapeHtml(App.formatMemberName(m)) + ' (' + App.escapeHtml(m.sector) + ')</option>';
     }).join('');
     var typeOpts = '<option value="ALL">Todos os Tipos</option>' +
-      '<option value="externo"' + (ui.rotFilters.rotationType === 'externo' ? ' selected' : '') + '>Estágio Externo (Calendários)</option>' +
-      '<option value="interno"' + (ui.rotFilters.rotationType === 'interno' ? ' selected' : '') + '>Estágio Interno</option>';
+      '<option value="externo"' + App.msSel(ui.rotFilters.rotationType, 'externo') + '>Estágio Externo (Calendários)</option>' +
+      '<option value="interno"' + App.msSel(ui.rotFilters.rotationType, 'interno') + '>Estágio Interno</option>';
 
     var curY = D.parseISO(D.todayISO()).getFullYear();
     var yearOpts = '<option value="ALL">Todos os Anos</option>';
     for (var y = curY - 1; y <= curY + 3; y++) {
-      yearOpts += '<option value="' + y + '"' + (ui.rotFilters.year === String(y) ? ' selected' : '') + '>' + y + '</option>';
+      yearOpts += '<option value="' + y + '"' + App.msSel(ui.rotFilters.year, String(y)) + '>' + y + '</option>';
     }
 
     var rows = rotations.map(function (r) {
@@ -423,10 +411,10 @@
       '    </div>' +
       '  </div>' +
       '  <div class="filters-row no-print" style="margin-bottom:12px;">' +
-      '    <select class="input-select" id="rot-flt-sector" aria-label="Filtrar estágios por sector">' + sectorOpts + '</select>' +
-      '    <select class="input-select" id="rot-flt-member" aria-label="Filtrar estágios por interno">' + internOpts + '</select>' +
-      '    <select class="input-select" id="rot-flt-type" aria-label="Filtrar por tipo">' + typeOpts + '</select>' +
-      '    <select class="input-select" id="rot-flt-year" aria-label="Filtrar por ano">' + yearOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="rot-flt-sector" aria-label="Filtrar estágios por sector">' + sectorOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="rot-flt-member" aria-label="Filtrar estágios por interno">' + internOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="rot-flt-type" aria-label="Filtrar por tipo">' + typeOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="rot-flt-year" aria-label="Filtrar por ano">' + yearOpts + '</select>' +
       '  </div>' +
       '  <div class="table-wrap"><table class="data-table"><thead><tr><th>Interno</th><th>Sector</th><th>Estágio / Rotação</th><th>Local / Serviço</th><th>Datas</th><th class="num">Dias Úteis</th><th>Tipo / Calendários</th><th>Ações</th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="8" class="empty-state">Sem estágios registados para estes filtros.</td></tr>') +
@@ -445,24 +433,24 @@
 
     var sectorOpts = buildSectorOptions(effEvalSector);
     var internOpts = '<option value="ALL">Todos os Internos</option>' + interns.map(function (m) {
-      return '<option value="' + App.escapeHtml(m.id) + '"' + (ui.evalFilters.memberId === m.id ? ' selected' : '') + '>' + App.escapeHtml(App.formatMemberName(m)) + ' (' + App.escapeHtml(App.getCategoryMeta(m.category).short) + ')</option>';
+      return '<option value="' + App.escapeHtml(m.id) + '"' + App.msSel(ui.evalFilters.memberId, m.id) + '>' + App.escapeHtml(App.formatMemberName(m)) + ' (' + App.escapeHtml(App.getCategoryMeta(m.category).short) + ')</option>';
     }).join('');
     var typeOpts = '<option value="ALL">Todos os Tipos</option>' + Object.keys(App.CONFIG.EVALUATION_TYPES).map(function (k) {
       var meta = App.CONFIG.EVALUATION_TYPES[k];
-      return '<option value="' + k + '"' + (ui.evalFilters.evaluationType === k ? ' selected' : '') + '>' + App.escapeHtml(meta.label) + '</option>';
+      return '<option value="' + k + '"' + App.msSel(ui.evalFilters.evaluationType, k) + '>' + App.escapeHtml(meta.label) + '</option>';
     }).join('');
     var resYearOpts = '<option value="ALL">Todos os Anos Internato</option>' + App.CONFIG.EVALUATION_YEARS.map(function (y) {
-      return '<option value="' + App.escapeHtml(y) + '"' + (ui.evalFilters.residencyYear === y ? ' selected' : '') + '>' + App.escapeHtml(y) + '</option>';
+      return '<option value="' + App.escapeHtml(y) + '"' + App.msSel(ui.evalFilters.residencyYear, y) + '>' + App.escapeHtml(y) + '</option>';
     }).join('');
 
     var curY = D.parseISO(D.todayISO()).getFullYear();
     var civilYearOpts = '<option value="ALL">Todos os Anos Civis</option>';
     for (var y = curY - 3; y <= curY + 2; y++) {
-      civilYearOpts += '<option value="' + y + '"' + (ui.evalFilters.year === String(y) ? ' selected' : '') + '>' + y + '</option>';
+      civilYearOpts += '<option value="' + y + '"' + App.msSel(ui.evalFilters.year, String(y)) + '>' + y + '</option>';
     }
-    var evStatusOpts = '<option value="ALL"' + (ui.evalFilters.status === 'ALL' ? ' selected' : '') + '>Todos os Estados</option>' +
-      '<option value="scheduled"' + (ui.evalFilters.status === 'scheduled' ? ' selected' : '') + '>Agendadas (sem nota)</option>' +
-      '<option value="graded"' + (ui.evalFilters.status === 'graded' ? ' selected' : '') + '>Classificadas</option>';
+    var evStatusOpts = '<option value="ALL"' + App.msSel(ui.evalFilters.status, 'ALL') + '>Todos os Estados</option>' +
+      '<option value="scheduled"' + App.msSel(ui.evalFilters.status, 'scheduled') + '>Agendadas (sem nota)</option>' +
+      '<option value="graded"' + App.msSel(ui.evalFilters.status, 'graded') + '>Classificadas</option>';
 
     function renderEvalRow(ev) {
       var m = App.Store.getMemberById(ev.memberId);
@@ -504,7 +492,7 @@
       );
     }
 
-    var groupEvalBySector = effEvalSector === 'ALL' && App.Store.Permissions.getVisibleSectors().length > 1 && evals.length > 0;
+    var groupEvalBySector = App.Flt.isAll(effEvalSector) && App.Store.Permissions.getVisibleSectors().length > 1 && evals.length > 0;
     var rows = '';
     var toggleAllEvalBtn = '';
     if (groupEvalBySector) {
@@ -557,12 +545,12 @@
       '    </div>' +
       '  </div>' +
       '  <div class="filters-row no-print" style="margin-bottom:12px;">' +
-      '    <select class="input-select" id="ev-flt-sector" aria-label="Filtrar avaliações por sector">' + sectorOpts + '</select>' +
-      '    <select class="input-select" id="ev-flt-member" aria-label="Filtrar avaliações por interno">' + internOpts + '</select>' +
-      '    <select class="input-select" id="ev-flt-type" aria-label="Filtrar avaliações por tipo">' + typeOpts + '</select>' +
-      '    <select class="input-select" id="ev-flt-resyear" aria-label="Filtrar por ano do internato">' + resYearOpts + '</select>' +
-      '    <select class="input-select" id="ev-flt-year" aria-label="Filtrar por ano civil">' + civilYearOpts + '</select>' +
-      '    <select class="input-select" id="ev-flt-status" aria-label="Filtrar avaliações por estado">' + evStatusOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="ev-flt-sector" aria-label="Filtrar avaliações por sector">' + sectorOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="ev-flt-member" aria-label="Filtrar avaliações por interno">' + internOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="ev-flt-type" aria-label="Filtrar avaliações por tipo">' + typeOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="ev-flt-resyear" aria-label="Filtrar por ano do internato">' + resYearOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="ev-flt-year" aria-label="Filtrar por ano civil">' + civilYearOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="ev-flt-status" aria-label="Filtrar avaliações por estado">' + evStatusOpts + '</select>' +
       toggleAllEvalBtn +
       '  </div>' +
       '  <div class="table-wrap"><table class="data-table"><thead><tr><th>Interno</th><th>Tipo / Designação</th><th>Ano Internato</th><th>Data</th><th>Júri (até 3)</th><th class="num">Classificação</th><th>Ações</th></tr></thead><tbody>' +
@@ -603,10 +591,10 @@
 
     var interns = App.Store.getInterns().filter(function (m) {
       if (m.active === false) return false;
-      if (effGanttSector !== 'ALL' && m.sector !== effGanttSector) return false;
+      if (!App.Flt.match(effGanttSector, m.sector)) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (!App.matchesMemberSearch(m, ui.search)) return false;
-      if (ui.filters.category !== 'ALL' && m.category !== ui.filters.category) return false;
+      if (!App.Flt.match(ui.filters.category, m.category)) return false;
       return App.Store.isMemberActiveInRange(m, yearStart, yearEnd);
     }).sort(function (a, b) {
       var sCmp = a.sector.localeCompare(b.sector, 'pt');
@@ -802,11 +790,11 @@
     var fltTutor = container.querySelector('#int-flt-tutor');
     var fltStatus = container.querySelector('#int-flt-status');
     var fltReset = container.querySelector('#int-flt-reset');
-    if (fltSec) fltSec.addEventListener('change', function () { ui.filters.sector = fltSec.value; rerender(); });
-    if (fltCat) fltCat.addEventListener('change', function () { ui.filters.category = fltCat.value; rerender(); });
-    if (fltSY) fltSY.addEventListener('change', function () { ui.filters.startYear = fltSY.value; rerender(); });
-    if (fltTutor) fltTutor.addEventListener('change', function () { ui.filters.tutorId = fltTutor.value; rerender(); });
-    if (fltStatus) fltStatus.addEventListener('change', function () { ui.filters.status = fltStatus.value; rerender(); });
+    if (fltSec) fltSec.addEventListener('change', function () { ui.filters.sector = App.readFilter(fltSec); rerender(); });
+    if (fltCat) fltCat.addEventListener('change', function () { ui.filters.category = App.readFilter(fltCat); rerender(); });
+    if (fltSY) fltSY.addEventListener('change', function () { ui.filters.startYear = App.readFilter(fltSY); rerender(); });
+    if (fltTutor) fltTutor.addEventListener('change', function () { ui.filters.tutorId = App.readFilter(fltTutor); rerender(); });
+    if (fltStatus) fltStatus.addEventListener('change', function () { ui.filters.status = App.readFilter(fltStatus); rerender(); });
     if (fltReset) fltReset.addEventListener('click', function () {
       ui.search = '';
       ui.filters = { sector: 'ALL', category: 'ALL', startYear: 'ALL', tutorId: 'ALL', status: 'active' };
@@ -936,10 +924,10 @@
     var rMem = container.querySelector('#rot-flt-member');
     var rTyp = container.querySelector('#rot-flt-type');
     var rYr = container.querySelector('#rot-flt-year');
-    if (rSec) rSec.addEventListener('change', function () { ui.rotFilters.sector = rSec.value; rerender(); });
-    if (rMem) rMem.addEventListener('change', function () { ui.rotFilters.memberId = rMem.value; rerender(); });
-    if (rTyp) rTyp.addEventListener('change', function () { ui.rotFilters.rotationType = rTyp.value; rerender(); });
-    if (rYr) rYr.addEventListener('change', function () { ui.rotFilters.year = rYr.value; rerender(); });
+    if (rSec) rSec.addEventListener('change', function () { ui.rotFilters.sector = App.readFilter(rSec); rerender(); });
+    if (rMem) rMem.addEventListener('change', function () { ui.rotFilters.memberId = App.readFilter(rMem); rerender(); });
+    if (rTyp) rTyp.addEventListener('change', function () { ui.rotFilters.rotationType = App.readFilter(rTyp); rerender(); });
+    if (rYr) rYr.addEventListener('change', function () { ui.rotFilters.year = App.readFilter(rYr); rerender(); });
 
     var eSec = container.querySelector('#ev-flt-sector');
     var eMem = container.querySelector('#ev-flt-member');
@@ -947,12 +935,12 @@
     var eResYr = container.querySelector('#ev-flt-resyear');
     var eYr = container.querySelector('#ev-flt-year');
     var eSt = container.querySelector('#ev-flt-status');
-    if (eSec) eSec.addEventListener('change', function () { ui.evalFilters.sector = eSec.value; rerender(); });
-    if (eMem) eMem.addEventListener('change', function () { ui.evalFilters.memberId = eMem.value; rerender(); });
-    if (eTyp) eTyp.addEventListener('change', function () { ui.evalFilters.evaluationType = eTyp.value; rerender(); });
-    if (eResYr) eResYr.addEventListener('change', function () { ui.evalFilters.residencyYear = eResYr.value; rerender(); });
-    if (eYr) eYr.addEventListener('change', function () { ui.evalFilters.year = eYr.value; rerender(); });
-    if (eSt) eSt.addEventListener('change', function () { ui.evalFilters.status = eSt.value; rerender(); });
+    if (eSec) eSec.addEventListener('change', function () { ui.evalFilters.sector = App.readFilter(eSec); rerender(); });
+    if (eMem) eMem.addEventListener('change', function () { ui.evalFilters.memberId = App.readFilter(eMem); rerender(); });
+    if (eTyp) eTyp.addEventListener('change', function () { ui.evalFilters.evaluationType = App.readFilter(eTyp); rerender(); });
+    if (eResYr) eResYr.addEventListener('change', function () { ui.evalFilters.residencyYear = App.readFilter(eResYr); rerender(); });
+    if (eYr) eYr.addEventListener('change', function () { ui.evalFilters.year = App.readFilter(eYr); rerender(); });
+    if (eSt) eSt.addEventListener('change', function () { ui.evalFilters.status = App.readFilter(eSt); rerender(); });
 
     container.querySelectorAll('[data-eval-toggle]').forEach(function (row) {
       function toggleEvalGroup() {
@@ -1069,7 +1057,17 @@
       expPdf.addEventListener('click', function () {
         try {
           var year = D.parseISO(D.todayISO()).getFullYear();
-          App.PdfExport.exportInternsPDF(getFilteredInterns(ui.filters), getVisibleRotations(), getVisibleEvaluations(), formatFiltersSummary(), year);
+          var runInt = function () { App.PdfExport.exportInternsPDF(getFilteredInterns(ui.filters), getVisibleRotations(), getVisibleEvaluations(), formatFiltersSummary(), year); };
+          if (App.PdfDialog) {
+            App.PdfDialog.run({ key: 'internos', title: 'PDF — Internos', sections: [
+              { id: 'resumo', label: 'Resumo' },
+              { id: 'lista', label: 'Lista nominal de internos' },
+              { id: 'estagios', label: 'Estágios e rotações' },
+              { id: 'avaliacoes', label: 'Avaliações' }
+            ] }, runInt);
+            return;
+          }
+          runInt();
           App.UI.toast('PDF de internos gerado com sucesso.', 'success');
         } catch (err) {
           App.UI.toast('Erro ao gerar PDF: ' + err.message, 'error');

@@ -15,6 +15,9 @@
     annualMode: 'heatmap', // 'heatmap' | 'gantt'
     weeklyGroupBy: 'sector', // 'sector' | 'category'
     monthlyGroupBy: 'sector', // 'sector' | 'category'
+    monthlyTab: 'nominal', // 'nominal' | 'agregada' (Mensal Resumo)
+    dailyLevels: ['category', 'sector', ''], // agrupamento das caixas Presentes/Ausentes da vista Diário
+    dailyCollapsed: {},
     monthlyCollapsed: {},
     weeklyCollapsed: {},
     alertsCollapsed: false,
@@ -59,6 +62,11 @@
       if (parsed.annualMode === 'heatmap' || parsed.annualMode === 'gantt') ui.annualMode = parsed.annualMode;
       if (parsed.monthlyGroupBy === 'sector' || parsed.monthlyGroupBy === 'category') ui.monthlyGroupBy = parsed.monthlyGroupBy;
       if (parsed.weeklyGroupBy === 'sector' || parsed.weeklyGroupBy === 'category') ui.weeklyGroupBy = parsed.weeklyGroupBy;
+      if (parsed.monthlyTab === 'nominal' || parsed.monthlyTab === 'agregada') ui.monthlyTab = parsed.monthlyTab;
+      if (Array.isArray(parsed.dailyLevels) && parsed.dailyLevels.length === 3 && parsed.dailyLevels.every(function (x) { return ['', 'area', 'sector', 'category'].indexOf(x) >= 0; }) && parsed.dailyLevels[0]) {
+        ui.dailyLevels = parsed.dailyLevels.slice();
+      }
+      if (isPlainObject(parsed.dailyCollapsed)) ui.dailyCollapsed = sanitizeCollapsedMap(parsed.dailyCollapsed);
       if (parsed.listYearScope === 'all' || parsed.listYearScope === 'year') ui.listYearScope = parsed.listYearScope;
       if (typeof parsed.alertsCollapsed === 'boolean') ui.alertsCollapsed = parsed.alertsCollapsed;
       if (isPlainObject(parsed.monthlyCollapsed)) ui.monthlyCollapsed = sanitizeCollapsedMap(parsed.monthlyCollapsed);
@@ -80,6 +88,9 @@
         annualMode: ui.annualMode,
         monthlyGroupBy: ui.monthlyGroupBy,
         weeklyGroupBy: ui.weeklyGroupBy,
+        monthlyTab: ui.monthlyTab,
+        dailyLevels: ui.dailyLevels,
+        dailyCollapsed: ui.dailyCollapsed,
         listYearScope: ui.listYearScope,
         alertsCollapsed: ui.alertsCollapsed,
         monthlyCollapsed: ui.monthlyCollapsed,
@@ -114,6 +125,11 @@
     };
   }
 
+  // Pop-up com a descrição sumária da ausência (ver ui-extras.js).
+  function absTip(a) {
+    return App.absTipAttr ? App.absTipAttr(a) : '';
+  }
+
   function renderMemberLink(member) {
     var displayName = App.formatMemberName(member);
     return (
@@ -138,19 +154,18 @@
         chips.push({ key: 'sectors', label: 'Sectores: ' + secLabel });
       }
     }
-    if (ui.filters.category !== 'ALL') {
-      var cMeta = App.getCategoryMeta(ui.filters.category);
-      chips.push({ key: 'category', label: 'Categoria: ' + cMeta.label });
+    if (!App.Flt.isAll(ui.filters.category)) {
+      chips.push({ key: 'category', label: 'Categoria: ' + App.Flt.label(ui.filters.category, '', function (id) { return App.getCategoryMeta(id).label; }) });
     }
-    if (ui.filters.memberId !== 'ALL') {
+    if (!App.Flt.isAll(ui.filters.memberId)) {
       var membersList = (App.Store.getState && App.Store.getState().members) || [];
-      var mFound = membersList.find(function (m) { return m.id === ui.filters.memberId; });
-      var mLabel = mFound ? App.formatMemberName(mFound) : ui.filters.memberId;
-      chips.push({ key: 'member', label: 'Pessoa: ' + mLabel });
+      chips.push({ key: 'member', label: (App.Flt.list(ui.filters.memberId).length > 1 ? 'Pessoas: ' : 'Pessoa: ') + App.Flt.label(ui.filters.memberId, '', function (id) {
+        var mFound = membersList.find(function (m) { return m.id === id; });
+        return mFound ? App.formatMemberName(mFound) : id;
+      }) });
     }
-    if (ui.filters.reason !== 'ALL') {
-      var rMeta = App.getReasonMeta(ui.filters.reason);
-      chips.push({ key: 'reason', label: 'Razão: ' + rMeta.label });
+    if (!App.Flt.isAll(ui.filters.reason)) {
+      chips.push({ key: 'reason', label: 'Razão: ' + App.Flt.label(ui.filters.reason, '', function (id) { return App.getReasonMeta(id).label; }) });
     }
     if (!ui.filters.includePending) {
       chips.push({ key: 'pending', label: 'Sem pendentes' });
@@ -229,7 +244,7 @@
       if (visibleIds.indexOf(member.sector) >= 0 && ui.filters.sectors.indexOf(member.sector) < 0) {
         ui.filters.sectors = ui.filters.sectors.concat([member.sector]);
       }
-      if (ui.filters.category !== 'ALL' && ui.filters.category !== member.category) {
+      if (!App.Flt.match(ui.filters.category, member.category)) {
         ui.filters.category = 'ALL';
       }
     }
@@ -341,6 +356,22 @@
     );
   }
 
+  // Recolher/expandir por nível (Sector ou Categoria), isoladamente, além de «todos».
+  function renderLevelGroupButtons(prefix, groupRes, groupBy) {
+    if (!groupRes || groupRes.topKeys.length === 0) return '';
+    var secLevel = groupBy === 'category' ? 'sub' : 'top';
+    var catLevel = groupBy === 'category' ? 'top' : 'sub';
+    function pair(label, level) {
+      return '<span class="group-ctrls">' +
+        '<span class="group-ctrls-label">' + label + ':</span>' +
+        '<button type="button" class="btn btn-ghost btn-xs" data-grp-act="' + prefix + '|' + level + '|collapse" title="Recolher todos os grupos de ' + label.toLowerCase() + '">Recolher</button>' +
+        '<button type="button" class="btn btn-ghost btn-xs" data-grp-act="' + prefix + '|' + level + '|expand" title="Expandir todos os grupos de ' + label.toLowerCase() + '">Expandir</button>' +
+        '</span>';
+    }
+    return '<span class="group-ctrls-wrap" data-grp-keys="' + App.escapeHtml(JSON.stringify({ top: groupRes.topKeys, sub: groupRes.subKeys })) + '" data-grp-prefix="' + prefix + '" style="display:inline-flex;gap:10px;flex-wrap:wrap;">' +
+      pair('Sectores', secLevel) + pair('Categorias', catLevel) + '</span>';
+  }
+
   function renderBadgesForAbsence(absence, member) {
     var rMeta = App.getReasonMeta(absence.reason);
     var pMeta = App.CONFIG.PERIODS[absence.period] || App.CONFIG.PERIODS.full;
@@ -351,8 +382,8 @@
     var label = memberDisplay + shortPeriod;
     return (
       '<div class="absence-chip' + pendingCls + '" data-absence-id="' + App.escapeHtml(absence.id) + '" ' +
-      'style="background:' + rMeta.bg + ';color:' + rMeta.text + ';border-color:' + rMeta.color + ';" ' +
-      'title="' + App.escapeHtml((memberDisplay ? memberDisplay + ' · ' : '') + rMeta.label + ' · ' + pMeta.label + ' · ' + sMeta.label) + '">' +
+      'style="background:' + rMeta.bg + ';color:' + rMeta.text + ';border-color:' + rMeta.color + ';"' +
+      (absTip(absence) || ' title="' + App.escapeHtml((memberDisplay ? memberDisplay + ' · ' : '') + rMeta.label + ' · ' + pMeta.label + ' · ' + sMeta.label) + '"') + '>' +
       '<span style="overflow:hidden;text-overflow:ellipsis;">' + App.escapeHtml(label) + '</span>' +
       (absence.status === 'pendente' ? '<span style="font-size:10px;">⏳</span>' : '') +
       '</div>'
@@ -418,16 +449,16 @@
       sectorChecksHtml = '<span class="badge" style="background:' + ownSec.bg + ';color:' + ownSec.color + ';">Sector ' + App.escapeHtml(ownSec.label) + '</span>';
     }
 
-    var catOpts = '<option value="ALL">Todas as Categorias</option>' + App.CONFIG.CATEGORIES.map(function (c) {
-      return '<option value="' + App.escapeHtml(c.id) + '"' + (ui.filters.category === c.id ? ' selected' : '') + '>' + App.escapeHtml(c.label) + '</option>';
+    var catOpts = App.CONFIG.CATEGORIES.map(function (c) {
+      return '<option value="' + App.escapeHtml(c.id) + '" data-short="' + App.escapeHtml(c.short) + '"' + App.msSel(ui.filters.category, c.id) + '>' + App.escapeHtml(c.label) + '</option>';
     }).join('');
 
-    var memberOpts = '<option value="ALL">Todas as Pessoas</option>' + members.map(function (m) {
-      return '<option value="' + App.escapeHtml(m.id) + '"' + (ui.filters.memberId === m.id ? ' selected' : '') + '>' + App.escapeHtml(App.formatMemberName(m)) + ' (' + App.escapeHtml(m.sector) + ')</option>';
+    var memberOpts = members.map(function (m) {
+      return '<option value="' + App.escapeHtml(m.id) + '" data-short="' + App.escapeHtml(App.formatMemberName(m)) + '"' + App.msSel(ui.filters.memberId, m.id) + '>' + App.escapeHtml(App.formatMemberName(m)) + ' (' + App.escapeHtml(m.sector) + ')</option>';
     }).join('');
 
-    var reasonOpts = '<option value="ALL">Todas as Razões</option>' + App.CONFIG.ABSENCE_REASONS.map(function (r) {
-      return '<option value="' + App.escapeHtml(r.id) + '"' + (ui.filters.reason === r.id ? ' selected' : '') + '>' + App.escapeHtml(r.label) + '</option>';
+    var reasonOpts = App.CONFIG.ABSENCE_REASONS.map(function (r) {
+      return '<option value="' + App.escapeHtml(r.id) + '"' + App.msSel(ui.filters.reason, r.id) + '>' + App.escapeHtml(r.label) + '</option>';
     }).join('');
 
     var views = [
@@ -463,9 +494,9 @@
       '    <strong style="font-size:15px;color:var(--text);">' + App.escapeHtml(getPeriodLabel()) + '</strong>' +
       '    <div class="filters-row">' +
       sectorChecksHtml +
-      '      <select class="input-select" id="flt-category" aria-label="Filtrar por categoria">' + catOpts + '</select>' +
-      '      <select class="input-select" id="flt-member" aria-label="Filtrar por pessoa">' + memberOpts + '</select>' +
-      '      <select class="input-select" id="flt-reason" aria-label="Filtrar por razão">' + reasonOpts + '</select>' +
+      '      <select class="input-select" multiple data-ms="Todas as Categorias" id="flt-category" aria-label="Filtrar por categoria">' + catOpts + '</select>' +
+      '      <select class="input-select" multiple data-ms="Todas as Pessoas" id="flt-member" aria-label="Filtrar por pessoa">' + memberOpts + '</select>' +
+      '      <select class="input-select" multiple data-ms="Todas as Razões" id="flt-reason" aria-label="Filtrar por razão">' + reasonOpts + '</select>' +
       '      <label class="checkbox-label" data-tooltip="Inclui pedidos pendentes de aprovação nos calendários e no cálculo de presenças."><input type="checkbox" id="flt-pending"' + (ui.filters.includePending ? ' checked' : '') + '> Incluir pendentes</label>' +
       '      <button type="button" class="btn btn-ghost btn-sm" id="flt-reset">Remover filtros</button>' +
       '    </div>' +
@@ -504,7 +535,7 @@
       var allAbsences = App.Store.getState().absences.filter(function (a) {
         if (a.status === 'rejeitada') return false;
         if (a.status === 'pendente' && !ui.filters.includePending) return false;
-        if (ui.filters.reason !== 'ALL' && a.reason !== ui.filters.reason) return false;
+        if (!App.Flt.match(ui.filters.reason, a.reason)) return false;
         return a.endDate >= yearStart && a.startDate <= yearEnd;
       });
 
@@ -521,7 +552,7 @@
           var inMonth = mAbs.filter(function (a) { return a.endDate >= mStart && a.startDate <= mEnd; });
           var chips = inMonth.map(function (ab) {
             var rMeta = App.getReasonMeta(ab.reason);
-            return '<div class="gantt-chip' + (ab.status === 'pendente' ? ' pending' : '') + '" data-absence-id="' + App.escapeHtml(ab.id) + '" style="background:' + rMeta.color + ';" title="' + App.escapeHtml(rMeta.label + ': ' + D.formatDatePT(ab.startDate) + ' a ' + D.formatDatePT(ab.endDate)) + '"></div>';
+            return '<div class="gantt-chip' + (ab.status === 'pendente' ? ' pending' : '') + '" data-absence-id="' + App.escapeHtml(ab.id) + '" style="background:' + rMeta.color + ';"' + (absTip(ab) || ' title="' + App.escapeHtml(rMeta.label + ': ' + D.formatDatePT(ab.startDate) + ' a ' + D.formatDatePT(ab.endDate)) + '"') + '></div>';
           }).join('');
           monthCells.push('<td class="gantt-month-cell"><div class="gantt-bars">' + chips + '</div></td>');
         }
@@ -770,7 +801,7 @@
               '<td class="' + tdCls.join(' ') + '">' +
               '<span class="mp-absence-pill' + (ab.status === 'pendente' ? ' pending' : '') + '" ' +
               'data-absence-id="' + App.escapeHtml(ab.id) + '" ' +
-              'data-tooltip="' + App.escapeHtml(tipTxt) + '" ' +
+              (absTip(ab) ? absTip(ab).trim() + ' ' : 'data-tooltip="' + App.escapeHtml(tipTxt) + '" ') +
               'style="background:' + rMeta.bg + ';color:' + rMeta.text + ';border-color:' + rMeta.color + ';">' +
               App.escapeHtml(badgeTxt) +
               '</span></td>'
@@ -800,7 +831,7 @@
       '<div class="card">' +
       '  <div class="card-header" style="margin-bottom:10px;">' +
       '    <div>' +
-      '      <h3 class="card-title">Matriz Mensal por Pessoa</h3>' +
+      '      <h3 class="card-title">Matriz Mensal Nominal</h3>' +
       '      <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">Clique num quadrado ou arraste ao longo de vários dias numa linha para criar uma ausência. Clique num grupo para enrolar/desenrolar.</div>' +
       '    </div>' +
       '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;" class="no-print">' +
@@ -810,6 +841,14 @@
       '      </div>' +
       toggleAllMpBtn +
       renderClearFiltersButton() +
+      '    </div>' +
+      '  </div>' +
+      '  <div class="card-header no-print" style="margin-bottom:8px;">' +
+      renderLevelGroupButtons('mp', mpRes, ui.monthlyGroupBy) +
+      '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+      '      <button type="button" class="btn btn-secondary btn-sm" id="mp-export-csv">Exportar CSV</button>' +
+      '      <button type="button" class="btn btn-secondary btn-sm" id="mp-export-xlsx">Exportar XLSX</button>' +
+      '      <button type="button" class="btn btn-primary btn-sm" id="mp-export-pdf">Exportar PDF</button>' +
       '    </div>' +
       '  </div>' +
       renderActiveFiltersChipsOnly() +
@@ -892,12 +931,23 @@
       return '<td' + cellClass(snap, data.days[idx]) + '>' + Math.round(snap.totals.presenceRate) + '%</td>';
     }).join('') + '<td class="num"><strong>' + Math.round(sumRate / Math.max(1, numDays)) + '%</strong></td></tr>';
 
+    var tabsHtml = '<div class="inner-tabs no-print" role="tablist">' +
+      '<button type="button" role="tab" class="inner-tab' + (ui.monthlyTab === 'nominal' ? ' active' : '') + '" data-month-tab="nominal" aria-selected="' + (ui.monthlyTab === 'nominal') + '">Matriz Mensal Nominal</button>' +
+      '<button type="button" role="tab" class="inner-tab' + (ui.monthlyTab === 'agregada' ? ' active' : '') + '" data-month-tab="agregada" aria-selected="' + (ui.monthlyTab === 'agregada') + '">Matriz Mensal Agregada</button>' +
+      '</div>';
+
+    if (ui.monthlyTab === 'nominal') {
+      return '<div class="stack-md">' + tabsHtml + personMatrixSection + '</div>';
+    }
+
     return (
       '<div class="stack-md">' +
-      personMatrixSection +
-      '  <div class="card-header" style="margin-bottom:0;">' +
+      tabsHtml +
+      '<div class="card">' +
+      '  <div class="card-header" style="margin-bottom:10px;">' +
       '    <div>' +
-      '      <span style="font-size:13px;color:var(--text-muted);">Matriz mensal anónima por categoria (clique num dia para ver detalhe com nomes)</span>' +
+      '      <h3 class="card-title">Matriz Mensal Agregada</h3>' +
+      '      <span style="font-size:13px;color:var(--text-muted);">Presentes e ausentes por categoria, sem nomes (clique num dia para ver o detalhe diário)</span>' +
       '      <div style="font-size:11.5px;color:var(--text-light);margin-top:2px;"><strong>⚠ Vermelho:</strong> alerta de cobertura mínima (na categoria ou no total) · <strong>• Âmbar no Total:</strong> alerta numa categoria específica</div>' +
       '    </div>' +
       '    <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">' +
@@ -906,6 +956,7 @@
       '      <button type="button" class="btn btn-primary btn-sm" id="summary-export-pdf">Exportar PDF</button>' +
       '    </div>' +
       '  </div>' +
+      renderActiveFiltersChipsOnly() +
       '  <div class="summary-matrix-wrap"><table class="summary-matrix">' +
       '    <thead><tr><th class="col-cat">Categoria / Indicador</th>' + headCols + '<th>Média/Dia</th></tr></thead>' +
       '    <tbody>' +
@@ -920,6 +971,7 @@
       rateRow +
       '    </tbody>' +
       '  </table></div>' +
+      '</div>' +
       '</div>'
     );
   }
@@ -975,7 +1027,7 @@
               var rMeta = App.getReasonMeta(ab.reason);
               var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
               return (
-                '<div class="absence-chip' + (ab.status === 'pendente' ? ' pending' : '') + '" data-absence-id="' + App.escapeHtml(ab.id) + '" ' +
+                '<div class="absence-chip' + (ab.status === 'pendente' ? ' pending' : '') + '" data-absence-id="' + App.escapeHtml(ab.id) + '"' + absTip(ab) + ' ' +
                 'style="background:' + rMeta.bg + ';color:' + rMeta.text + ';border-color:' + rMeta.color + ';justify-content:center;">' +
                 App.escapeHtml(rMeta.label) + (pMeta.short ? ' (' + pMeta.short + ')' : '') + (ab.status === 'pendente' ? ' ⏳' : '') +
                 '</div>'
@@ -1010,6 +1062,7 @@
       '      <button type="button" class="segmented-btn' + (ui.weeklyGroupBy === 'category' ? ' active' : '') + '" data-week-group="category">Agrupar por Categoria</button>' +
       '    </div>' +
       toggleAllWkBtn +
+      renderLevelGroupButtons('wk', wkRes, ui.weeklyGroupBy) +
       '  </div>' +
       '  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
       '    <span style="font-size:12px;color:var(--text-light);">Clique numa célula para registar ou consultar ausência</span>' +
@@ -1082,65 +1135,158 @@
       );
     }).join('');
 
-    // Presentes por Categoria
-    var presentBlocks = App.CONFIG.CATEGORIES.map(function (cat) {
-      var list = snap.presentByCategory[cat.id] || [];
-      var rows = list.length > 0 ? list.map(function (item) {
-        var m = item.member;
-        var sMeta = App.getSectorMeta(m.sector);
-        var turnoBadge = item.absence
-          ? '<span class="badge" style="background:#fef3c7;color:#92400e;">' + App.escapeHtml(item.presentTurno) + '</span>'
-          : '<span class="badge" style="background:#dcfce7;color:#166534;">Dia completo</span>';
-        return (
-          '<div class="person-row">' +
-          '  <div class="person-main">' +
-          renderMemberLink(m) +
-          '    <div class="person-meta"><span class="badge" style="background:' + sMeta.bg + ';color:' + sMeta.color + ';">Sector ' + App.escapeHtml(m.sector) + '</span>' + turnoBadge + '</div>' +
-          '  </div>' +
-          '</div>'
-        );
-      }).join('') : '<div style="padding:10px 12px;color:var(--text-light);font-size:12.5px;">Sem elementos presentes nesta categoria.</div>';
+    // Presentes / Ausentes com agrupamento configurável (Área, Sector, Categoria; até três níveis).
+    var dayIso = ui.anchorDate;
+    var levels = ui.dailyLevels.filter(function (x, i, arr) { return x && arr.indexOf(x) === i; });
+    if (!levels.length) levels = ['category'];
+    var sectorOrder = {};
+    App.CONFIG.SECTORS.forEach(function (sx, i) { sectorOrder[sx.id] = i; });
+    var catOrder = {};
+    App.CONFIG.CATEGORIES.forEach(function (c, i) { catOrder[c.id] = i; });
+    var areaOrder = {};
+    (App.CONFIG.AREAS || []).forEach(function (a, i) { areaOrder[a.id] = i + 1; });
+    areaOrder.DIR = 0;
 
+    function daySectorOf(m) {
+      return App.Store.getMemberSectorOn ? App.Store.getMemberSectorOn(m, dayIso) : m.sector;
+    }
+    function groupOf(kind, item) {
+      var sec = item.sector;
+      if (kind === 'area') {
+        var ak = App.getSectorGroupKey(sec);
+        var aMeta = ak === 'DIR' ? { name: 'Direção e Coordenações', color: '#475569' } : App.getAreaMeta(ak);
+        return { id: ak, order: areaOrder[ak] !== undefined ? areaOrder[ak] : 99, label: aMeta.name || ak, html: '<span class="team-area-dot" style="background:' + App.escapeHtml(aMeta.color || '#475569') + ';"></span>' + App.escapeHtml(aMeta.name || ak) };
+      }
+      if (kind === 'sector') {
+        var sMeta = App.getSectorMeta(sec);
+        return { id: sec, order: sectorOrder[sec] !== undefined ? sectorOrder[sec] : 999, label: 'Sector ' + sec, html: '<span class="badge" style="background:' + sMeta.bg + ';color:' + sMeta.color + ';">Sector ' + App.escapeHtml(sMeta.label || sec) + '</span>' };
+      }
+      var cMeta = App.getCategoryMeta(item.member.category);
+      return { id: item.member.category, order: catOrder[item.member.category] !== undefined ? catOrder[item.member.category] : 99, label: cMeta.label, html: '<span class="dot" style="background:' + cMeta.color + ';margin-right:6px;"></span>' + App.escapeHtml(cMeta.label) };
+    }
+
+    var levelKeys = levels.map(function () { return []; });
+
+    function renderTree(items, boxId, depth, path, rowFn, emptyTxt) {
+      if (!items.length) return depth === 0 ? '<div style="padding:10px 12px;color:var(--text-light);font-size:12.5px;">' + emptyTxt + '</div>' : '';
+      if (depth >= levels.length) {
+        return items.slice().sort(function (a, b) {
+          return App.formatMemberName(a.member).localeCompare(App.formatMemberName(b.member), 'pt');
+        }).map(rowFn).join('');
+      }
+      var kind = levels[depth];
+      var groups = {};
+      var gList = [];
+      items.forEach(function (it) {
+        var g = groupOf(kind, it);
+        if (!groups[g.id]) { groups[g.id] = { def: g, items: [] }; gList.push(groups[g.id]); }
+        groups[g.id].items.push(it);
+      });
+      gList.sort(function (a, b) { return a.def.order - b.def.order || String(a.def.label).localeCompare(String(b.def.label), 'pt'); });
+      return gList.map(function (g) {
+        var key = boxId + ':' + path + '/' + kind + '=' + g.def.id;
+        levelKeys[depth].push(key);
+        var collapsed = !!ui.dailyCollapsed[key];
+        var people = {};
+        g.items.forEach(function (it) { people[it.member.id] = true; });
+        return '<div class="dgroup dgroup-l' + depth + '">' +
+          '<div class="dgroup-head" data-day-toggle="' + App.escapeHtml(key) + '" role="button" tabindex="0" aria-expanded="' + (!collapsed) + '">' +
+          '<span class="mp-group-chevron">' + (collapsed ? '▸' : '▾') + '</span> ' + g.def.html +
+          '<span class="dgroup-count">' + Object.keys(people).length + '</span></div>' +
+          (function () {
+            // Mesmo fechado, percorre os subníveis para conhecer as suas chaves (botões por nível).
+            var inner = renderTree(g.items, boxId, depth + 1, path + '/' + kind + '=' + g.def.id, rowFn, emptyTxt);
+            return collapsed ? '' : '<div class="dgroup-body">' + inner + '</div>';
+          })() +
+          '</div>';
+      }).join('');
+    }
+
+    var presentItems = [];
+    var absentItems = [];
+    App.CONFIG.CATEGORIES.forEach(function (cat) {
+      (snap.presentByCategory[cat.id] || []).forEach(function (it) {
+        presentItems.push({ member: it.member, absence: it.absence, presentTurno: it.presentTurno, sector: daySectorOf(it.member) });
+      });
+      (snap.absentByCategory[cat.id] || []).forEach(function (it) {
+        absentItems.push({ member: it.member, absences: it.absences, sector: daySectorOf(it.member) });
+      });
+    });
+
+    function presentRow(item) {
+      var m = item.member;
+      var sMeta = App.getSectorMeta(item.sector);
+      var turnoBadge = item.absence
+        ? '<span class="badge"' + absTip(item.absence) + ' style="background:#fef3c7;color:#92400e;">' + App.escapeHtml(item.presentTurno) + '</span>'
+        : '<span class="badge" style="background:#dcfce7;color:#166534;">Dia completo</span>';
+      var showSec = levels.indexOf('sector') < 0;
+      var showCat = levels.indexOf('category') < 0;
       return (
-        '<div class="category-block">' +
-        '  <div class="category-block-header"><span>' + App.escapeHtml(cat.label) + '</span><span>' + list.length + '</span></div>' +
-        rows +
+        '<div class="person-row">' +
+        '  <div class="person-main">' +
+        renderMemberLink(m) +
+        '    <div class="person-meta">' +
+        (showSec ? '<span class="badge" style="background:' + sMeta.bg + ';color:' + sMeta.color + ';">Sector ' + App.escapeHtml(item.sector) + '</span>' : '') +
+        (showCat ? '<span class="badge">' + App.escapeHtml(App.getCategoryMeta(m.category).short) + '</span>' : '') +
+        turnoBadge + '</div>' +
+        '  </div>' +
         '</div>'
       );
-    }).join('');
-
-    // Ausentes por Categoria
-    var absentBlocks = App.CONFIG.CATEGORIES.map(function (cat) {
-      var list = snap.absentByCategory[cat.id] || [];
-      var rows = list.length > 0 ? list.map(function (item) {
-        var m = item.member;
-        var sMeta = App.getSectorMeta(m.sector);
-        var absBadges = item.absences.map(function (ab) {
-          var rMeta = App.getReasonMeta(ab.reason);
-          var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
-          return (
-            '<button type="button" class="badge" data-absence-id="' + App.escapeHtml(ab.id) + '" style="border:1px solid ' + rMeta.color + ';background:' + rMeta.bg + ';color:' + rMeta.text + ';cursor:pointer;">' +
-            App.escapeHtml(rMeta.label) + ' · ' + App.escapeHtml(pMeta.label) + (ab.status === 'pendente' ? ' (Pendente)' : '') +
-            '</button>'
-          );
-        }).join(' ');
+    }
+    function absentRow(item) {
+      var m = item.member;
+      var sMeta = App.getSectorMeta(item.sector);
+      var absBadges = item.absences.map(function (ab) {
+        var rMeta = App.getReasonMeta(ab.reason);
+        var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
         return (
-          '<div class="person-row">' +
-          '  <div class="person-main">' +
-          renderMemberLink(m) +
-          '    <div class="person-meta"><span class="badge" style="background:' + sMeta.bg + ';color:' + sMeta.color + ';">Sector ' + App.escapeHtml(m.sector) + '</span>' + absBadges + '</div>' +
-          '  </div>' +
-          '</div>'
+          '<button type="button" class="badge" data-absence-id="' + App.escapeHtml(ab.id) + '"' + absTip(ab) + ' style="border:1px solid ' + rMeta.color + ';background:' + rMeta.bg + ';color:' + rMeta.text + ';cursor:pointer;">' +
+          App.escapeHtml(rMeta.label) + ' · ' + App.escapeHtml(pMeta.label) + (ab.status === 'pendente' ? ' (Pendente)' : '') +
+          '</button>'
         );
-      }).join('') : '<div style="padding:10px 12px;color:var(--text-light);font-size:12.5px;">Sem ausências nesta categoria.</div>';
-
+      }).join(' ');
+      var showSec = levels.indexOf('sector') < 0;
+      var showCat = levels.indexOf('category') < 0;
       return (
-        '<div class="category-block">' +
-        '  <div class="category-block-header"><span>' + App.escapeHtml(cat.label) + '</span><span>' + list.length + '</span></div>' +
-        rows +
+        '<div class="person-row">' +
+        '  <div class="person-main">' +
+        renderMemberLink(m) +
+        '    <div class="person-meta">' +
+        (showSec ? '<span class="badge" style="background:' + sMeta.bg + ';color:' + sMeta.color + ';">Sector ' + App.escapeHtml(item.sector) + '</span>' : '') +
+        (showCat ? '<span class="badge">' + App.escapeHtml(App.getCategoryMeta(m.category).short) + '</span>' : '') +
+        absBadges + '</div>' +
+        '  </div>' +
         '</div>'
       );
+    }
+
+    var presentBlocks = renderTree(presentItems, 'P', 0, '', presentRow, 'Sem elementos presentes.');
+    var absentBlocks = renderTree(absentItems, 'A', 0, '', absentRow, 'Sem ausências neste dia.');
+
+    var LEVEL_LABELS = { area: 'Área', sector: 'Sector', category: 'Categoria' };
+    function levelSelect(idx) {
+      var cur = ui.dailyLevels[idx] || '';
+      var opts = (idx === 0 ? [] : [{ v: '', l: '— nenhum —' }]).concat(['area', 'sector', 'category'].map(function (k) { return { v: k, l: LEVEL_LABELS[k] }; }));
+      return '<select class="input-select input-select-sm" data-day-level="' + idx + '" aria-label="Nível ' + (idx + 1) + ' de agrupamento">' +
+        opts.map(function (o) { return '<option value="' + o.v + '"' + (cur === o.v ? ' selected' : '') + '>' + o.l + '</option>'; }).join('') + '</select>';
+    }
+    var levelBtns = levels.map(function (k, idx) {
+      return '<span class="group-ctrls"><span class="group-ctrls-label">' + LEVEL_LABELS[k] + ':</span>' +
+        '<button type="button" class="btn btn-ghost btn-xs" data-day-lvl-act="' + idx + '|collapse">Recolher</button>' +
+        '<button type="button" class="btn btn-ghost btn-xs" data-day-lvl-act="' + idx + '|expand">Expandir</button></span>';
     }).join('');
+    var dayGroupBar =
+      '<div class="card no-print day-group-bar" data-day-level-keys="' + App.escapeHtml(JSON.stringify(levelKeys)) + '">' +
+      '  <div class="card-header" style="margin-bottom:0;gap:10px;">' +
+      '    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><strong style="font-size:13px;">Agrupar presentes e ausentes por</strong> ' +
+      levelSelect(0) + '<span>›</span>' + levelSelect(1) + '<span>›</span>' + levelSelect(2) + '</div>' +
+      '    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' + levelBtns +
+      '      <span class="group-ctrls"><span class="group-ctrls-label">Tudo:</span>' +
+      '        <button type="button" class="btn btn-ghost btn-xs" data-day-lvl-act="all|collapse">Recolher</button>' +
+      '        <button type="button" class="btn btn-ghost btn-xs" data-day-lvl-act="all|expand">Expandir</button></span>' +
+      '    </div>' +
+      '  </div>' +
+      '</div>';
 
     // Matriz Sector x Categoria
     var matrixHeaders = App.CONFIG.CATEGORIES.map(function (c) { return '<th class="num">' + App.escapeHtml(c.short) + '</th>'; }).join('');
@@ -1162,9 +1308,10 @@
       renderActiveFiltersChipsOnly() +
       banners.join('') +
       '<div class="grid-5">' + kpiCards + '</div>' +
+      dayGroupBar +
       '<div class="grid-2">' +
-      '  <div class="card"><div class="card-header"><h3 class="card-title" style="color:var(--success);">Presentes por Categoria</h3><span class="badge" style="background:var(--success-soft);color:var(--banner-success-text);" data-tooltip="FTE (Full-Time Equivalent): dia completo = 1,0; meio-dia (Manhã/Tarde) = 0,5.">' + D.formatNumberPT(snap.totals.presentFTE) + ' FTE (' + snap.totals.presenceRate + '%)</span></div><div class="day-list-card">' + presentBlocks + '</div></div>' +
-      '  <div class="card"><div class="card-header"><h3 class="card-title" style="color:var(--danger);">Ausentes por Categoria</h3><span class="badge" style="background:var(--danger-soft);color:var(--banner-danger-text);">' + (snap.totals.absentFull + snap.totals.partial) + ' pessoa(s)</span></div><div class="day-list-card">' + absentBlocks + '</div></div>' +
+      '  <div class="card"><div class="card-header"><h3 class="card-title" style="color:var(--success);">Presentes</h3><span class="badge" style="background:var(--success-soft);color:var(--banner-success-text);" data-tooltip="FTE (Full-Time Equivalent): dia completo = 1,0; meio-dia (Manhã/Tarde) = 0,5.">' + D.formatNumberPT(snap.totals.presentFTE) + ' FTE (' + snap.totals.presenceRate + '%)</span></div><div class="day-list-card">' + presentBlocks + '</div></div>' +
+      '  <div class="card"><div class="card-header"><h3 class="card-title" style="color:var(--danger);">Ausentes</h3><span class="badge" style="background:var(--danger-soft);color:var(--banner-danger-text);">' + (snap.totals.absentFull + snap.totals.partial) + ' pessoa(s)</span></div><div class="day-list-card">' + absentBlocks + '</div></div>' +
       '</div>' +
       '<div class="card">' +
       '  <div class="card-header"><h3 class="card-title">Resumo de Presenças: Sector × Categoria (Presentes / Total)</h3></div>' +
@@ -1190,7 +1337,7 @@
       if (!m) return false;
       if (ui.listYearScope === 'year' && (a.endDate < yearStart || a.startDate > yearEnd)) return false;
       if (!ui.filters.includePending && a.status === 'pendente') return false;
-      if (ui.filters.reason !== 'ALL' && a.reason !== ui.filters.reason) return false;
+      if (!App.Flt.match(ui.filters.reason, a.reason)) return false;
       if (q) {
         var hay = (App.formatMemberName(m) + ' ' + m.sector + ' ' + m.category + ' ' + a.reason + ' ' + (a.notes || '')).toLowerCase();
         if (hay.indexOf(q) < 0) return false;
@@ -1246,7 +1393,7 @@
         '<td>' + renderMemberLink(m) + '</td>' +
         '<td>' + App.escapeHtml(m.sector) + '</td>' +
         '<td>' + App.escapeHtml(m.category) + '</td>' +
-        '<td><span class="badge" style="background:' + rMeta.bg + ';color:' + rMeta.text + ';">' + App.escapeHtml(rMeta.label) + '</span></td>' +
+        '<td><span class="badge"' + absTip(a) + ' style="background:' + rMeta.bg + ';color:' + rMeta.text + ';">' + App.escapeHtml(rMeta.label) + '</span></td>' +
         '<td>' + App.escapeHtml(pMeta.label) + '</td>' +
         '<td class="num"><strong>' + D.formatNumberPT(item.calc.workingDays) + '</strong></td>' +
         '<td><span class="badge badge-status-' + App.escapeHtml(a.status) + '">' + App.escapeHtml(sMeta.label) + '</span></td>' +
@@ -1403,6 +1550,27 @@
       });
     });
 
+    var prefix = attrName === 'data-mp-toggle' ? 'mp' : 'wk';
+    var keysHolder = container.querySelector('[data-grp-prefix="' + prefix + '"]');
+    container.querySelectorAll('[data-grp-act]').forEach(function (btn) {
+      var parts = (btn.getAttribute('data-grp-act') || '').split('|');
+      if (parts[0] !== prefix || !keysHolder) return;
+      btn.addEventListener('click', function () {
+        var keys = {};
+        try { keys = JSON.parse(keysHolder.getAttribute('data-grp-keys') || '{}'); } catch (e) {}
+        var collapse = parts[2] === 'collapse';
+        if (parts[1] === 'top') {
+          (keys.top || []).forEach(function (k) { collapsedMap[k] = collapse; });
+        } else {
+          // Nível interior: para o ver é preciso que o nível de topo esteja aberto.
+          (keys.top || []).forEach(function (k) { collapsedMap[k] = false; });
+          (keys.sub || []).forEach(function (k) { collapsedMap[k] = collapse; });
+        }
+        saveCalendarPrefs();
+        rerender();
+      });
+    });
+
     var toggleAll = container.querySelector('#' + toggleAllId);
     if (toggleAll) {
       toggleAll.addEventListener('click', function () {
@@ -1521,9 +1689,10 @@
     var fltPending = container.querySelector('#flt-pending');
     var fltReset = container.querySelector('#flt-reset');
 
-    if (fltCat) fltCat.addEventListener('change', function () { ui.filters.category = fltCat.value; rerender(); });
-    if (fltMem) fltMem.addEventListener('change', function () { ui.filters.memberId = fltMem.value; rerender(); });
-    if (fltReason) fltReason.addEventListener('change', function () { ui.filters.reason = fltReason.value; rerender(); });
+    function readFlt(sel) { return App.MultiSelect ? App.MultiSelect.value(sel) : (sel.value || 'ALL'); }
+    if (fltCat) fltCat.addEventListener('change', function () { ui.filters.category = readFlt(fltCat); rerender(); });
+    if (fltMem) fltMem.addEventListener('change', function () { ui.filters.memberId = readFlt(fltMem); rerender(); });
+    if (fltReason) fltReason.addEventListener('change', function () { ui.filters.reason = readFlt(fltReason); rerender(); });
     if (fltPending) fltPending.addEventListener('change', function () { ui.filters.includePending = fltPending.checked; rerender(); });
     if (fltReset) fltReset.addEventListener('click', function () {
       resetAllFilters();
@@ -1563,6 +1732,58 @@
     container.querySelectorAll('[data-month-group]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         ui.monthlyGroupBy = btn.getAttribute('data-month-group');
+        saveCalendarPrefs();
+        rerender();
+      });
+    });
+
+    // Vista Diário: níveis de agrupamento e recolher/expandir.
+    container.querySelectorAll('[data-day-level]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        var idx = Number(sel.getAttribute('data-day-level'));
+        var next = ui.dailyLevels.slice();
+        next[idx] = sel.value;
+        // Sem repetições: um nível igual a um anterior é retirado.
+        for (var i = 0; i < next.length; i++) {
+          for (var j = 0; j < i; j++) if (next[i] && next[i] === next[j]) next[i] = '';
+        }
+        if (!next[0]) next[0] = 'category';
+        ui.dailyLevels = next;
+        saveCalendarPrefs();
+        rerender();
+      });
+    });
+    container.querySelectorAll('[data-day-toggle]').forEach(function (row) {
+      function tg() {
+        var k = row.getAttribute('data-day-toggle');
+        ui.dailyCollapsed[k] = !ui.dailyCollapsed[k];
+        if (!ui.dailyCollapsed[k]) delete ui.dailyCollapsed[k];
+        saveCalendarPrefs();
+        rerender();
+      }
+      row.addEventListener('click', tg);
+      row.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tg(); } });
+    });
+    var dayKeysEl = container.querySelector('[data-day-level-keys]');
+    container.querySelectorAll('[data-day-lvl-act]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var parts = btn.getAttribute('data-day-lvl-act').split('|');
+        var lk = [];
+        try { lk = JSON.parse(dayKeysEl.getAttribute('data-day-level-keys') || '[]'); } catch (e) {}
+        var collapse = parts[1] === 'collapse';
+        if (parts[0] === 'all') {
+          if (collapse) (lk[0] || []).forEach(function (k) { ui.dailyCollapsed[k] = true; });
+          else ui.dailyCollapsed = {};
+        } else {
+          var lvl = Number(parts[0]);
+          // Para ver um nível interior, os níveis acima ficam abertos.
+          for (var i = 0; i < lvl; i++) (lk[i] || []).forEach(function (k) { delete ui.dailyCollapsed[k]; });
+          if (collapse) {
+            (lk[lvl] || []).forEach(function (k) { ui.dailyCollapsed[k] = true; });
+          } else {
+            (lk[lvl] || []).forEach(function (k) { delete ui.dailyCollapsed[k]; });
+          }
+        }
         saveCalendarPrefs();
         rerender();
       });
@@ -1751,28 +1972,86 @@
       });
     }
 
-    function runCurrentViewPDF() {
+    // Exportação PDF da vista actual, precedida da caixa de diálogo «Configurar PDF».
+    function runCurrentViewPDF(forceTab) {
       var opts = {
         filters: getActiveFilterObj(),
         reason: ui.filters.reason,
         includePending: ui.filters.includePending
       };
       var d = D.parseISO(ui.anchorDate);
-      try {
-        if (ui.subView === 'anual') {
-          App.PdfExport.exportAnnualPDF(d.getFullYear(), opts);
-        } else if (ui.subView === 'mensal') {
-          App.PdfExport.exportMonthlyPDF(d.getFullYear(), d.getMonth(), opts);
-        } else if (ui.subView === 'mensal_resumo') {
-          opts.groupBy = ui.monthlyGroupBy;
-          App.PdfExport.exportMonthlySummaryPDF(getMonthlySummaryData(), opts);
-        } else if (ui.subView === 'semanal') {
-          App.PdfExport.exportWeeklyPDF(D.startOfWeekISO(ui.anchorDate), ui.weeklyGroupBy, opts);
-        } else if (ui.subView === 'diario') {
-          App.PdfExport.exportDailyPDF(ui.anchorDate, opts);
+      var collapsedChoice = {
+        id: 'groups', label: 'Grupos recolhidos no ecrã',
+        options: [{ value: 'all', label: 'Mostrar todas as pessoas' }, { value: 'screen', label: 'Como no ecrã' }],
+        value: 'all'
+      };
+      var spec;
+      var exec;
+      if (ui.subView === 'anual') {
+        spec = { key: 'cal-anual', title: 'PDF — Calendário Anual', sections: [
+          { id: 'resumo', label: 'Resumo executivo' },
+          { id: 'mensal', label: 'Evolução mensal por razão' },
+          { id: 'pessoas', label: 'Mapa anual por pessoa', hint: 'Dias úteis ausentes por mês e saldo de férias' },
+          { id: 'feriados', label: 'Feriados do ano' }
+        ] };
+        exec = function () { App.PdfExport.exportAnnualPDF(d.getFullYear(), opts); };
+      } else if (ui.subView === 'mensal') {
+        spec = { key: 'cal-mensal', title: 'PDF — Calendário Mensal', sections: [
+          { id: 'grelha', label: 'Grelha do mês' },
+          { id: 'detalhe', label: 'Lista detalhada das ausências do mês' }
+        ] };
+        exec = function () { App.PdfExport.exportMonthlyPDF(d.getFullYear(), d.getMonth(), opts); };
+      } else if (ui.subView === 'mensal_resumo') {
+        var tab = forceTab || ui.monthlyTab;
+        if (tab === 'nominal') {
+          spec = { key: 'cal-mensal-nominal', title: 'PDF — Matriz Mensal Nominal', sections: [], extras: [collapsedChoice] };
+          exec = function (cfg) {
+            cfg.sections = { agregada: false, alertas: false, feriados: false, nominal: true };
+            opts.groupBy = ui.monthlyGroupBy;
+            if (cfg.extras.groups === 'screen') opts.collapsed = ui.monthlyCollapsed;
+            App.PdfExport.exportMonthlySummaryPDF(getMonthlySummaryData(), opts);
+          };
         } else {
-          App.PdfExport.exportListPDF(getFilteredListRecords(), opts);
+          spec = { key: 'cal-mensal-agregada', title: 'PDF — Matriz Mensal Agregada', sections: [
+            { id: 'agregada', label: 'Matriz agregada (presentes e ausentes por categoria)' },
+            { id: 'alertas', label: 'Alertas de cobertura mínima do mês' },
+            { id: 'feriados', label: 'Feriados do mês' }
+          ] };
+          exec = function (cfg) {
+            cfg.sections.nominal = false;
+            App.PdfExport.exportMonthlySummaryPDF(getMonthlySummaryData(), opts);
+          };
         }
+      } else if (ui.subView === 'semanal') {
+        spec = { key: 'cal-semanal', title: 'PDF — Escala Semanal', sections: [
+          { id: 'matriz', label: 'Quadro por pessoa' },
+          { id: 'resumo', label: 'Resumo diário por categoria (FTE)' }
+        ], extras: [collapsedChoice] };
+        exec = function (cfg) {
+          if (cfg.extras.groups === 'screen') opts.collapsed = ui.weeklyCollapsed;
+          App.PdfExport.exportWeeklyPDF(D.startOfWeekISO(ui.anchorDate), ui.weeklyGroupBy, opts);
+        };
+      } else if (ui.subView === 'diario') {
+        spec = { key: 'cal-diario', title: 'PDF — Folha Diária', orientation: 'portrait', sections: [
+          { id: 'alertas', label: 'Alertas de cobertura mínima' },
+          { id: 'resumo', label: 'Resumo por categoria' },
+          { id: 'presentes', label: 'Lista de presentes' },
+          { id: 'ausentes', label: 'Lista de ausentes' },
+          { id: 'matriz', label: 'Matriz Sector × Categoria' }
+        ] };
+        exec = function () { App.PdfExport.exportDailyPDF(ui.anchorDate, opts); };
+      } else {
+        spec = { key: 'cal-lista', title: 'PDF — Lista de Ausências', sections: [
+          { id: 'observacoes', label: 'Coluna de observações' }
+        ] };
+        exec = function () { App.PdfExport.exportListPDF(getFilteredListRecords(), opts); };
+      }
+      if (App.PdfDialog) {
+        App.PdfDialog.run(spec, exec);
+        return;
+      }
+      try {
+        exec({ sections: {}, extras: {} });
         App.UI.toast('PDF gerado com sucesso.', 'success');
       } catch (err) {
         App.UI.toast('Erro ao gerar PDF: ' + err.message, 'error');
@@ -1780,7 +2059,7 @@
     }
 
     var calPdfBtn = container.querySelector('#cal-export-pdf');
-    if (calPdfBtn) calPdfBtn.addEventListener('click', runCurrentViewPDF);
+    if (calPdfBtn) calPdfBtn.addEventListener('click', function () { runCurrentViewPDF(); });
 
     var listXlsxBtn = container.querySelector('#list-export-xlsx');
     if (listXlsxBtn) {
@@ -1798,7 +2077,7 @@
     }
 
     var listPdfBtn = container.querySelector('#list-export-pdf');
-    if (listPdfBtn) listPdfBtn.addEventListener('click', runCurrentViewPDF);
+    if (listPdfBtn) listPdfBtn.addEventListener('click', function () { runCurrentViewPDF(); });
 
     var listIcsBtn = container.querySelector('#list-export-ics');
     if (listIcsBtn) {
@@ -1837,7 +2116,7 @@
         rows.push(['Total Ausentes (FTE)'].concat(sData.snapshots.map(function (sn) { return D.formatNumberPT(sn.totals.absentFTE); })));
         rows.push(['Efetivo no Período'].concat(sData.snapshots.map(function (sn) { return sn.totals.total; })));
         rows.push(['% Presença'].concat(sData.snapshots.map(function (sn) { return Math.round(sn.totals.presenceRate) + '%'; })));
-        App.Store.exportCSV('resumo_mensal_' + sData.year + '_' + D.pad2(sData.month + 1) + '.csv', headers, rows);
+        App.Store.exportCSV('matriz_agregada_' + sData.year + '_' + D.pad2(sData.month + 1) + '.csv', headers, rows);
         App.UI.toast('Matriz mensal exportada para CSV.', 'success');
       });
     }
@@ -1854,9 +2133,10 @@
             groupBy: ui.monthlyGroupBy,
             filters: getActiveFilterObj(),
             reason: ui.filters.reason,
-            includePending: ui.filters.includePending
+            includePending: ui.filters.includePending,
+            parts: { aggregated: true, nominal: false }
           });
-          App.UI.toast('Matriz mensal exportada para XLSX.', 'success');
+          App.UI.toast('Matriz agregada exportada para XLSX.', 'success');
         } catch (err) {
           App.UI.toast('Erro ao exportar XLSX: ' + err.message, 'error');
         }
@@ -1864,7 +2144,82 @@
     }
 
     var sumPdfBtn = container.querySelector('#summary-export-pdf');
-    if (sumPdfBtn) sumPdfBtn.addEventListener('click', runCurrentViewPDF);
+    if (sumPdfBtn) sumPdfBtn.addEventListener('click', function () { runCurrentViewPDF('agregada'); });
+    var mpPdfBtn = container.querySelector('#mp-export-pdf');
+    if (mpPdfBtn) mpPdfBtn.addEventListener('click', function () { runCurrentViewPDF('nominal'); });
+
+    container.querySelectorAll('[data-month-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        ui.monthlyTab = btn.getAttribute('data-month-tab') === 'agregada' ? 'agregada' : 'nominal';
+        saveCalendarPrefs();
+        rerender();
+      });
+    });
+
+    // Matriz Nominal: CSV e XLSX próprios.
+    function nominalRows() {
+      var sData = getMonthlySummaryData();
+      var members = App.Store.filterMembers(getActiveFilterObj(), { start: sData.days[0], end: sData.days[sData.days.length - 1] });
+      var absMap = {};
+      sData.days.forEach(function (iso) {
+        App.Store.getAbsencesOnDay(iso, { includePending: ui.filters.includePending, reason: ui.filters.reason }).forEach(function (ab) {
+          (absMap[ab.memberId + '|' + iso] = absMap[ab.memberId + '|' + iso] || []).push(ab);
+        });
+      });
+      var secOf = function (m) { return App.Store.getMemberMainSector(m, sData.days[0], sData.days[sData.days.length - 1], getActiveFilterObj()); };
+      var bySector = ui.monthlyGroupBy !== 'category';
+      var secIdx = {};
+      App.Store.Permissions.getVisibleSectors().forEach(function (sx, i) { secIdx[sx.id] = i; });
+      var catIdx = {};
+      App.CONFIG.CATEGORIES.forEach(function (c, i) { catIdx[c.id] = i; });
+      members.sort(function (a, b) {
+        var sa = secIdx[secOf(a)] || 0, sb = secIdx[secOf(b)] || 0;
+        var ca = catIdx[a.category] || 0, cb = catIdx[b.category] || 0;
+        var k1 = bySector ? sa - sb : ca - cb;
+        var k2 = bySector ? ca - cb : sa - sb;
+        return k1 || k2 || App.formatMemberName(a).localeCompare(App.formatMemberName(b), 'pt');
+      });
+      var rows = members.map(function (m) {
+        return [App.formatMemberName(m), secOf(m), m.category].concat(sData.days.map(function (iso) {
+          if (!App.Store.isMemberActiveOnDate(m, iso)) return '—';
+          var list = absMap[m.id + '|' + iso] || [];
+          return list.map(function (ab) {
+            var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
+            return ab.reason + (pMeta.short ? ' (' + pMeta.short + ')' : '') + (ab.status === 'pendente' ? ' [pendente]' : '');
+          }).join(' + ');
+        }));
+      });
+      return { data: sData, headers: ['Pessoa', 'Sector', 'Categoria'].concat(sData.days.map(function (iso) { return D.formatDatePT(iso); })), rows: rows };
+    }
+    var mpCsvBtn = container.querySelector('#mp-export-csv');
+    if (mpCsvBtn) {
+      mpCsvBtn.addEventListener('click', function () {
+        var nr = nominalRows();
+        App.Store.exportCSV('matriz_nominal_' + nr.data.year + '_' + D.pad2(nr.data.month + 1) + '.csv', nr.headers, nr.rows);
+        App.UI.toast('Matriz nominal exportada para CSV.', 'success');
+      });
+    }
+    var mpXlsxBtn = container.querySelector('#mp-export-xlsx');
+    if (mpXlsxBtn) {
+      mpXlsxBtn.addEventListener('click', async function () {
+        try {
+          var sData = getMonthlySummaryData();
+          var activeSecSum = getNormalizedSectorsFilter();
+          var visibleIdsSum = getVisibleSectorIds();
+          var summary = 'Sectores: ' + (visibleIdsSum.length === 1 ? visibleIdsSum[0] : (activeSecSum.length === visibleIdsSum.length ? 'Todos' : activeSecSum.join(', ')));
+          await App.XlsxExport.exportMonthlySummaryXLSX(sData, summary, {
+            groupBy: ui.monthlyGroupBy,
+            filters: getActiveFilterObj(),
+            reason: ui.filters.reason,
+            includePending: ui.filters.includePending,
+            parts: { aggregated: false, nominal: true }
+          });
+          App.UI.toast('Matriz nominal exportada para XLSX.', 'success');
+        } catch (err) {
+          App.UI.toast('Erro ao exportar XLSX: ' + err.message, 'error');
+        }
+      });
+    }
   }
 
   App.Views = App.Views || {};

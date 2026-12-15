@@ -10,16 +10,101 @@
   var SLATE_MUTED = [100, 116, 139];
   var BORDER_GRAY = [203, 213, 225];
 
+  // Configuração escolhida na caixa de diálogo «Configurar PDF» (papel, orientação, tamanho do texto
+  // e secções a incluir). Sem configuração activa, cada exportação usa as suas predefinições.
+  var activeCfg = null;
+
+  function withConfig(cfg, fn) {
+    var prev = activeCfg;
+    activeCfg = cfg || null;
+    try {
+      return fn();
+    } finally {
+      activeCfg = prev;
+    }
+  }
+
+  // Verdadeiro se a secção deve ser incluída (por omissão, todas).
+  function want(id) {
+    return !activeCfg || !activeCfg.sections || activeCfg.sections[id] !== false;
+  }
+
+  function cfgValue(key, fallback) {
+    return activeCfg && activeCfg[key] !== undefined && activeCfg[key] !== null && activeCfg[key] !== 'auto' ? activeCfg[key] : fallback;
+  }
+
+  // Ajusta larguras e tamanhos de letra de uma tabela ao papel/orientação e ao tamanho de texto escolhidos.
+  function scaleTableOptions(doc, opts) {
+    var fontScale = Number(cfgValue('fontScale', 1)) || 1;
+    var pageW = doc.internal.pageSize.getWidth();
+    var margin = opts.margin || {};
+    var avail = pageW - (margin.left !== undefined ? margin.left : 12) - (margin.right !== undefined ? margin.right : 12);
+    var cols = opts.columnStyles || {};
+    var nCols = 0;
+    var first = (opts.head && opts.head[0]) || (opts.body && opts.body[0]) || [];
+    first.forEach(function (c) { nCols += (c && c.colSpan) ? c.colSpan : 1; });
+    var fixed = 0;
+    var freeCols = 0;
+    for (var i = 0; i < nCols; i++) {
+      var cs = cols[i] || {};
+      if (typeof cs.cellWidth === 'number') fixed += cs.cellWidth;
+      else if (typeof cs.minCellWidth === 'number') fixed += cs.minCellWidth;
+      else freeCols += 1;
+    }
+    var need = fixed + freeCols * 8;
+    var k = 1;
+    if (fixed > 0 && need > avail) k = avail / need;
+    else if (fixed > 0 && fontScale > 1 && freeCols === 0) k = Math.min(fontScale, avail / need);
+    var fontK = fontScale * (k < 1 ? k : 1);
+    if (k === 1 && fontK === 1) return opts;
+    var out = Object.assign({}, opts);
+    function scaleStyles(st) {
+      if (!st) return st;
+      var c = Object.assign({}, st);
+      if (typeof c.fontSize === 'number') c.fontSize = Math.max(4, Math.round(c.fontSize * fontK * 10) / 10);
+      if (typeof c.cellWidth === 'number') c.cellWidth = c.cellWidth * k;
+      if (typeof c.minCellWidth === 'number') c.minCellWidth = c.minCellWidth * k;
+      return c;
+    }
+    out.styles = scaleStyles(Object.assign({ fontSize: 7.5 }, opts.styles || {}));
+    if (opts.headStyles) out.headStyles = scaleStyles(opts.headStyles);
+    if (opts.bodyStyles) out.bodyStyles = scaleStyles(opts.bodyStyles);
+    var newCols = {};
+    Object.keys(cols).forEach(function (key) { newCols[key] = scaleStyles(cols[key]); });
+    out.columnStyles = newCols;
+    return out;
+  }
+
   function createDoc(orientation) {
     var JsPdfCtor = (global.jspdf && global.jspdf.jsPDF) || global.jsPDF;
     if (!JsPdfCtor) {
       throw new Error('Biblioteca jsPDF não carregada.');
     }
-    var doc = new JsPdfCtor({ orientation: orientation || 'landscape', unit: 'mm', format: 'a4' });
+    var doc = new JsPdfCtor({
+      orientation: cfgValue('orientation', orientation || 'landscape'),
+      unit: 'mm',
+      format: cfgValue('paper', 'a4')
+    });
     if (typeof doc.autoTable !== 'function') {
       throw new Error('Plugin jsPDF-AutoTable não carregado.');
     }
+    var rawAutoTable = doc.autoTable;
+    doc.autoTable = function (opts) {
+      doc.__drawn = true;
+      return rawAutoTable.call(doc, activeCfg ? scaleTableOptions(doc, opts) : opts);
+    };
     return doc;
+  }
+
+  // Posição inicial de uma nova secção: topo da página se nada foi desenhado; senão, abaixo da
+  // última tabela (ou numa página nova, se pedido).
+  function sectionY(doc, newPage) {
+    if (!doc.__drawn) return 29;
+    if (newPage) {
+      doc.addPage();
+      return 29;
+    }
+    return (doc.lastAutoTable && doc.lastAutoTable.finalY ? doc.lastAutoTable.finalY : 22) + 7;
   }
 
   function hexToRgb(hex) {
@@ -167,19 +252,21 @@
       else if (filters.sectors.length === visibleSectors.length) parts.push('Sectores: Todos');
       else if (filters.sectors.length === 0) parts.push('Sectores: Nenhum');
       else parts.push('Sectores: ' + filters.sectors.join(', '));
-    } else if (filters.sector && filters.sector !== 'ALL') {
-      parts.push('Sector: ' + filters.sector);
+    } else if (!App.Flt.isAll(filters.sector)) {
+      parts.push('Sector: ' + App.Flt.label(filters.sector));
     } else if (visibleSectors.length === 1) {
       parts.push('Sector: ' + visibleSectors[0].label);
     } else {
       parts.push('Sectores: Todos');
     }
-    if (filters.category && filters.category !== 'ALL') parts.push('Categoria: ' + filters.category);
-    if (filters.memberId && filters.memberId !== 'ALL') {
-      var mem = App.Store.getMemberById(filters.memberId);
-      if (mem) parts.push('Pessoa: ' + App.formatMemberName(mem));
+    if (!App.Flt.isAll(filters.category)) parts.push('Categoria: ' + App.Flt.label(filters.category));
+    if (!App.Flt.isAll(filters.memberId)) {
+      parts.push('Pessoa: ' + App.Flt.label(filters.memberId, '', function (id) {
+        var mem = App.Store.getMemberById(id);
+        return mem ? App.formatMemberName(mem) : id;
+      }));
     }
-    if (options.reason && options.reason !== 'ALL') parts.push('Razão: ' + options.reason);
+    if (!App.Flt.isAll(options.reason)) parts.push('Razão: ' + App.Flt.label(options.reason));
     parts.push(options.includePending ? 'Inclui pedidos pendentes' : 'Apenas ausências aprovadas');
     return parts.join('  |  ');
   }
@@ -196,7 +283,8 @@
     var customHolidays = App.Store.getState().settings.customHolidays || [];
 
     var y = 29;
-    y = drawSectionHeading(doc, y, 'Resumo Executivo de ' + year);
+    if (want('resumo')) {
+    y = drawSectionHeading(doc, sectionY(doc), 'Resumo Executivo de ' + year);
 
     doc.autoTable(Object.assign(baseTableOptions(y), {
       head: [['Indicador', 'Valor', 'Detalhe']],
@@ -209,9 +297,10 @@
       ],
       columnStyles: { 0: { fontStyle: 'bold', cellWidth: 65 }, 1: { halign: 'right', fontStyle: 'bold', cellWidth: 32 } }
     }));
+    }
 
-    y = doc.lastAutoTable.finalY + 7;
-    y = drawSectionHeading(doc, y, 'Evolução Mensal por Razão (Dias Úteis)');
+    if (want('mensal')) {
+    y = drawSectionHeading(doc, sectionY(doc), 'Evolução Mensal por Razão (Dias Úteis)');
 
     var reasons = App.CONFIG.ABSENCE_REASONS;
     var monthRows = analytics.monthlySeries.map(function (ms) {
@@ -238,17 +327,17 @@
         }
       }
     }));
+    }
 
     // Página 2: Mapa Anual por Pessoa x 12 Meses
-    doc.addPage();
-    y = 29;
-    y = drawSectionHeading(doc, y, 'Mapa Anual por Pessoa (Dias Úteis Ausentes por Mês e Saldo de Férias)');
+    if (want('pessoas')) {
+    y = drawSectionHeading(doc, sectionY(doc, true), 'Mapa Anual por Pessoa (Dias Úteis Ausentes por Mês e Saldo de Férias)');
 
     var members = App.Store.filterMembers(options.filters, { start: startIso, end: endIso });
     var absences = App.Store.getState().absences.filter(function (a) {
       if (a.status === 'rejeitada') return false;
       if (a.status === 'pendente' && !options.includePending) return false;
-      if (options.reason && options.reason !== 'ALL' && a.reason !== options.reason) return false;
+      if (!App.Flt.match(options.reason, a.reason)) return false;
       return a.endDate >= startIso && a.startDate <= endIso;
     });
 
@@ -286,10 +375,11 @@
       styles: Object.assign(baseTableOptions(y).styles, { fontSize: 6.8, cellPadding: 1.6 }),
       columnStyles: colSt
     }));
+    }
 
     // Feriados PT do Ano
-    y = doc.lastAutoTable.finalY + 7;
-    y = drawSectionHeading(doc, y, 'Feriados de Portugal (' + year + ')');
+    if (want('feriados')) {
+    y = drawSectionHeading(doc, sectionY(doc), 'Feriados de Portugal (' + year + ')');
     var holidays = D.getAllHolidaysForYear(year, customHolidays);
     doc.autoTable(Object.assign(baseTableOptions(y), {
       head: [['Data', 'Dia da Semana', 'Feriado', 'Tipo']],
@@ -298,6 +388,7 @@
       }),
       styles: Object.assign(baseTableOptions(y).styles, { fontSize: 7.5 })
     }));
+    }
 
     stampHeaderAndFooter(doc, 'Relatório Anual de Ausências - ' + year, 'Planificação de Equipa', formatFiltersSummary(options));
     doc.save('calendario_anual_' + year + '.pdf');
@@ -419,7 +510,8 @@
     var monthAbsList = Object.keys(monthAbsencesMap).map(function (k) { return monthAbsencesMap[k]; })
       .sort(function (a, b) { return a.startDate.localeCompare(b.startDate); });
 
-    if (monthAbsList.length > 0) {
+    var keepGrid = want('grelha');
+    if (monthAbsList.length > 0 && (want('detalhe') || !keepGrid)) {
       doc.addPage();
       var ty = drawSectionHeading(doc, 29, 'Detalhe Completo das Ausências - ' + monthLabel);
       var customHolidays = App.Store.getState().settings.customHolidays || [];
@@ -446,6 +538,8 @@
         body: rows,
         columnStyles: { 7: { halign: 'right', fontStyle: 'bold' } }
       }));
+      // Sem a grelha: retira a primeira página (fica apenas o detalhe).
+      if (!keepGrid && doc.getNumberOfPages() > 1) doc.deletePage(1);
     }
 
     stampHeaderAndFooter(doc, 'Calendário Mensal - ' + monthLabel, 'Vista de Grelha e Detalhe de Ausências', formatFiltersSummary(options));
@@ -536,7 +630,8 @@
     for (var d = 1; d <= numDays; d++) colStyles[d] = { halign: 'center', cellWidth: 7.1 };
     colStyles[numDays + 1] = { halign: 'right', cellWidth: 11, fontStyle: 'bold' };
 
-    doc.autoTable(Object.assign(baseTableOptions(28), {
+    var wantAgg = want('agregada');
+    if (wantAgg) doc.autoTable(Object.assign(baseTableOptions(28), {
       margin: { top: 28, right: 8, bottom: 14, left: 8 },
       head: [head],
       body: body,
@@ -622,25 +717,26 @@
       });
     });
 
-    var y = doc.lastAutoTable.finalY + 6;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(SLATE_MUTED[0], SLATE_MUTED[1], SLATE_MUTED[2]);
-    doc.text('Legenda: (!) Vermelho = alerta de cobertura mínima na categoria ou no total | Âmbar no Total = alerta numa categoria | F = Feriado PT', 12, y);
-    y += 6;
+    var y;
+    if (wantAgg) {
+      y = doc.lastAutoTable.finalY + 6;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(SLATE_MUTED[0], SLATE_MUTED[1], SLATE_MUTED[2]);
+      doc.text('Legenda: (!) Vermelho = alerta de cobertura mínima na categoria ou no total | Âmbar no Total = alerta numa categoria | F = Feriado PT', 12, y);
+    }
 
-    if (alertRows.length > 0) {
-      y = drawSectionHeading(doc, y, 'Alertas de Cobertura Mínima no Mês (' + alertRows.length + ')');
+    if (alertRows.length > 0 && want('alertas')) {
+      y = drawSectionHeading(doc, sectionY(doc), 'Alertas de Cobertura Mínima no Mês (' + alertRows.length + ')');
       doc.autoTable(Object.assign(baseTableOptions(y), {
         head: [['Dia', 'Sector', 'Categoria / Regra', 'Presentes (FTE)', 'Mínimo Exigido']],
         body: alertRows,
         columnStyles: { 3: { halign: 'right', fontStyle: 'bold', textColor: [185, 28, 28] }, 4: { halign: 'right' } }
       }));
-      y = doc.lastAutoTable.finalY + 6;
     }
 
-    if (holRows.length > 0) {
-      y = drawSectionHeading(doc, y, 'Feriados neste Mês');
+    if (holRows.length > 0 && want('feriados')) {
+      y = drawSectionHeading(doc, sectionY(doc), 'Feriados neste Mês');
       doc.autoTable(Object.assign(baseTableOptions(y), {
         head: [['Data', 'Feriado', 'Tipo']],
         body: holRows
@@ -651,7 +747,8 @@
     var mpOpts = options || {};
     var mpGroupBy = mpOpts.groupBy === 'category' ? 'category' : 'sector';
     var mpMembers = App.Store.filterMembers(mpOpts.filters, { start: summaryData.days[0], end: summaryData.days[numDays - 1] });
-    if (mpMembers.length > 0) {
+    var mpCollapsed = mpOpts.collapsed || null;
+    if (mpMembers.length > 0 && want('nominal')) {
       var absByMemberDay = {};
       summaryData.days.forEach(function (iso) {
         var dayAbs = App.Store.getAbsencesOnDay(iso, {
@@ -686,6 +783,7 @@
         mpBody.push([{ content: safePdfText(top.label + ' (' + topMembers.length + ')'), colSpan: numDays + 1 }]);
         mpRowMeta.push({ type: 'group' });
         mpCellMeta.push([]);
+        if (mpCollapsed && mpCollapsed[mpGroupBy + ':top:' + top.id]) return;
 
         hierarchy.subDefs.forEach(function (sub) {
           var subMembers = topMembers.filter(function (m) {
@@ -696,6 +794,7 @@
           mpBody.push([{ content: safePdfText('  ' + sub.label + ' (' + subMembers.length + ')'), colSpan: numDays + 1 }]);
           mpRowMeta.push({ type: 'subgroup' });
           mpCellMeta.push([]);
+          if (mpCollapsed && mpCollapsed[mpGroupBy + ':sub:' + top.id + '|' + sub.id]) return;
 
           subMembers.forEach(function (m) {
             var rowLabel = safePdfText(App.formatMemberName(m) + '\n' + m.sector + ' - ' + App.getCategoryMeta(m.category).short);
@@ -732,8 +831,7 @@
       var mpColStyles = { 0: { halign: 'left', minCellWidth: 42, fontStyle: 'bold', cellPadding: { top: 0.9, right: 1.0, bottom: 0.9, left: 1.0 } } };
       for (var md = 1; md <= numDays; md++) mpColStyles[md] = { halign: 'center', cellWidth: 7.4 };
 
-      doc.addPage();
-      var mpTitleY = drawSectionHeading(doc, 29, 'Matriz Mensal por Pessoa (' + (mpGroupBy === 'category' ? 'Categoria > Sector' : 'Sector > Categoria') + ')');
+      var mpTitleY = drawSectionHeading(doc, sectionY(doc, true), 'Matriz Mensal Nominal (' + (mpGroupBy === 'category' ? 'Categoria > Sector' : 'Sector > Categoria') + ')');
       doc.autoTable(Object.assign(baseTableOptions(mpTitleY), {
         margin: { top: 28, right: 8, bottom: 14, left: 8 },
         head: [mpHead],
@@ -794,8 +892,20 @@
       }));
     }
 
-    stampHeaderAndFooter(doc, 'Resumo Mensal por Categoria - ' + monthLabel, 'Matriz Anónima de Presenças (FTE) e Matriz Mensal por Pessoa', formatFiltersSummary(options));
-    doc.save('resumo_mensal_' + summaryData.year + '_' + D.pad2(summaryData.month + 1) + '.pdf');
+    var onlyNominal = !wantAgg && want('nominal');
+    var onlyAgg = wantAgg && !want('nominal');
+    if (!doc.__drawn) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.text('Sem conteúdo para as opções escolhidas.', 12, 34);
+    }
+    stampHeaderAndFooter(
+      doc,
+      (onlyNominal ? 'Matriz Mensal Nominal - ' : onlyAgg ? 'Matriz Mensal Agregada - ' : 'Resumo Mensal - ') + monthLabel,
+      onlyNominal ? 'Ausências por pessoa e por dia' : onlyAgg ? 'Presentes e ausentes por categoria (FTE), sem nomes' : 'Matriz Mensal Agregada (FTE) e Matriz Mensal Nominal',
+      formatFiltersSummary(options)
+    );
+    doc.save((onlyNominal ? 'matriz_nominal_' : onlyAgg ? 'matriz_agregada_' : 'resumo_mensal_') + summaryData.year + '_' + D.pad2(summaryData.month + 1) + '.pdf');
   }
 
   // 4. PDF SEMANAL
@@ -824,13 +934,16 @@
     var rowMeta = [];
 
     var wkSecOf = function (m) { return App.Store.getMemberMainSector(m, weekStartIso, weekEndIso, options.filters); };
-    hierarchy.topDefs.forEach(function (top) {
+    var wkCollapsed = options.collapsed || null;
+    var wkGroupBy = groupBy === 'category' ? 'category' : 'sector';
+    if (want('matriz')) hierarchy.topDefs.forEach(function (top) {
       var topMembers = members.filter(function (m) {
         return hierarchy.isBySector ? wkSecOf(m) === top.id : m.category === top.id;
       });
       if (!topMembers.length) return;
       body.push([{ content: safePdfText(top.label + ' (' + topMembers.length + ')'), colSpan: 8 }]);
       rowMeta.push({ type: 'group' });
+      if (wkCollapsed && wkCollapsed[wkGroupBy + ':top:' + top.id]) return;
 
       hierarchy.subDefs.forEach(function (sub) {
         var subMembers = topMembers.filter(function (m) {
@@ -839,6 +952,7 @@
         if (!subMembers.length) return;
         body.push([{ content: safePdfText('  ' + sub.label + ' (' + subMembers.length + ')'), colSpan: 8 }]);
         rowMeta.push({ type: 'subgroup' });
+        if (wkCollapsed && wkCollapsed[wkGroupBy + ':sub:' + top.id + '|' + sub.id]) return;
 
         subMembers.forEach(function (m) {
           var row = [safePdfText(App.formatMemberName(m) + '\n' + m.sector + ' - ' + App.getCategoryMeta(m.category).short)];
@@ -869,6 +983,7 @@
     });
 
     // Rodapé de resumo por categoria
+    if (want('resumo')) {
     body.push([{ content: 'RESUMO DIÁRIO: PRESENTES / EFETIVO POR CATEGORIA (FTE)', colSpan: 8 }]);
     rowMeta.push({ type: 'group' });
 
@@ -885,6 +1000,11 @@
       return D.formatNumberPT(sn.totals.presentFTE) + ' / ' + sn.totals.total + (sn.coverageAlerts.length ? ' (!)' : '');
     })));
     rowMeta.push({ type: 'footer_tot' });
+    }
+    if (!body.length) {
+      body.push([{ content: 'Sem conteúdo para as opções escolhidas.', colSpan: 8 }]);
+      rowMeta.push({ type: 'group' });
+    }
 
     var colStyles = { 0: { halign: 'left', cellWidth: 48, fontStyle: 'bold' } };
     for (var i = 1; i <= 7; i++) colStyles[i] = { halign: 'center' };
@@ -956,7 +1076,7 @@
     var y = 29;
     if (snap.holiday) {
       doc.setFillColor(254, 243, 199);
-      doc.rect(12, y - 3, 186, 8, 'F');
+      doc.rect(12, y - 3, doc.internal.pageSize.getWidth() - 24, 8, 'F');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(146, 64, 14);
@@ -964,7 +1084,7 @@
       y += 10;
     } else if (snap.isWeekend) {
       doc.setFillColor(239, 246, 255);
-      doc.rect(12, y - 3, 186, 8, 'F');
+      doc.rect(12, y - 3, doc.internal.pageSize.getWidth() - 24, 8, 'F');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(30, 64, 175);
@@ -972,8 +1092,10 @@
       y += 10;
     }
 
-    if (snap.coverageAlerts.length > 0) {
-      y = drawSectionHeading(doc, y, 'Alertas de Cobertura Mínima (!)');
+    function nextY() { return doc.__drawn ? doc.lastAutoTable.finalY + 7 : y; }
+
+    if (snap.coverageAlerts.length > 0 && want('alertas')) {
+      y = drawSectionHeading(doc, nextY(), 'Alertas de Cobertura Mínima (!)');
       doc.autoTable(Object.assign(baseTableOptions(y), {
         head: [['Sector', 'Regra / Categoria', 'Presentes (FTE)', 'Mínimo Exigido']],
         body: snap.coverageAlerts.map(function (al) {
@@ -987,10 +1109,10 @@
         headStyles: { fillColor: [185, 28, 28], textColor: [255, 255, 255], fontStyle: 'bold' },
         columnStyles: { 2: { halign: 'right', fontStyle: 'bold' }, 3: { halign: 'right' } }
       }));
-      y = doc.lastAutoTable.finalY + 7;
     }
 
-    y = drawSectionHeading(doc, y, 'Resumo por Categoria');
+    if (want('resumo')) {
+    y = drawSectionHeading(doc, nextY(), 'Resumo por Categoria');
     var catRows = App.CONFIG.CATEGORIES.map(function (cat) {
       var b = snap.categoryTotals[cat.id];
       var pct = b.total > 0 ? Math.round((b.presentFTE / b.total) * 100) + '%' : '100%';
@@ -1009,9 +1131,10 @@
         }
       }
     }));
+    }
 
-    y = doc.lastAutoTable.finalY + 7;
-    y = drawSectionHeading(doc, y, 'Presentes no Dia (por Categoria)');
+    if (want('presentes')) {
+    y = drawSectionHeading(doc, nextY(), 'Presentes no Dia (por Categoria)');
     var presRows = [];
     App.CONFIG.CATEGORIES.forEach(function (cat) {
       (snap.presentByCategory[cat.id] || []).forEach(function (it) {
@@ -1028,9 +1151,10 @@
       head: [['Categoria', 'Pessoa', 'Sector', 'Especialidade', 'Disponibilidade']],
       body: presRows.length ? presRows : [['-', 'Sem elementos presentes para os filtros atuais', '-', '-', '-']]
     }));
+    }
 
-    y = doc.lastAutoTable.finalY + 7;
-    y = drawSectionHeading(doc, y, 'Ausentes no Dia (por Categoria)');
+    if (want('ausentes')) {
+    y = drawSectionHeading(doc, nextY(), 'Ausentes no Dia (por Categoria)');
     var absRows = [];
     App.CONFIG.CATEGORIES.forEach(function (cat) {
       (snap.absentByCategory[cat.id] || []).forEach(function (it) {
@@ -1053,9 +1177,10 @@
       head: [['Categoria', 'Pessoa', 'Sector', 'Razão', 'Período', 'Estado', 'Observações']],
       body: absRows.length ? absRows : [['-', 'Sem ausências registadas neste dia', '-', '-', '-', '-', '-']]
     }));
+    }
 
-    y = doc.lastAutoTable.finalY + 7;
-    y = drawSectionHeading(doc, y, 'Matriz Sector x Categoria (Presentes FTE / Efetivo)');
+    if (want('matriz')) {
+    y = drawSectionHeading(doc, nextY(), 'Matriz Sector x Categoria (Presentes FTE / Efetivo)');
     var secHead = ['Sector'].concat(App.CONFIG.CATEGORIES.map(function (c) { return c.short; })).concat(['Total Sector']);
     var secBody = getVisibleSectors().map(function (s) {
       var r = snap.sectorMatrix[s.id];
@@ -1074,6 +1199,7 @@
       body: secBody,
       columnStyles: secColStyles
     }));
+    }
 
     stampHeaderAndFooter(doc, 'Folha Diária de Presenças e Ausências', D.formatDateLongPT(isoDate), formatFiltersSummary(options));
     doc.save('presencas_dia_' + isoDate + '.pdf');
@@ -1082,6 +1208,7 @@
   // 6. PDF LISTA DE AUSÊNCIAS
   function exportListPDF(records, options) {
     var doc = createDoc('landscape');
+    var withNotes = want('observacoes');
     var totalDays = 0;
     var body = records.map(function (it) {
       totalDays += it.calc.workingDays;
@@ -1096,14 +1223,13 @@
         safePdfText(it.absence.reason),
         safePdfText(pMeta.label),
         D.formatNumberPT(it.calc.workingDays),
-        safePdfText(sMeta.label),
-        safePdfText(it.absence.notes || '-')
-      ];
+        safePdfText(sMeta.label)
+      ].concat(withNotes ? [safePdfText(it.absence.notes || '-')] : []);
     });
-    body.push(['TOTAL', records.length + ' registo(s)', '', '', '', '', '', D.formatNumberPT(totalDays), '', '']);
+    body.push(['TOTAL', records.length + ' registo(s)', '', '', '', '', '', D.formatNumberPT(totalDays), ''].concat(withNotes ? [''] : []));
 
     doc.autoTable(Object.assign(baseTableOptions(28), {
-      head: [['Início', 'Fim', 'Pessoa', 'Sector', 'Categoria', 'Razão', 'Período', 'Dias Úteis', 'Estado', 'Observações']],
+      head: [['Início', 'Fim', 'Pessoa', 'Sector', 'Categoria', 'Razão', 'Período', 'Dias Úteis', 'Estado'].concat(withNotes ? ['Observações'] : [])],
       body: body,
       columnStyles: { 7: { halign: 'right', fontStyle: 'bold' } },
       didParseCell: function (data) {
@@ -1118,86 +1244,169 @@
     doc.save('lista_ausencias_' + D.todayISO() + '.pdf');
   }
 
-  // 7. PDF ANÁLISES
+  // 7. PDF ANÁLISES (secções configuráveis no diálogo de exportação)
   function exportAnalyticsPDF(analyticsData, filtersText) {
     var doc = createDoc('landscape');
     var reasons = App.CONFIG.ABSENCE_REASONS;
-    var y = 29;
-    y = drawSectionHeading(doc, y, 'Indicadores Gerais do Período (' + D.formatDatePT(analyticsData.startDate) + ' a ' + D.formatDatePT(analyticsData.endDate) + ')');
+    var reasonHeads = reasons.map(function (r) { return r.label.split(' ')[0]; });
+    var monthNames = (App.Dates && App.Dates.MONTH_NAMES) || D.MONTH_NAMES || [];
+    var nf = function (v) { return D.formatNumberPT(v || 0); };
+    var pct = function (v) { return String(v === undefined || v === null ? 0 : v).replace('.', ',') + '%'; };
+    var rightStyles = function (y, fs) { return Object.assign(baseTableOptions(y).styles, { halign: 'right', fontSize: fs || 7 }); };
+    var y;
 
-    doc.autoTable(Object.assign(baseTableOptions(y), {
-      head: [['Taxa Média Presença', 'Dias Úteis Ausência', 'Dias Calendário Ausência', 'Membros', 'Dias Úteis Período', 'Dias Alerta Cobertura', 'Pedidos Pendentes']],
-      body: [[
-        analyticsData.avgPresenceRate + '%',
-        D.formatNumberPT(analyticsData.totalWorkingAbsences),
-        D.formatNumberPT(analyticsData.totalCalendarAbsences),
-        String(analyticsData.membersCount),
-        String(analyticsData.workingDaysCount),
-        String(analyticsData.alertDaysList.length),
-        String(analyticsData.pendingCount)
-      ]],
-      styles: Object.assign(baseTableOptions(y).styles, { halign: 'center', fontStyle: 'bold' })
-    }));
+    if (want('indicadores')) {
+      y = drawSectionHeading(doc, sectionY(doc), 'Indicadores Gerais do Período (' + D.formatDatePT(analyticsData.startDate) + ' a ' + D.formatDatePT(analyticsData.endDate) + ')');
+      doc.autoTable(Object.assign(baseTableOptions(y), {
+        head: [['Taxa Presença', 'Absentismo (doença)', 'Dias Úteis Ausência', 'Dias Calendário', 'Episódios', 'Duração Média', 'Membros', 'Dias Úteis', 'Dias Alerta', 'Pendentes']],
+        body: [[
+          pct(analyticsData.avgPresenceRate),
+          pct(analyticsData.absenteeismRate),
+          nf(analyticsData.totalWorkingAbsences),
+          nf(analyticsData.totalCalendarAbsences),
+          String(analyticsData.episodesCount || 0),
+          nf(analyticsData.avgEpisodeDays) + ' d',
+          String(analyticsData.membersCount),
+          String(analyticsData.workingDaysCount),
+          String(analyticsData.alertDaysList.length),
+          String(analyticsData.pendingCount)
+        ]],
+        styles: Object.assign(baseTableOptions(y).styles, { halign: 'center', fontStyle: 'bold' })
+      }));
+      y = doc.lastAutoTable.finalY + 4;
+      doc.setFontSize(6.8);
+      doc.setTextColor(100, 116, 139);
+      doc.text('Taxa de presença = 1 - (dias úteis de ausência / capacidade em dias úteis). Absentismo = dias úteis de Baixa/Atestado / capacidade. Episódio = um registo de ausência.', 12, y);
+      doc.setTextColor(0, 0, 0);
+      doc.lastAutoTable.finalY = y;
+    }
 
-    y = doc.lastAutoTable.finalY + 7;
-    y = drawSectionHeading(doc, y, 'Análise por Sector');
-    doc.autoTable(Object.assign(baseTableOptions(y), {
-      head: [['Sector', 'Membros', 'Total Dias', 'Média/Pessoa', 'Presença', 'Alertas'].concat(reasons.map(function (r) { return r.label.split(' ')[0]; }))],
-      body: analyticsData.bySector.map(function (s) {
-        return [safePdfText(s.sector), String(s.membersCount), D.formatNumberPT(s.workingDays), D.formatNumberPT(s.avgPerPerson), s.presenceRate + '%', String(s.alertDays)]
-          .concat(reasons.map(function (r) { return D.formatNumberPT(s.reasons[r.id] || 0); }));
-      }),
-      styles: Object.assign(baseTableOptions(y).styles, { halign: 'right', fontSize: 7 }),
-      columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } }
-    }));
+    if (want('evolucao') && (analyticsData.monthlySeries || []).length) {
+      y = drawSectionHeading(doc, sectionY(doc), 'Evolução Mensal');
+      doc.autoTable(Object.assign(baseTableOptions(y), {
+        head: [['Mês', 'Capacidade (d. úteis)', 'Ausência (d. úteis)', 'Taxa Presença'].concat(reasonHeads)],
+        body: analyticsData.monthlySeries.map(function (m) {
+          var parts = m.month.split('-');
+          var label = (monthNames[Number(parts[1]) - 1] || parts[1]) + ' ' + parts[0];
+          return [safePdfText(label), nf(m.capacityDays), nf(m.workingDays), pct(m.presenceRate)]
+            .concat(reasons.map(function (r) { return nf(m.reasons[r.id]); }));
+        }),
+        styles: rightStyles(y),
+        columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } }
+      }));
+    }
 
-    y = doc.lastAutoTable.finalY + 7;
-    y = drawSectionHeading(doc, y, 'Análise por Categoria');
-    doc.autoTable(Object.assign(baseTableOptions(y), {
-      head: [['Categoria', 'Membros', 'Total Dias', 'Média/Pessoa', 'Presença'].concat(reasons.map(function (r) { return r.label.split(' ')[0]; }))],
-      body: analyticsData.byCategory.map(function (c) {
-        return [safePdfText(c.category), String(c.membersCount), D.formatNumberPT(c.workingDays), D.formatNumberPT(c.avgPerPerson), c.presenceRate + '%']
-          .concat(reasons.map(function (r) { return D.formatNumberPT(c.reasons[r.id] || 0); }));
-      }),
-      styles: Object.assign(baseTableOptions(y).styles, { halign: 'right', fontSize: 7 }),
-      columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } }
-    }));
+    if (want('areas') && (analyticsData.byArea || []).length) {
+      y = drawSectionHeading(doc, sectionY(doc), 'Comparação entre Áreas');
+      doc.autoTable(Object.assign(baseTableOptions(y), {
+        head: [['Área', 'Membros', 'Capacidade', 'Dias Ausência', 'Média/Pessoa', 'Presença', 'Absentismo', 'Dias Alerta'].concat(reasonHeads)],
+        body: analyticsData.byArea.map(function (a) {
+          return [safePdfText(a.name), String(a.membersCount), nf(a.capacityDays), nf(a.workingDays), nf(a.avgPerPerson), pct(a.presenceRate), pct(a.absenteeismRate), String(a.alertDays)]
+            .concat(reasons.map(function (r) { return nf(a.reasons[r.id]); }));
+        }),
+        styles: rightStyles(y),
+        columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } }
+      }));
+    }
 
-    doc.addPage();
-    y = drawSectionHeading(doc, 29, 'Análise Individual e Plafond Anual de Férias');
-    doc.autoTable(Object.assign(baseTableOptions(y), {
-      head: [['Pessoa', 'Sector', 'Cat.', 'Total Úteis', 'Presença'].concat(reasons.map(function (r) { return r.label.split(' ')[0]; })).concat(['Férias Goz./Plaf.', 'Férias Disp.'])],
-      body: analyticsData.byPerson.map(function (p) {
-        var v = p.vacation;
-        return [
-          safePdfText(App.formatMemberName(p.member)),
-          safePdfText(p.member.sector),
-          safePdfText(App.getCategoryMeta(p.member.category).short),
-          D.formatNumberPT(p.workingDays),
-          p.presenceRate + '%'
-        ].concat(reasons.map(function (r) { return D.formatNumberPT(p.reasons[r.id] || 0); }))
-          .concat([D.formatNumberPT(v.usedDays) + '/' + v.quota, D.formatNumberPT(v.remainingDays) + 'd']);
-      }),
-      styles: Object.assign(baseTableOptions(y).styles, { halign: 'right', fontSize: 6.7 }),
-      columnStyles: { 0: { halign: 'left', fontStyle: 'bold', cellWidth: 42 }, 1: { halign: 'center' }, 2: { halign: 'center' } }
-    }));
+    if (want('sector')) {
+      y = drawSectionHeading(doc, sectionY(doc), 'Análise por Sector');
+      doc.autoTable(Object.assign(baseTableOptions(y), {
+        head: [['Sector', 'Membros', 'Total Dias', 'Média/Pessoa', 'Presença', 'Alertas'].concat(reasonHeads)],
+        body: analyticsData.bySector.map(function (s) {
+          return [safePdfText(s.sector), String(s.membersCount), nf(s.workingDays), nf(s.avgPerPerson), pct(s.presenceRate), String(s.alertDays)]
+            .concat(reasons.map(function (r) { return nf(s.reasons[r.id]); }));
+        }),
+        styles: rightStyles(y),
+        columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } }
+      }));
+    }
 
-    if (analyticsData.alertDaysList.length > 0) {
-      y = doc.lastAutoTable.finalY + 7;
-      y = drawSectionHeading(doc, y, 'Dias Críticos de Cobertura Mínima');
+    if (want('categoria')) {
+      y = drawSectionHeading(doc, sectionY(doc), 'Análise por Categoria');
+      doc.autoTable(Object.assign(baseTableOptions(y), {
+        head: [['Categoria', 'Membros', 'Total Dias', 'Média/Pessoa', 'Presença'].concat(reasonHeads)],
+        body: analyticsData.byCategory.map(function (c) {
+          return [safePdfText(c.category), String(c.membersCount), nf(c.workingDays), nf(c.avgPerPerson), pct(c.presenceRate)]
+            .concat(reasons.map(function (r) { return nf(c.reasons[r.id]); }));
+        }),
+        styles: rightStyles(y),
+        columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } }
+      }));
+    }
+
+    if (want('absentismo')) {
+      y = drawSectionHeading(doc, sectionY(doc), 'Episódios de Ausência por Duração (dias úteis)');
+      doc.autoTable(Object.assign(baseTableOptions(y), {
+        head: [['Duração', 'Episódios', '% Episódios', 'Dias Úteis', '% Dias']],
+        body: (analyticsData.durationBands || []).map(function (b) {
+          var ec = analyticsData.episodesCount || 0;
+          var tw = analyticsData.totalWorkingAbsences || 0;
+          return [safePdfText(b.label), String(b.count), pct(ec ? Math.round(b.count / ec * 1000) / 10 : 0), nf(b.workingDays), pct(tw ? Math.round(b.workingDays / tw * 1000) / 10 : 0)];
+        }),
+        styles: rightStyles(y, 7.5),
+        columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } }
+      }));
+      y = drawSectionHeading(doc, doc.lastAutoTable.finalY + 7, 'Distribuição por Razão');
+      doc.autoTable(Object.assign(baseTableOptions(y), {
+        head: [['Razão', 'Registos', 'Dias Úteis', 'Dias Calendário', 'Duração Média']],
+        body: analyticsData.byReason.map(function (r) {
+          var meta = reasons.find(function (x) { return x.id === r.reason; });
+          return [safePdfText(meta ? meta.label : r.reason), String(r.count), nf(r.workingDays), nf(r.calendarDays), nf(r.avgDuration) + ' d'];
+        }),
+        styles: rightStyles(y, 7.5),
+        columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } }
+      }));
+      if (analyticsData.byWeekday && analyticsData.byWeekday.length) {
+        y = drawSectionHeading(doc, doc.lastAutoTable.finalY + 7, 'Ausências por Dia da Semana (dias úteis)');
+        doc.autoTable(Object.assign(baseTableOptions(y), {
+          head: [['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta']],
+          body: [analyticsData.byWeekday.map(nf)],
+          styles: Object.assign(baseTableOptions(y).styles, { halign: 'center' })
+        }));
+      }
+    }
+
+    if (want('pessoas')) {
+      y = drawSectionHeading(doc, sectionY(doc, true), 'Análise Individual e Plafond Anual de Férias');
+      doc.autoTable(Object.assign(baseTableOptions(y), {
+        head: [['Pessoa', 'Sector', 'Cat.', 'Total Úteis', 'Presença'].concat(reasonHeads).concat(['Férias Goz./Plaf.', 'Férias Disp.'])],
+        body: analyticsData.byPerson.map(function (p) {
+          var v = p.vacation;
+          return [
+            safePdfText(App.formatMemberName(p.member)),
+            safePdfText(p.member.sector),
+            safePdfText(App.getCategoryMeta(p.member.category).short),
+            nf(p.workingDays),
+            pct(p.presenceRate)
+          ].concat(reasons.map(function (r) { return nf(p.reasons[r.id]); }))
+            .concat([nf(v.usedDays) + '/' + v.quota, nf(v.remainingDays) + 'd']);
+        }),
+        styles: rightStyles(y, 6.7),
+        columnStyles: { 0: { halign: 'left', fontStyle: 'bold', cellWidth: 42 }, 1: { halign: 'center' }, 2: { halign: 'center' } }
+      }));
+    }
+
+    if (want('cobertura') && analyticsData.alertDaysList.length > 0) {
+      y = drawSectionHeading(doc, sectionY(doc), 'Dias Críticos de Cobertura Mínima');
       doc.autoTable(Object.assign(baseTableOptions(y), {
         head: [['Dia', 'Alertas Detetados']],
         body: analyticsData.alertDaysList.map(function (item) {
           var txt = item.alerts.map(function (al) {
-            return al.sector + ' (' + (al.category === 'TOTAL' ? 'Total' : al.category) + ': ' + D.formatNumberPT(al.actualPresent) + '/' + al.minPresent + ')';
+            return al.sector + ' (' + (al.category === 'TOTAL' ? 'Total' : al.category) + ': ' + nf(al.actualPresent) + '/' + al.minPresent + ')';
           }).join('; ');
           return [D.formatDatePT(item.date), safePdfText(txt)];
         })
       }));
     }
 
+    if (!doc.__drawn) {
+      doc.setFontSize(10);
+      doc.text('Nenhuma secção selecionada ou sem dados para as secções escolhidas.', 12, 32);
+    }
+
     stampHeaderAndFooter(doc, 'Relatório Analítico de Presenças e Ausências', D.formatDatePT(analyticsData.startDate) + ' a ' + D.formatDatePT(analyticsData.endDate), filtersText);
-    doc.save('analises_equipa_' + analyticsData.startDate + '_a_' + analyticsData.endDate + '.pdf');
+    doc.save('analises_' + analyticsData.startDate + '_a_' + analyticsData.endDate + '.pdf');
   }
 
   // 8. PDF LISTA DA EQUIPA
@@ -1215,14 +1424,16 @@
       return c.short + ': ' + cnt;
     }).join('  |  ');
 
-    y = drawSectionHeading(doc, y, 'Resumo da Seleção (' + members.length + ' elemento(s))');
+    if (want('resumo')) {
+    y = drawSectionHeading(doc, sectionY(doc), 'Resumo da Seleção (' + members.length + ' elemento(s))');
     doc.autoTable(Object.assign(baseTableOptions(y), {
       head: [['Distribuição por Sector', 'Distribuição por Categoria']],
       body: [[safePdfText(secSummary), safePdfText(catSummary)]]
     }));
 
-    y = doc.lastAutoTable.finalY + 7;
-    y = drawSectionHeading(doc, y, 'Lista Nominal da Equipa');
+    }
+    if (want('lista')) {
+    y = drawSectionHeading(doc, sectionY(doc), 'Lista Nominal da Equipa');
 
     var rows = members.map(function (m) {
       var roleMeta = App.CONFIG.ROLES[m.role] || App.CONFIG.ROLES.membro;
@@ -1265,6 +1476,7 @@
         }
       }
     }));
+    }
 
     stampHeaderAndFooter(doc, 'Lista da Equipa', 'Membros, Especialidades, Permanência e Acessos', filtersSummary || 'Sem filtros adicionais');
     doc.save('equipa_' + D.todayISO() + '.pdf');
@@ -1279,15 +1491,17 @@
     var ifgCount = interns.filter(function (m) { return m.category === 'Interno Formação Geral'; }).length;
     var evalList = Array.isArray(evaluations) ? evaluations : [];
 
-    y = drawSectionHeading(doc, y, 'Resumo de Internos (' + interns.length + ' elemento(s))');
+    if (want('resumo')) {
+    y = drawSectionHeading(doc, sectionY(doc), 'Resumo de Internos (' + interns.length + ' elemento(s))');
     doc.autoTable(Object.assign(baseTableOptions(y), {
       head: [['Total Internos', 'IFE (Formação Específica)', 'IFG (Formação Geral)', 'Estágios Registados', 'Avaliações Registadas']],
       body: [[String(interns.length), String(ifeCount), String(ifgCount), String(rotations.length), String(evalList.length)]],
       styles: Object.assign(baseTableOptions(y).styles, { halign: 'center', fontStyle: 'bold' })
     }));
 
-    y = doc.lastAutoTable.finalY + 7;
-    y = drawSectionHeading(doc, y, 'Lista Nominal de Internos');
+    }
+    if (want('lista')) {
+    y = drawSectionHeading(doc, sectionY(doc), 'Lista Nominal de Internos');
     var rows = interns.map(function (m) {
       var tutor = m.tutorId ? App.Store.getMemberById(m.tutorId) : null;
       var vac = App.Store.getMemberVacationBalance(m.id, year);
@@ -1312,13 +1526,13 @@
       body: rows.length ? rows : [['Sem internos para os filtros selecionados', '', '', '', '', '', '', '', '', '']],
       styles: Object.assign(baseTableOptions(y).styles, { fontSize: 6.7 })
     }));
+    }
 
     var internIds = {};
     interns.forEach(function (m) { internIds[m.id] = m; });
     var filteredRots = rotations.filter(function (r) { return !!internIds[r.memberId]; });
-    if (filteredRots.length > 0) {
-      doc.addPage();
-      y = drawSectionHeading(doc, 29, 'Estágios & Rotações');
+    if (filteredRots.length > 0 && want('estagios')) {
+      y = drawSectionHeading(doc, sectionY(doc, true), 'Estágios & Rotações');
       var rotRows = filteredRots.map(function (r) {
         var m = internIds[r.memberId];
         var calc = D.calculateAbsenceDays({ startDate: r.startDate, endDate: r.endDate, period: 'full' }, customHolidays);
@@ -1340,9 +1554,8 @@
     }
 
     var filteredEvals = evalList.filter(function (ev) { return !!internIds[ev.memberId]; });
-    if (filteredEvals.length > 0) {
-      doc.addPage();
-      y = drawSectionHeading(doc, 29, 'Avaliações de Internos');
+    if (filteredEvals.length > 0 && want('avaliacoes')) {
+      y = drawSectionHeading(doc, sectionY(doc, true), 'Avaliações de Internos');
       var evalRows = filteredEvals.map(function (ev) {
         var m = internIds[ev.memberId];
         var evMeta = App.CONFIG.EVALUATION_TYPES[ev.evaluationType] || App.CONFIG.EVALUATION_TYPES.estagio;
@@ -1381,15 +1594,17 @@
     students.forEach(function (m) { stuIds[m.id] = m; });
     var filteredEvals = evalList.filter(function (ev) { return !!stuIds[ev.memberId]; });
 
-    y = drawSectionHeading(doc, y, 'Resumo de Alunos (' + students.length + ' elemento(s))');
+    if (want('resumo')) {
+    y = drawSectionHeading(doc, sectionY(doc), 'Resumo de Alunos (' + students.length + ' elemento(s))');
     doc.autoTable(Object.assign(baseTableOptions(y), {
       head: [['Total Alunos', 'FMUL', 'Outras Faculdades', 'Avaliações Registadas']],
       body: [[String(students.length), String(fmulCount), String(students.length - fmulCount), String(filteredEvals.length)]],
       styles: Object.assign(baseTableOptions(y).styles, { halign: 'center', fontStyle: 'bold' })
     }));
 
-    y = doc.lastAutoTable.finalY + 7;
-    y = drawSectionHeading(doc, y, 'Lista Nominal de Alunos');
+    }
+    if (want('lista')) {
+    y = drawSectionHeading(doc, sectionY(doc), 'Lista Nominal de Alunos');
     var rows = students.map(function (m) {
       var tutor = m.tutorId ? App.Store.getMemberById(m.tutorId) : null;
       var stay = (m.stayStartDate || m.stayEndDate)
@@ -1411,10 +1626,10 @@
       body: rows.length ? rows : [['Sem alunos para os filtros selecionados', '', '', '', '', '', '', '']],
       styles: Object.assign(baseTableOptions(y).styles, { fontSize: 7 })
     }));
+    }
 
-    if (filteredEvals.length > 0) {
-      doc.addPage();
-      y = drawSectionHeading(doc, 29, 'Avaliações de Alunos');
+    if (filteredEvals.length > 0 && want('avaliacoes')) {
+      y = drawSectionHeading(doc, sectionY(doc, true), 'Avaliações de Alunos');
       var evalRows = filteredEvals.map(function (ev) {
         var m = stuIds[ev.memberId];
         var jury = [ev.juryMember1, ev.juryMember2, ev.juryMember3].filter(Boolean).join('; ');
@@ -1448,6 +1663,7 @@
     exportAnalyticsPDF: exportAnalyticsPDF,
     exportTeamPDF: exportTeamPDF,
     exportInternsPDF: exportInternsPDF,
-    exportStudentsPDF: exportStudentsPDF
+    exportStudentsPDF: exportStudentsPDF,
+    withConfig: withConfig
   };
 })(window);

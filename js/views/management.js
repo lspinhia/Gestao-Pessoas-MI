@@ -66,19 +66,18 @@
     var effSec = visibleSectors.length === 1 ? visibleSectors[0].id : (flt.sector || 'ALL');
     return App.Store.getState().members.filter(function (m) {
       if (!App.Store.Permissions.canViewMember(m)) return false;
-      if (effSec && effSec !== 'ALL' && m.sector !== effSec) return false;
+      if (!App.Flt.match(effSec, m.sector)) return false;
       if (flt.areaFilter && !App.AreaFilter.allows(flt.areaFilter, m.sector)) return false;
       if (flt.search) {
         var q = normalizeSearch(flt.search);
         var hay = normalizeSearch(App.formatMemberName(m) + ' ' + (m.email || '') + ' ' + (m.mecanografico || ''));
         if (hay.indexOf(q) < 0) return false;
       }
-      if (flt.category && flt.category !== 'ALL' && m.category !== flt.category) return false;
-      if (flt.role && flt.role !== 'ALL' && m.role !== flt.role) return false;
+      if (!App.Flt.match(flt.category, m.category)) return false;
+      if (!App.Flt.match(flt.role, m.role)) return false;
       var spec = m.specialty || App.CONFIG.DEFAULT_SPECIALTY;
-      if (flt.specialty && flt.specialty !== 'ALL' && spec !== flt.specialty) return false;
-      if (flt.status === 'active' && m.active === false) return false;
-      if (flt.status === 'inactive' && m.active !== false) return false;
+      if (!App.Flt.match(flt.specialty, spec)) return false;
+      if (!App.Flt.matchActive(flt.status, m)) return false;
       return true;
     });
   }
@@ -89,11 +88,11 @@
     var effSec = visibleSectors.length === 1 ? visibleSectors[0].id : (flt.sector || 'ALL');
     var parts = [
       'Área: ' + (flt.areaFilter ? App.AreaFilter.summary(flt.areaFilter) : 'Todas as áreas'),
-      'Sector: ' + (effSec === 'ALL' ? 'Todos' : effSec),
-      'Categoria: ' + (flt.category === 'ALL' ? 'Todas' : flt.category),
-      'Função: ' + (flt.role === 'ALL' ? 'Todas' : ((App.CONFIG.ROLES[flt.role] && App.CONFIG.ROLES[flt.role].label) || flt.role)),
-      'Especialidade: ' + (flt.specialty === 'ALL' ? 'Todas' : flt.specialty),
-      'Estado: ' + (flt.status === 'ALL' ? 'Todos' : (flt.status === 'active' ? 'Ativos' : 'Inativos'))
+      'Sector: ' + App.Flt.label(effSec, 'Todos'),
+      'Categoria: ' + App.Flt.label(flt.category, 'Todas'),
+      'Função: ' + App.Flt.label(flt.role, 'Todas', function (r) { return (App.CONFIG.ROLES[r] && App.CONFIG.ROLES[r].label) || r; }),
+      'Especialidade: ' + App.Flt.label(flt.specialty, 'Todas'),
+      'Estado: ' + App.statusFilterLabel(flt.status)
     ];
     return parts.join('  |  ');
   }
@@ -319,12 +318,12 @@
     var teamAreaHtml = App.AreaFilter.render(teamAreaFilter, 'team');
 
     var catOpts = '<option value="ALL">Todas as Categorias</option>' + App.CONFIG.CATEGORIES.map(function (c) {
-      return '<option value="' + App.escapeHtml(c.id) + '"' + (teamFilters.category === c.id ? ' selected' : '') + '>' + App.escapeHtml(c.label) + '</option>';
+      return '<option value="' + App.escapeHtml(c.id) + '"' + App.msSel(teamFilters.category, c.id) + '>' + App.escapeHtml(c.label) + '</option>';
     }).join('');
 
     var roleOpts = '<option value="ALL">Todas as Funções</option>' + Object.keys(App.CONFIG.ROLES).map(function (k) {
       var r = App.CONFIG.ROLES[k];
-      return '<option value="' + k + '"' + (teamFilters.role === k ? ' selected' : '') + '>' + App.escapeHtml(r.label) + '</option>';
+      return '<option value="' + k + '"' + App.msSel(teamFilters.role, k) + '>' + App.escapeHtml(r.label) + '</option>';
     }).join('');
 
     var specsPresent = {};
@@ -334,12 +333,12 @@
     App.CONFIG.MEDICAL_SPECIALTIES.forEach(function (sp) { specsPresent[sp] = true; });
     var specList = Object.keys(specsPresent).sort(function (a, b) { return a.localeCompare(b, 'pt'); });
     var specOpts = '<option value="ALL">Todas as Especialidades</option>' + specList.map(function (sp) {
-      return '<option value="' + App.escapeHtml(sp) + '"' + (teamFilters.specialty === sp ? ' selected' : '') + '>' + App.escapeHtml(sp) + '</option>';
+      return '<option value="' + App.escapeHtml(sp) + '"' + App.msSel(teamFilters.specialty, sp) + '>' + App.escapeHtml(sp) + '</option>';
     }).join('');
 
-    var statusOpts = '<option value="ALL"' + (teamFilters.status === 'ALL' ? ' selected' : '') + '>Todos os Estados</option>' +
-      '<option value="active"' + (teamFilters.status === 'active' ? ' selected' : '') + '>Ativos</option>' +
-      '<option value="inactive"' + (teamFilters.status === 'inactive' ? ' selected' : '') + '>Inativos</option>';
+    var statusOpts = '<option value="ALL"' + App.msSel(teamFilters.status, 'ALL') + '>Todos os Estados</option>' +
+      '<option value="active"' + App.msSel(teamFilters.status, 'active') + '>Ativos</option>' +
+      '<option value="inactive"' + App.msSel(teamFilters.status, 'inactive') + '>Inativos</option>';
 
     var rows = members.map(function (m) {
       var vac = App.Store.getMemberVacationBalance(m.id, year);
@@ -408,10 +407,10 @@
       (teamAreaHtml ? '    <div style="margin-bottom:10px;">' + teamAreaHtml + '</div>' : '') +
       '    <div class="filters-row no-print" style="margin-bottom:12px;">' +
       '      <input type="search" class="input" id="team-search" placeholder="Pesquisar nome, e-mail ou n.º mecanográfico" aria-label="Pesquisar pessoa" value="' + App.escapeHtml(teamFilters.search || '') + '" style="min-width:260px;">' +
-      '      <select class="input-select" id="team-cat-flt" aria-label="Filtrar por categoria">' + catOpts + '</select>' +
-      '      <select class="input-select" id="team-role-flt" aria-label="Filtrar por função">' + roleOpts + '</select>' +
-      '      <select class="input-select" id="team-spec-flt" aria-label="Filtrar por especialidade">' + specOpts + '</select>' +
-      '      <select class="input-select" id="team-status-flt" aria-label="Filtrar por estado">' + statusOpts + '</select>' +
+      '      <select class="input-select" multiple data-ms="" id="team-cat-flt" aria-label="Filtrar por categoria">' + catOpts + '</select>' +
+      '      <select class="input-select" multiple data-ms="" id="team-role-flt" aria-label="Filtrar por função">' + roleOpts + '</select>' +
+      '      <select class="input-select" multiple data-ms="" id="team-spec-flt" aria-label="Filtrar por especialidade">' + specOpts + '</select>' +
+      '      <select class="input-select" multiple data-ms="" id="team-status-flt" aria-label="Filtrar por estado">' + statusOpts + '</select>' +
       '      <button type="button" class="btn btn-ghost btn-sm" id="team-flt-reset">Limpar</button>' +
       '    </div>' +
       '    <div class="table-wrap"><table class="data-table"><thead><tr>' +
@@ -1216,11 +1215,11 @@
         }, 250);
       });
     }
-    if (fltSec) fltSec.addEventListener('change', function () { teamFilters.sector = fltSec.value; rerender(); });
-    if (fltCat) fltCat.addEventListener('change', function () { teamFilters.category = fltCat.value; rerender(); });
-    if (fltRole) fltRole.addEventListener('change', function () { teamFilters.role = fltRole.value; rerender(); });
-    if (fltSpec) fltSpec.addEventListener('change', function () { teamFilters.specialty = fltSpec.value; rerender(); });
-    if (fltStatus) fltStatus.addEventListener('change', function () { teamFilters.status = fltStatus.value; rerender(); });
+    if (fltSec) fltSec.addEventListener('change', function () { teamFilters.sector = App.readFilter(fltSec); rerender(); });
+    if (fltCat) fltCat.addEventListener('change', function () { teamFilters.category = App.readFilter(fltCat); rerender(); });
+    if (fltRole) fltRole.addEventListener('change', function () { teamFilters.role = App.readFilter(fltRole); rerender(); });
+    if (fltSpec) fltSpec.addEventListener('change', function () { teamFilters.specialty = App.readFilter(fltSpec); rerender(); });
+    if (fltStatus) fltStatus.addEventListener('change', function () { teamFilters.status = App.readFilter(fltStatus); rerender(); });
     if (fltReset) fltReset.addEventListener('click', function () {
       App.AreaFilter.reset(teamAreaFilter);
       teamFilters = { areaFilter: teamAreaFilter, search: '', sector: 'ALL', category: 'ALL', role: 'ALL', specialty: 'ALL', status: 'ALL' };

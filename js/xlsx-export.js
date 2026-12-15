@@ -449,7 +449,20 @@
     autoFitColumns(ws2, 14, 42);
     addFooterRow(ws2, 5);
 
-    await downloadWorkbook(wb, 'resumo_mensal_' + summaryData.year + '_' + D.pad2(summaryData.month + 1) + '.xlsx');
+    // Exportação de apenas uma das matrizes (abas «Matriz Mensal Nominal» / «Matriz Mensal Agregada»).
+    var parts = (options && options.parts) || {};
+    var fileBase = 'resumo_mensal_';
+    if (parts.aggregated === false) {
+      wb.removeWorksheet(ws.id);
+      wb.removeWorksheet(ws2.id);
+      fileBase = 'matriz_nominal_';
+    }
+    if (parts.nominal === false) {
+      var wsNom = wb.getWorksheet('Matriz por Pessoa');
+      if (wsNom) wb.removeWorksheet(wsNom.id);
+      fileBase = 'matriz_agregada_';
+    }
+    await downloadWorkbook(wb, fileBase + summaryData.year + '_' + D.pad2(summaryData.month + 1) + '.xlsx');
   }
 
   // 3. XLSX Análises Multi-aba

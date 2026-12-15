@@ -1077,21 +1077,31 @@
     }
 
     function scheduleTip(target) {
+      var rich = target.getAttribute('data-rich-tip');
       var text = target.getAttribute('data-tooltip');
-      if (!text) return;
+      if (!text && !rich) return;
       if (showTimer) clearTimeout(showTimer);
       activeTarget = target;
       showTimer = setTimeout(function () {
         if (activeTarget !== target || !document.body.contains(target)) return;
-        tipEl.textContent = text;
+        var html = rich && App.RichTips ? App.RichTips.build(rich, target) : '';
+        if (html) {
+          tipEl.innerHTML = html;
+          tipEl.classList.add('rich');
+        } else if (text) {
+          tipEl.textContent = text;
+          tipEl.classList.remove('rich');
+        } else {
+          return;
+        }
         tipEl.classList.add('visible');
         tipEl.setAttribute('aria-hidden', 'false');
         positionTip(target);
-      }, 140);
+      }, rich ? 220 : 140);
     }
 
     document.addEventListener('mouseover', function (e) {
-      var target = e.target && e.target.closest ? e.target.closest('[data-tooltip]') : null;
+      var target = e.target && e.target.closest ? e.target.closest('[data-tooltip],[data-rich-tip]') : null;
       if (!target) {
         if (activeTarget) hideTip();
         return;
@@ -1103,14 +1113,14 @@
 
     document.addEventListener('mouseout', function (e) {
       if (!activeTarget) return;
-      var related = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('[data-tooltip]') : null;
+      var related = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('[data-tooltip],[data-rich-tip]') : null;
       if (related !== activeTarget) {
         hideTip();
       }
     });
 
     document.addEventListener('focusin', function (e) {
-      var target = e.target && e.target.closest ? e.target.closest('[data-tooltip]') : null;
+      var target = e.target && e.target.closest ? e.target.closest('[data-tooltip],[data-rich-tip]') : null;
       if (target) scheduleTip(target);
     });
 

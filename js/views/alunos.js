@@ -37,7 +37,7 @@
     return '<option value="ALL">Todos os Sectores</option>' + visible.filter(function (s) {
       return App.AreaFilter.allows(ui.areaFilter, s.id);
     }).map(function (s) {
-      return '<option value="' + App.escapeHtml(s.id) + '"' + (selectedVal === s.id ? ' selected' : '') + '>' + App.escapeHtml(s.label) + '</option>';
+      return '<option value="' + App.escapeHtml(s.id) + '"' + App.msSel(selectedVal, s.id) + '>' + App.escapeHtml(s.label) + '</option>';
     }).join('');
   }
 
@@ -84,16 +84,15 @@
     var sortKey = (ui.listSort && ui.listSort.key) || 'name';
     var sortDir = (ui.listSort && ui.listSort.dir) === 'desc' ? 'desc' : 'asc';
     return App.Store.getStudents().filter(function (m) {
-      if (flt.sector !== 'ALL' && m.sector !== flt.sector) return false;
+      if (!App.Flt.match(flt.sector, m.sector)) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (!App.matchesMemberSearch(m, ui.search)) return false;
       var sc = (m.medicalSchool || App.CONFIG.DEFAULT_MEDICAL_SCHOOL).trim();
-      if (flt.school !== 'ALL' && sc !== flt.school) return false;
+      if (!App.Flt.match(flt.school, sc)) return false;
       var cy = (m.curricularYear || App.CONFIG.DEFAULT_STUDENT_YEAR).trim();
-      if (flt.curricularYear !== 'ALL' && cy !== flt.curricularYear) return false;
-      if (flt.tutorId !== 'ALL' && (m.tutorId || '') !== flt.tutorId) return false;
-      if (flt.status === 'active' && m.active === false) return false;
-      if (flt.status === 'inactive' && m.active !== false) return false;
+      if (!App.Flt.match(flt.curricularYear, cy)) return false;
+      if (!App.Flt.match(flt.tutorId, (m.tutorId || ''))) return false;
+      if (!App.Flt.matchActive(flt.status, m)) return false;
       return true;
     }).sort(function (a, b) {
       var va = getStudentSortValue(a, sortKey);
@@ -123,16 +122,12 @@
     return getVisibleEvaluations().filter(function (ev) {
       var m = App.Store.getMemberById(ev.memberId);
       if (!m) return false;
-      if (effSec !== 'ALL' && m.sector !== effSec) return false;
+      if (!App.Flt.match(effSec, m.sector)) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (!App.matchesMemberSearch(m, ui.search)) return false;
-      if (flt.memberId !== 'ALL' && ev.memberId !== flt.memberId) return false;
-      if (flt.year !== 'ALL' && (!ev.evaluationDate || ev.evaluationDate.slice(0, 4) !== flt.year)) return false;
-      if (flt.status && flt.status !== 'ALL') {
-        var hasScore = ev.score !== null && ev.score !== undefined && !isNaN(Number(ev.score));
-        if (flt.status === 'scheduled' && hasScore) return false;
-        if (flt.status === 'graded' && !hasScore) return false;
-      }
+      if (!App.Flt.match(flt.memberId, ev.memberId)) return false;
+      if (!App.Flt.isAll(flt.year) && (!ev.evaluationDate || !App.Flt.match(flt.year, ev.evaluationDate.slice(0, 4)))) return false;
+      if (!App.Flt.matchEvalStatus(flt.status, ev)) return false;
       return true;
     }).sort(function (a, b) {
       return b.evaluationDate.localeCompare(a.evaluationDate);
@@ -142,10 +137,10 @@
   function formatFiltersSummary() {
     var effSec = getEffectiveSectorFilter(ui.filters.sector);
     var parts = [
-      'Sector: ' + (effSec === 'ALL' ? 'Todos' : effSec),
-      'Faculdade: ' + (ui.filters.school === 'ALL' ? 'Todas' : ui.filters.school),
-      'Ano Curricular: ' + (ui.filters.curricularYear === 'ALL' ? 'Todos' : ui.filters.curricularYear),
-      'Estado: ' + (ui.filters.status === 'ALL' ? 'Todos' : (ui.filters.status === 'active' ? 'Ativos' : 'Inativos'))
+      'Sector: ' + App.Flt.label(effSec, 'Todos'),
+      'Faculdade: ' + App.Flt.label(ui.filters.school, 'Todas'),
+      'Ano Curricular: ' + App.Flt.label(ui.filters.curricularYear, 'Todos'),
+      'Estado: ' + App.statusFilterLabel(ui.filters.status)
     ];
     return parts.join('  |  ');
   }
@@ -232,17 +227,17 @@
 
     var sectorOpts = buildSectorOptions(effSector);
     var schoolOpts = '<option value="ALL">Todas as Faculdades</option>' + schoolList.map(function (sc) {
-      return '<option value="' + App.escapeHtml(sc) + '"' + (ui.filters.school === sc ? ' selected' : '') + '>' + App.escapeHtml(sc) + '</option>';
+      return '<option value="' + App.escapeHtml(sc) + '"' + App.msSel(ui.filters.school, sc) + '>' + App.escapeHtml(sc) + '</option>';
     }).join('');
     var curYearOpts = '<option value="ALL">Todos os Anos</option>' + yearList.map(function (yr) {
-      return '<option value="' + App.escapeHtml(yr) + '"' + (ui.filters.curricularYear === yr ? ' selected' : '') + '>' + App.escapeHtml(yr) + '</option>';
+      return '<option value="' + App.escapeHtml(yr) + '"' + App.msSel(ui.filters.curricularYear, yr) + '>' + App.escapeHtml(yr) + '</option>';
     }).join('');
     var tutorOpts = '<option value="ALL">Todos os Tutores</option>' + tutors.map(function (t) {
-      return '<option value="' + App.escapeHtml(t.id) + '"' + (ui.filters.tutorId === t.id ? ' selected' : '') + '>' + App.escapeHtml(App.formatMemberName(t)) + ' (' + App.escapeHtml(App.getCategoryMeta(t.category).short) + ')</option>';
+      return '<option value="' + App.escapeHtml(t.id) + '"' + App.msSel(ui.filters.tutorId, t.id) + '>' + App.escapeHtml(App.formatMemberName(t)) + ' (' + App.escapeHtml(App.getCategoryMeta(t.category).short) + ')</option>';
     }).join('');
-    var statusOpts = '<option value="active"' + (ui.filters.status === 'active' ? ' selected' : '') + '>Ativos</option>' +
-      '<option value="ALL"' + (ui.filters.status === 'ALL' ? ' selected' : '') + '>Todos</option>' +
-      '<option value="inactive"' + (ui.filters.status === 'inactive' ? ' selected' : '') + '>Inativos</option>';
+    var statusOpts = '<option value="active"' + App.msSel(ui.filters.status, 'active') + '>Ativos</option>' +
+      '<option value="ALL"' + App.msSel(ui.filters.status, 'ALL') + '>Todos</option>' +
+      '<option value="inactive"' + App.msSel(ui.filters.status, 'inactive') + '>Inativos</option>';
 
     var rows = students.map(function (m) {
       var sMeta = App.getSectorMeta(m.sector);
@@ -316,11 +311,11 @@
       '    </div>' +
       '  </div>' +
       '  <div class="filters-row no-print" style="margin-bottom:12px;">' +
-      '    <select class="input-select" id="stu-flt-sector" aria-label="Filtrar alunos por sector">' + sectorOpts + '</select>' +
-      '    <select class="input-select" id="stu-flt-school" aria-label="Filtrar alunos por faculdade">' + schoolOpts + '</select>' +
-      '    <select class="input-select" id="stu-flt-year" aria-label="Filtrar alunos por ano curricular">' + curYearOpts + '</select>' +
-      '    <select class="input-select" id="stu-flt-tutor" aria-label="Filtrar alunos por tutor">' + tutorOpts + '</select>' +
-      '    <select class="input-select" id="stu-flt-status" aria-label="Filtrar alunos por estado">' + statusOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="stu-flt-sector" aria-label="Filtrar alunos por sector">' + sectorOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="stu-flt-school" aria-label="Filtrar alunos por faculdade">' + schoolOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="stu-flt-year" aria-label="Filtrar alunos por ano curricular">' + curYearOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="stu-flt-tutor" aria-label="Filtrar alunos por tutor">' + tutorOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="stu-flt-status" aria-label="Filtrar alunos por estado">' + statusOpts + '</select>' +
       '    <button type="button" class="btn btn-ghost btn-sm" id="stu-flt-reset">Limpar</button>' +
       '  </div>' +
       '  <div class="table-wrap"><table class="data-table"><thead><tr>' +
@@ -345,17 +340,17 @@
 
     var sectorOpts = buildSectorOptions(effEvalSector);
     var studentOpts = '<option value="ALL">Todos os Alunos</option>' + students.map(function (m) {
-      return '<option value="' + App.escapeHtml(m.id) + '"' + (ui.evalFilters.memberId === m.id ? ' selected' : '') + '>' + App.escapeHtml(App.formatMemberName(m)) + ' (' + App.escapeHtml(m.medicalSchool || App.CONFIG.DEFAULT_MEDICAL_SCHOOL) + ' · ' + App.escapeHtml(m.sector) + ')</option>';
+      return '<option value="' + App.escapeHtml(m.id) + '"' + App.msSel(ui.evalFilters.memberId, m.id) + '>' + App.escapeHtml(App.formatMemberName(m)) + ' (' + App.escapeHtml(m.medicalSchool || App.CONFIG.DEFAULT_MEDICAL_SCHOOL) + ' · ' + App.escapeHtml(m.sector) + ')</option>';
     }).join('');
 
     var curY = D.parseISO(D.todayISO()).getFullYear();
     var civilYearOpts = '<option value="ALL">Todos os Anos Civis</option>';
     for (var y = curY - 3; y <= curY + 2; y++) {
-      civilYearOpts += '<option value="' + y + '"' + (ui.evalFilters.year === String(y) ? ' selected' : '') + '>' + y + '</option>';
+      civilYearOpts += '<option value="' + y + '"' + App.msSel(ui.evalFilters.year, String(y)) + '>' + y + '</option>';
     }
-    var evStatusOpts = '<option value="ALL"' + (ui.evalFilters.status === 'ALL' ? ' selected' : '') + '>Todos os Estados</option>' +
-      '<option value="scheduled"' + (ui.evalFilters.status === 'scheduled' ? ' selected' : '') + '>Agendadas (sem nota)</option>' +
-      '<option value="graded"' + (ui.evalFilters.status === 'graded' ? ' selected' : '') + '>Classificadas</option>';
+    var evStatusOpts = '<option value="ALL"' + App.msSel(ui.evalFilters.status, 'ALL') + '>Todos os Estados</option>' +
+      '<option value="scheduled"' + App.msSel(ui.evalFilters.status, 'scheduled') + '>Agendadas (sem nota)</option>' +
+      '<option value="graded"' + App.msSel(ui.evalFilters.status, 'graded') + '>Classificadas</option>';
 
     function renderEvalRow(ev) {
       var m = App.Store.getMemberById(ev.memberId);
@@ -395,7 +390,7 @@
       );
     }
 
-    var groupEvalBySector = effEvalSector === 'ALL' && App.Store.Permissions.getVisibleSectors().length > 1 && evals.length > 0;
+    var groupEvalBySector = App.Flt.isAll(effEvalSector) && App.Store.Permissions.getVisibleSectors().length > 1 && evals.length > 0;
     var rows = '';
     var toggleAllEvalBtn = '';
     if (groupEvalBySector) {
@@ -448,10 +443,10 @@
       '    </div>' +
       '  </div>' +
       '  <div class="filters-row no-print" style="margin-bottom:12px;">' +
-      '    <select class="input-select" id="sev-flt-sector" aria-label="Filtrar avaliações por sector">' + sectorOpts + '</select>' +
-      '    <select class="input-select" id="sev-flt-member" aria-label="Filtrar avaliações por aluno">' + studentOpts + '</select>' +
-      '    <select class="input-select" id="sev-flt-year" aria-label="Filtrar por ano civil">' + civilYearOpts + '</select>' +
-      '    <select class="input-select" id="sev-flt-status" aria-label="Filtrar avaliações por estado">' + evStatusOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="sev-flt-sector" aria-label="Filtrar avaliações por sector">' + sectorOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="sev-flt-member" aria-label="Filtrar avaliações por aluno">' + studentOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="sev-flt-year" aria-label="Filtrar por ano civil">' + civilYearOpts + '</select>' +
+      '    <select class="input-select" multiple data-ms="" id="sev-flt-status" aria-label="Filtrar avaliações por estado">' + evStatusOpts + '</select>' +
       toggleAllEvalBtn +
       '  </div>' +
       '  <div class="table-wrap"><table class="data-table"><thead><tr><th>Aluno</th><th>Designação / Notas</th><th>Data</th><th>Júri (até 3)</th><th class="num">Classificação</th><th>Ações</th></tr></thead><tbody>' +
@@ -492,7 +487,7 @@
 
     var students = App.Store.getStudents().filter(function (m) {
       if (m.active === false) return false;
-      if (effGanttSector !== 'ALL' && m.sector !== effGanttSector) return false;
+      if (!App.Flt.match(effGanttSector, m.sector)) return false;
       if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (!App.matchesMemberSearch(m, ui.search)) return false;
       return App.Store.isMemberActiveInRange(m, yearStart, yearEnd);
@@ -670,11 +665,11 @@
     var fltTutor = container.querySelector('#stu-flt-tutor');
     var fltStatus = container.querySelector('#stu-flt-status');
     var fltReset = container.querySelector('#stu-flt-reset');
-    if (fltSec) fltSec.addEventListener('change', function () { ui.filters.sector = fltSec.value; rerender(); });
-    if (fltSchool) fltSchool.addEventListener('change', function () { ui.filters.school = fltSchool.value; rerender(); });
-    if (fltYear) fltYear.addEventListener('change', function () { ui.filters.curricularYear = fltYear.value; rerender(); });
-    if (fltTutor) fltTutor.addEventListener('change', function () { ui.filters.tutorId = fltTutor.value; rerender(); });
-    if (fltStatus) fltStatus.addEventListener('change', function () { ui.filters.status = fltStatus.value; rerender(); });
+    if (fltSec) fltSec.addEventListener('change', function () { ui.filters.sector = App.readFilter(fltSec); rerender(); });
+    if (fltSchool) fltSchool.addEventListener('change', function () { ui.filters.school = App.readFilter(fltSchool); rerender(); });
+    if (fltYear) fltYear.addEventListener('change', function () { ui.filters.curricularYear = App.readFilter(fltYear); rerender(); });
+    if (fltTutor) fltTutor.addEventListener('change', function () { ui.filters.tutorId = App.readFilter(fltTutor); rerender(); });
+    if (fltStatus) fltStatus.addEventListener('change', function () { ui.filters.status = App.readFilter(fltStatus); rerender(); });
     if (fltReset) fltReset.addEventListener('click', function () {
       ui.search = '';
       ui.filters = { sector: 'ALL', school: 'ALL', curricularYear: 'ALL', tutorId: 'ALL', status: 'active' };
@@ -768,10 +763,10 @@
     var eMem = container.querySelector('#sev-flt-member');
     var eYr = container.querySelector('#sev-flt-year');
     var eSt = container.querySelector('#sev-flt-status');
-    if (eSec) eSec.addEventListener('change', function () { ui.evalFilters.sector = eSec.value; rerender(); });
-    if (eMem) eMem.addEventListener('change', function () { ui.evalFilters.memberId = eMem.value; rerender(); });
-    if (eYr) eYr.addEventListener('change', function () { ui.evalFilters.year = eYr.value; rerender(); });
-    if (eSt) eSt.addEventListener('change', function () { ui.evalFilters.status = eSt.value; rerender(); });
+    if (eSec) eSec.addEventListener('change', function () { ui.evalFilters.sector = App.readFilter(eSec); rerender(); });
+    if (eMem) eMem.addEventListener('change', function () { ui.evalFilters.memberId = App.readFilter(eMem); rerender(); });
+    if (eYr) eYr.addEventListener('change', function () { ui.evalFilters.year = App.readFilter(eYr); rerender(); });
+    if (eSt) eSt.addEventListener('change', function () { ui.evalFilters.status = App.readFilter(eSt); rerender(); });
 
     container.querySelectorAll('[data-stu-eval-toggle]').forEach(function (row) {
       function toggleEvalGroup() {
@@ -887,11 +882,22 @@
       expPdf.addEventListener('click', function () {
         try {
           var effSector = getEffectiveSectorFilter(ui.filters.sector);
-          App.PdfExport.exportStudentsPDF(
-            getFilteredStudents(Object.assign({}, ui.filters, { sector: effSector })),
-            getVisibleEvaluations(),
-            formatFiltersSummary()
-          );
+          var runStu = function () {
+            App.PdfExport.exportStudentsPDF(
+              getFilteredStudents(Object.assign({}, ui.filters, { sector: effSector })),
+              getVisibleEvaluations(),
+              formatFiltersSummary()
+            );
+          };
+          if (App.PdfDialog) {
+            App.PdfDialog.run({ key: 'alunos', title: 'PDF — Alunos', sections: [
+              { id: 'resumo', label: 'Resumo' },
+              { id: 'lista', label: 'Lista nominal de alunos' },
+              { id: 'avaliacoes', label: 'Avaliações' }
+            ] }, runStu);
+            return;
+          }
+          runStu();
           App.UI.toast('PDF de alunos gerado com sucesso.', 'success');
         } catch (err) {
           App.UI.toast('Erro ao gerar PDF: ' + err.message, 'error');

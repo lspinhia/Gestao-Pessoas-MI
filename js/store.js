@@ -389,12 +389,12 @@
   function sectorPassesFilter(filters, sectorId) {
     if (!filters) return true;
     if (Array.isArray(filters.sectors)) return filters.sectors.indexOf(sectorId) >= 0;
-    if (filters.sector && filters.sector !== 'ALL') return sectorId === filters.sector;
+    if (!App.Flt.isAll(filters.sector)) return App.Flt.match(filters.sector, sectorId);
     return true;
   }
 
   function hasSectorFilter(filters) {
-    return !!filters && (Array.isArray(filters.sectors) || (!!filters.sector && filters.sector !== 'ALL'));
+    return !!filters && (Array.isArray(filters.sectors) || !App.Flt.isAll(filters.sector));
   }
 
   function memberInArea(member, areaId, fromISO, toISO) {
@@ -1869,8 +1869,8 @@
         else secs = [m.sector];
         if (!secs.some(function (sid) { return sectorPassesFilter(filters, sid); })) return false;
       }
-      if (filters.category && filters.category !== 'ALL' && m.category !== filters.category) return false;
-      if (filters.memberId && filters.memberId !== 'ALL' && m.id !== filters.memberId) return false;
+      if (!App.Flt.match(filters.category, m.category)) return false;
+      if (!App.Flt.match(filters.memberId, m.id)) return false;
       return true;
     });
   }
@@ -1879,7 +1879,7 @@
     options = options || {};
     var includePending = !!options.includePending;
     var includeAnonymous = !!options.includeAnonymous;
-    var reasonFilter = options.reason && options.reason !== 'ALL' ? options.reason : null;
+    var reasonFilter = App.Flt.isAll(options.reason) ? null : options.reason;
     var source = includeAnonymous ? getAggregateAbsencePool() : state.absences;
     var anonAllowedIds = null;
     if (includeAnonymous && state.mode === 'cloud') {
@@ -1900,7 +1900,7 @@
       }
       if (a.status === 'rejeitada') continue;
       if (a.status === 'pendente' && !includePending) continue;
-      if (reasonFilter && a.reason !== reasonFilter) continue;
+      if (reasonFilter && !App.Flt.match(reasonFilter, a.reason)) continue;
       if (a.startDate <= isoDate && a.endDate >= isoDate) {
         list.push(a);
       }
@@ -2091,9 +2091,9 @@
       visibleAlerts = allAlerts.filter(function (al) {
         return options.filters.sectors.indexOf(al.sector) >= 0;
       });
-    } else if (options.filters && options.filters.sector && options.filters.sector !== 'ALL') {
+    } else if (options.filters && !App.Flt.isAll(options.filters.sector)) {
       visibleAlerts = allAlerts.filter(function (al) {
-        return al.sector === options.filters.sector;
+        return App.Flt.match(options.filters.sector, al.sector);
       });
     }
 
@@ -2234,6 +2234,9 @@
     });
 
     var byPerson = {};
+    var monthCapacity = {};
+    var episodes = [];
+    var byWeekday = [0, 0, 0, 0, 0, 0, 0];
     var refYear = Number(endIso.slice(0, 4));
     var theoreticalCapacity = 0;
     var sectorFiltered = hasSectorFilter(filters);
@@ -2247,6 +2250,7 @@
         var wSec = getMemberSectorOn(m, wd);
         if (sectorFiltered && !sectorPassesFilter(filters, wSec)) continue;
         mWorkingDays += 1;
+        monthCapacity[wd.slice(0, 7)] = (monthCapacity[wd.slice(0, 7)] || 0) + 1;
         if (bySector[wSec]) {
           bySector[wSec].capacityDays += 1;
           if (!secSeen[wSec]) { secSeen[wSec] = true; bySector[wSec].membersCount += 1; }
@@ -2285,7 +2289,7 @@
       var a = allAnalyticsAbsences[i];
       if (!a.isAnonymous && !Permissions.canViewAbsence(a)) continue;
       if (!memberMap[a.memberId]) continue;
-      if (filters.reason && filters.reason !== 'ALL' && a.reason !== filters.reason) continue;
+      if (!App.Flt.match(filters.reason, a.reason)) continue;
       if (a.status === 'rejeitada') continue;
       if (a.endDate < startIso || a.startDate > endIso) continue;
       if (a.status === 'pendente') {
@@ -2316,6 +2320,7 @@
         }
         if (D.isWorkingDay(dayIso, customHolidays)) {
           absWork += factor;
+          byWeekday[D.weekdayMon0(dayIso)] += factor;
           secWork[daySec] = (secWork[daySec] || 0) + factor;
           monthBuckets[mKey].workingDays += factor;
           monthBuckets[mKey].reasons[a.reason] = (monthBuckets[mKey].reasons[a.reason] || 0) + factor;
@@ -2324,6 +2329,18 @@
 
       totalWorkingAbsences += absWork;
       totalCalendarAbsences += absCal;
+      if (absWork > 0) {
+        episodes.push({
+          memberId: member.id,
+          isAnonymous: !!member.isAnonymous,
+          category: member.category,
+          reason: a.reason,
+          startDate: a.startDate,
+          endDate: a.endDate,
+          workingDays: absWork,
+          sectors: Object.keys(secWork)
+        });
+      }
 
       if (byReason[a.reason]) {
         byReason[a.reason].workingDays += absWork;
@@ -2400,8 +2417,76 @@
         : 100;
     });
 
+    Object.keys(monthCapacity).forEach(function (k) {
+      if (!monthBuckets[k]) {
+        monthBuckets[k] = { month: k, workingDays: 0, reasons: {} };
+        App.CONFIG.ABSENCE_REASONS.forEach(function (r) { monthBuckets[k].reasons[r.id] = 0; });
+      }
+    });
     var monthlySeries = Object.keys(monthBuckets).sort().map(function (k) {
-      return monthBuckets[k];
+      var mb = monthBuckets[k];
+      mb.capacityDays = monthCapacity[k] || 0;
+      mb.presenceRate = mb.capacityDays > 0 ? Math.max(0, Math.round(((mb.capacityDays - mb.workingDays) / mb.capacityDays) * 1000) / 10) : 100;
+      return mb;
+    });
+
+    // Indicadores complementares (v2.8.0): absentismo por doença, episódios, áreas.
+    var sickness = App.CONFIG.SICKNESS_REASONS || [];
+    var sicknessDays = 0;
+    episodes.forEach(function (ep) { if (sickness.indexOf(ep.reason) >= 0) sicknessDays += ep.workingDays; });
+    var bands = [
+      { id: '1', label: '1 dia ou menos', min: 0, max: 1 },
+      { id: '2-3', label: '2 a 3 dias', min: 1, max: 3 },
+      { id: '4-7', label: '4 a 7 dias', min: 3, max: 7 },
+      { id: '8-30', label: '8 a 30 dias', min: 7, max: 30 },
+      { id: '30+', label: 'Mais de 30 dias', min: 30, max: Infinity }
+    ].map(function (b) { return Object.assign(b, { count: 0, workingDays: 0 }); });
+    episodes.forEach(function (ep) {
+      var band = bands.find(function (b) { return ep.workingDays > b.min && ep.workingDays <= b.max; }) || bands[0];
+      band.count += 1;
+      band.workingDays += ep.workingDays;
+    });
+    Object.keys(byReason).forEach(function (rk) {
+      var r = byReason[rk];
+      r.avgDuration = r.count > 0 ? Math.round((r.workingDays / r.count) * 10) / 10 : 0;
+    });
+
+    var visibleSecs = Permissions.getVisibleSectors();
+    var areaMap = {};
+    var areaList = [];
+    visibleSecs.forEach(function (sx) {
+      var key = App.getSectorGroupKey(sx.id);
+      if (!areaMap[key]) {
+        var meta = key === 'DIR' ? { name: 'Direção e Coordenações', color: '#475569' } : App.getAreaMeta(key);
+        areaMap[key] = { area: key, name: meta.name || key, color: meta.color || '#475569', sectors: [], membersCount: 0, capacityDays: 0, workingDays: 0, sicknessDays: 0, alertDays: 0, reasons: {} };
+        App.CONFIG.ABSENCE_REASONS.forEach(function (r) { areaMap[key].reasons[r.id] = 0; });
+        areaList.push(areaMap[key]);
+      }
+      var a = areaMap[key];
+      var bs = bySector[sx.id];
+      a.sectors.push(sx.id);
+      a.membersCount += bs.membersCount;
+      a.capacityDays += bs.capacityDays;
+      a.workingDays += bs.workingDays;
+      App.CONFIG.ABSENCE_REASONS.forEach(function (r) {
+        a.reasons[r.id] += bs.reasons[r.id] || 0;
+        if (sickness.indexOf(r.id) >= 0) a.sicknessDays += bs.reasons[r.id] || 0;
+      });
+    });
+    alertDaysList.forEach(function (item) {
+      var seen = {};
+      item.alerts.forEach(function (al) { seen[App.getSectorGroupKey(al.sector)] = true; });
+      Object.keys(seen).forEach(function (k) { if (areaMap[k]) areaMap[k].alertDays += 1; });
+    });
+    areaList.forEach(function (a) {
+      a.presenceRate = a.capacityDays > 0 ? Math.max(0, Math.round(((a.capacityDays - a.workingDays) / a.capacityDays) * 1000) / 10) : 100;
+      a.absenteeismRate = a.capacityDays > 0 ? Math.round((a.sicknessDays / a.capacityDays) * 1000) / 10 : 0;
+      a.avgPerPerson = a.membersCount > 0 ? Math.round((a.workingDays / a.membersCount) * 10) / 10 : 0;
+    });
+    areaList.sort(function (x, y) {
+      var ox = x.area === 'DIR' ? -1 : (App.CONFIG.AREAS || []).findIndex(function (aa) { return aa.id === x.area; });
+      var oy = y.area === 'DIR' ? -1 : (App.CONFIG.AREAS || []).findIndex(function (aa) { return aa.id === y.area; });
+      return ox - oy;
     });
 
     return {
@@ -2422,7 +2507,16 @@
       byPerson: Object.keys(byPerson).map(function (k) { return byPerson[k]; }).sort(function (a, b) {
         return b.workingDays - a.workingDays;
       }),
-      monthlySeries: monthlySeries
+      monthlySeries: monthlySeries,
+      capacityDays: theoreticalCapacity,
+      sicknessDays: sicknessDays,
+      absenteeismRate: theoreticalCapacity > 0 ? Math.round((sicknessDays / theoreticalCapacity) * 1000) / 10 : 0,
+      episodes: episodes,
+      episodesCount: episodes.length,
+      avgEpisodeDays: episodes.length ? Math.round((totalWorkingAbsences / episodes.length) * 10) / 10 : 0,
+      durationBands: bands,
+      byWeekday: byWeekday.slice(0, 5),
+      byArea: areaList
     };
   }
 

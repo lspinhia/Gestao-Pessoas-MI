@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.7.0',
+    APP_VERSION: '2.8.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-15',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -208,6 +208,9 @@
       { id: 'Outro', label: 'Outro', color: '#475569', bg: '#f1f5f9', text: '#334155', consumesQuota: false }
     ],
 
+    // Motivos contados na taxa de absentismo por doença (Análises).
+    SICKNESS_REASONS: ['Baixa/Atestado'],
+
     PERIODS: {
       full: { id: 'full', label: 'Dia completo', short: '', factor: 1 },
       morning: { id: 'morning', label: 'Manhã', short: 'M', factor: 0.5 },
@@ -354,6 +357,70 @@
   };
 
   // Pesquisa por nome (sem acentos nem maiúsculas); também aceita n.º mecanográfico, de aluno ou de Ordem.
+  // Filtros de escolha múltipla: o valor de um filtro é 'ALL' (sem restrição), um id isolado
+  // (compatibilidade) ou uma lista de ids. Uma lista vazia equivale a 'ALL'.
+  App.Flt = {
+    isAll: function (val) {
+      return val === undefined || val === null || val === '' || val === 'ALL' || (Array.isArray(val) && val.length === 0);
+    },
+    list: function (val) {
+      if (App.Flt.isAll(val)) return [];
+      return Array.isArray(val) ? val.slice() : [val];
+    },
+    has: function (val, id) {
+      if (App.Flt.isAll(val)) return false;
+      return Array.isArray(val) ? val.indexOf(id) >= 0 : val === id;
+    },
+    match: function (val, x) {
+      if (App.Flt.isAll(val)) return true;
+      return Array.isArray(val) ? val.indexOf(x) >= 0 : val === x;
+    },
+    // Texto para resumos/exportações: «Todas» ou «A, B, C».
+    label: function (val, allLabel, labelOf) {
+      if (App.Flt.isAll(val)) return allLabel || 'Todos';
+      return App.Flt.list(val).map(function (x) { return labelOf ? labelOf(x) : x; }).join(', ');
+    },
+    // Normaliza o que vem de um <select multiple>: nenhuma escolha => 'ALL'.
+    // Filtro de estado activo/inactivo ('active' | 'inactive').
+    matchActive: function (val, member) {
+      return App.Flt.match(val, member && member.active === false ? 'inactive' : 'active');
+    },
+    // Filtro de ano (AAAA): algum dos anos escolhidos intersecta o intervalo [start, end]?
+    matchYearRange: function (val, start, end) {
+      if (App.Flt.isAll(val)) return true;
+      return App.Flt.list(val).some(function (y) {
+        y = String(y);
+        return !(end < y + '-01-01' || start > y + '-12-31');
+      });
+    },
+    // Filtro de avaliações: 'scheduled' (sem nota) | 'graded' (classificadas).
+    matchEvalStatus: function (val, ev) {
+      if (App.Flt.isAll(val)) return true;
+      var hasScore = ev.score !== null && ev.score !== undefined && ev.score !== '' && !isNaN(Number(ev.score));
+      return App.Flt.match(val, hasScore ? 'graded' : 'scheduled');
+    },
+    fromList: function (arr) {
+      arr = (arr || []).filter(function (x) { return x !== 'ALL' && x !== ''; });
+      return arr.length ? arr : 'ALL';
+    }
+  };
+
+  // Atributo «selected» para opções de uma lista múltipla.
+  App.msSel = function (current, id) {
+    return App.Flt.has(current, id) ? ' selected' : '';
+  };
+
+  // Lê o valor de uma lista de filtro (múltipla quando melhorada por App.MultiSelect).
+  App.readFilter = function (sel) {
+    if (!sel) return 'ALL';
+    if (App.MultiSelect) return App.MultiSelect.value(sel);
+    return sel.value || 'ALL';
+  };
+
+  App.statusFilterLabel = function (val) {
+    return App.Flt.label(val, 'Todos', function (x) { return x === 'active' ? 'Ativos' : x === 'inactive' ? 'Inativos' : x === 'scheduled' ? 'Agendadas' : x === 'graded' ? 'Classificadas' : x; });
+  };
+
   App.normalizeSearch = function (txt) {
     return String(txt || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   };
