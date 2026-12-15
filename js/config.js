@@ -1,0 +1,381 @@
+(function (global) {
+  'use strict';
+
+  var App = global.App = global.App || {};
+
+  App.CONFIG = {
+    APP_NAME: 'Gestão de Pessoas MI',
+    APP_VERSION: '2.0.0',
+    // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
+    APP_RELEASE_DATE: '2026-12-15',
+    GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
+    // Endereço público da versão Web: destino do link de confirmação de conta
+    // quando a app corre a partir de ficheiro local (App Windows / file://).
+    PUBLIC_WEB_URL: 'https://lspinhia.github.io/Gestao-Pessoas-MI/',
+    AUTHOR: 'Luís Santos Pinheiro',
+    COPYRIGHT_CREDIT: 'desenvolvido com Antigravity e Claude Code',
+    DEFAULT_MUNICIPAL_HOLIDAYS: [
+      { monthDay: '06-13', name: 'Dia de Santo António (Lisboa)' }
+    ],
+    STORAGE_KEY: 'gpmi_dados_v1',
+    CLOUD_CFG_KEY: 'gpmi_supabase_v1',
+    THEME_KEY: 'gpmi_theme_v1',
+    PALETTE_KEY: 'gpmi_palette_v1',
+    FONT_KEY: 'gpmi_font_v1',
+    CALENDAR_PREFS_KEY: 'gpmi_cal_prefs_v1',
+    DEFAULT_SPECIALTY: 'Medicina Interna',
+    DEFAULT_MEDICAL_SCHOOL: 'FMUL',
+    DEFAULT_STUDENT_YEAR: '6.º Ano',
+    STUDENT_CURRICULAR_YEARS: ['1.º Ano', '2.º Ano', '3.º Ano', '4.º Ano', '5.º Ano', '6.º Ano', 'Outro'],
+    MEDICAL_SCHOOLS: ['FMUL', 'NMS|FCM', 'FMUP', 'ICBAS', 'FMUC', 'EM-UMinho', 'FCS-UBI', 'FMC-UAlg', 'FM-UCP'],
+    MEDICAL_CATEGORIES: ['Especialista', 'Interno Formação Específica', 'Interno Formação Geral'],
+
+    COLOR_THEMES: [
+      { id: 'teal', label: 'Verde-Água Clínico', description: 'Tema principal hospitalar', swatchPrimary: '#0f766e', swatchSidebar: '#0f172a', swatchAccent: '#0284c7' },
+      { id: 'ocean', label: 'Azul Hospitalar', description: 'Azul profundo e ciano', swatchPrimary: '#1d4ed8', swatchSidebar: '#0b1f3a', swatchAccent: '#0284c7' },
+      { id: 'indigo', label: 'Índigo Executivo', description: 'Índigo e violeta suave', swatchPrimary: '#4f46e5', swatchSidebar: '#1e1b4b', swatchAccent: '#7c3aed' },
+      { id: 'emerald', label: 'Esmeralda Natural', description: 'Verde botânico equilibrado', swatchPrimary: '#047857', swatchSidebar: '#062c22', swatchAccent: '#10b981' },
+      { id: 'amber', label: 'Âmbar & Terracota', description: 'Tons quentes de contraste', swatchPrimary: '#b45309', swatchSidebar: '#292018', swatchAccent: '#d97706' },
+      { id: 'rose', label: 'Borgonha Clínico', description: 'Carmim elegante e discreto', swatchPrimary: '#be123c', swatchSidebar: '#2a121b', swatchAccent: '#e11d48' },
+      { id: 'slate', label: 'Grafite Minimalista', description: 'Neutro monocromático', swatchPrimary: '#334155', swatchSidebar: '#111827', swatchAccent: '#475569' }
+    ],
+
+    FONT_THEMES: [
+      { id: 'system', label: 'Sistema (Predefinição)', sample: 'Aa Bb · 123', stack: 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' },
+      { id: 'humanist', label: 'Humanista Moderna', sample: 'Aa Bb · 123', stack: '"Segoe UI Variable", Calibri, Candara, "Trebuchet MS", sans-serif' },
+      { id: 'clean', label: 'Geométrica Limpa', sample: 'Aa Bb · 123', stack: 'Verdana, Tahoma, Geneva, sans-serif' },
+      { id: 'classic', label: 'Editorial Clássica', sample: 'Aa Bb · 123', stack: 'Georgia, Cambria, "Times New Roman", serif' },
+      { id: 'compact', label: 'Compacta Técnica', sample: 'Aa Bb · 123', stack: 'Bahnschrift, "Arial Narrow", Arial, sans-serif' },
+      { id: 'mono', label: 'Monoespaçada', sample: 'Aa Bb · 123', stack: '"Cascadia Mono", Consolas, "Courier New", monospace' }
+    ],
+
+    TITLES: ['', 'Dr.', 'Dr.ª', 'Prof.', 'Prof.ª', 'Enf.º', 'Enf.ª', 'Aluno(a)', 'Outro(a)'],
+
+    INTERN_CATEGORIES: ['Interno Formação Específica', 'Interno Formação Geral'],
+    INTERN_YEARS: ['', 'IFG', '1.º Ano', '2.º Ano', '3.º Ano', '4.º Ano', '5.º Ano'],
+    EVALUATION_YEARS: ['1.º Ano', '2.º Ano', '3.º Ano', '4.º Ano', '5.º Ano'],
+    EVALUATION_TYPES: {
+      anual: {
+        id: 'anual',
+        label: 'Avaliação Anual',
+        short: 'Anual',
+        color: '#4f46e5',
+        bg: '#e0e7ff',
+        text: '#3730a3'
+      },
+      estagio_externo: {
+        id: 'estagio_externo',
+        label: 'Avaliação de Estágio Externo',
+        short: 'Estágio Externo',
+        color: '#d97706',
+        bg: '#fef3c7',
+        text: '#92400e'
+      },
+      estagio: {
+        id: 'estagio',
+        label: 'Avaliação de Estágio',
+        short: 'Estágio',
+        color: '#0f766e',
+        bg: '#ccfbf1',
+        text: '#0f766e'
+      }
+    },
+    ROTATION_TYPES: {
+      externo: {
+        id: 'externo',
+        label: 'Estágio Externo (cria ausência nos Calendários)',
+        short: 'Externo',
+        color: '#d97706',
+        bg: '#fef3c7',
+        text: '#92400e'
+      },
+      interno: {
+        id: 'interno',
+        label: 'Estágio Interno (no sector, sem ausência)',
+        short: 'Interno',
+        color: '#0284c7',
+        bg: '#e0f2fe',
+        text: '#075985'
+      }
+    },
+
+    MEDICAL_SPECIALTIES: [
+      'Anatomia Patológica',
+      'Anestesiologia',
+      'Angiologia e Cirurgia Vascular',
+      'Cardiologia',
+      'Cardiologia Pediátrica',
+      'Cirurgia Cardíaca',
+      'Cirurgia Cardiotorácica',
+      'Cirurgia Geral',
+      'Cirurgia Maxilo-Facial',
+      'Cirurgia Pediátrica',
+      'Cirurgia Plástica, Reconstrutiva e Estética',
+      'Cirurgia Torácica',
+      'Dermato-Venereologia',
+      'Doenças Infecciosas',
+      'Endocrinologia e Nutrição',
+      'Estomatologia',
+      'Farmacologia Clínica',
+      'Gastrenterologia',
+      'Genética Médica',
+      'Ginecologia/Obstetrícia',
+      'Hematologia Clínica',
+      'Imunoalergologia',
+      'Imuno-hemoterapia',
+      'Medicina de Urgência e Emergência',
+      'Medicina Desportiva e do Movimento',
+      'Medicina do Trabalho',
+      'Medicina Física e de Reabilitação',
+      'Medicina Geral e Familiar',
+      'Medicina Intensiva',
+      'Medicina Interna',
+      'Medicina Legal',
+      'Medicina Nuclear',
+      'Medicina Tropical',
+      'Nefrologia',
+      'Neurocirurgia',
+      'Neurologia',
+      'Neurorradiologia',
+      'Oftalmologia',
+      'Oncologia Médica',
+      'Ortopedia',
+      'Otorrinolaringologia',
+      'Patologia Clínica',
+      'Pediatria',
+      'Pneumologia',
+      'Psiquiatria',
+      'Psiquiatria da Infância e da Adolescência',
+      'Radiologia',
+      'Radioncologia',
+      'Reumatologia',
+      'Saúde Pública',
+      'Urologia',
+      'Não aplicável / Outra'
+    ],
+
+    // Para publicar a app já ligada ao Supabase da equipa, preencha url e anonKey abaixo
+    // (ou configure diretamente no separador "Definições & Cloud" na própria app).
+    DEFAULT_SUPABASE: {
+      url: 'https://oyparuxzpokfucnjznca.supabase.co',
+      anonKey: 'sb_publishable_KD4kAlpubhG3vXwTCBZzSQ_JDrf2vuB'
+    },
+
+    SECTORS: [
+      { id: '1-D', label: '1-D', color: '#0284c7', bg: '#e0f2fe' },
+      { id: '2-A', label: '2-A', color: '#0f766e', bg: '#ccfbf1' },
+      { id: '2-C', label: '2-C', color: '#7c3aed', bg: '#ede9fe' },
+      { id: 'UCIMI', label: 'UCIMI', color: '#be123c', bg: '#ffe4e6' },
+      { id: 'Coordenação', label: 'Coordenação', color: '#b45309', bg: '#fef3c7' }
+    ],
+
+    CATEGORIES: [
+      { id: 'Especialista', label: 'Especialista', short: 'Esp.', color: '#0f766e', bg: '#ccfbf1' },
+      { id: 'Interno Formação Específica', label: 'Interno Formação Específica', short: 'IFE', color: '#0284c7', bg: '#e0f2fe' },
+      { id: 'Interno Formação Geral', label: 'Interno Formação Geral', short: 'IFG', color: '#7c3aed', bg: '#ede9fe' },
+      { id: 'Aluno', label: 'Aluno', short: 'Aluno', color: '#d97706', bg: '#fef3c7' },
+      { id: 'Outro', label: 'Outro', short: 'Outro', color: '#475569', bg: '#f1f5f9' }
+    ],
+
+    ABSENCE_REASONS: [
+      { id: 'Férias', label: 'Férias', color: '#0284c7', bg: '#e0f2fe', text: '#075985', consumesQuota: true },
+      { id: 'Folgas', label: 'Folgas', color: '#16a34a', bg: '#dcfce7', text: '#166534', consumesQuota: false },
+      { id: 'Baixa/Atestado', label: 'Baixa/Atestado', color: '#dc2626', bg: '#fee2e2', text: '#991b1b', consumesQuota: false },
+      { id: 'Descanso compensatório', label: 'Descanso compensatório', color: '#7c3aed', bg: '#ede9fe', text: '#5b21b6', consumesQuota: false },
+      { id: 'Estágio', label: 'Estágio', color: '#d97706', bg: '#fef3c7', text: '#92400e', consumesQuota: false },
+      { id: 'Licença', label: 'Licença', color: '#db2777', bg: '#fce7f3', text: '#9d174d', consumesQuota: false },
+      { id: 'Outro', label: 'Outro', color: '#475569', bg: '#f1f5f9', text: '#334155', consumesQuota: false }
+    ],
+
+    PERIODS: {
+      full: { id: 'full', label: 'Dia completo', short: '', factor: 1 },
+      morning: { id: 'morning', label: 'Manhã', short: 'M', factor: 0.5 },
+      afternoon: { id: 'afternoon', label: 'Tarde', short: 'T', factor: 0.5 }
+    },
+
+    STATUSES: {
+      aprovada: { id: 'aprovada', label: 'Aprovada' },
+      pendente: { id: 'pendente', label: 'Pendente' },
+      rejeitada: { id: 'rejeitada', label: 'Rejeitada' }
+    },
+
+    ROLES: {
+      coordenador: {
+        id: 'coordenador',
+        label: 'Coordenador',
+        color: '#6d28d9',
+        bg: '#ede9fe',
+        badgeClass: 'badge-role-coordenador',
+        description: 'Controlo total: equipa, regras, feriados e aprovação de todas as ausências (único perfil com acesso a dados de coordenadores).'
+      },
+      gestor_sector: {
+        id: 'gestor_sector',
+        label: 'Gestor de Sector',
+        color: '#0f766e',
+        bg: '#ccfbf1',
+        badgeClass: 'badge-role-gestor_sector',
+        description: 'Gere e aprova ausências, estágios e avaliações dos membros do seu sector; consulta apenas o seu sector (exceto coordenadores).'
+      },
+      membro_plus: {
+        id: 'membro_plus',
+        label: 'Membro Plus',
+        color: '#0369a1',
+        bg: '#e0f2fe',
+        badgeClass: 'badge-role-membro_plus',
+        description: 'Visualiza todos os elementos e calendários do seu sector (exceto coordenadores) e submete pedidos de ausência próprios.'
+      },
+      membro: {
+        id: 'membro',
+        label: 'Membro Clássico',
+        color: '#1d4ed8',
+        bg: '#dbeafe',
+        badgeClass: 'badge-role-membro',
+        description: 'Visualiza apenas os seus próprios dados individuais e os totais agregados do seu sector; submete pedidos de ausência próprios.'
+      },
+      consulta: {
+        id: 'consulta',
+        label: 'Consulta',
+        color: '#b45309',
+        bg: '#fef3c7',
+        badgeClass: 'badge-role-consulta',
+        description: 'Acesso apenas de leitura a calendários, presenças e análises do seu sector (exceto coordenadores).'
+      },
+      sem_acesso: {
+        id: 'sem_acesso',
+        label: 'Sem Acesso',
+        color: '#64748b',
+        bg: '#f1f5f9',
+        badgeClass: 'badge-role-sem_acesso',
+        description: 'Sem qualquer acesso à aplicação (nem consulta). Atribuído por defeito a Alunos.'
+      }
+    }
+  };
+
+  App.isMemberRole = function (role) {
+    return role === 'membro' || role === 'membro_plus';
+  };
+
+  App.isInternCategory = function (cat) {
+    return cat === 'Interno Formação Específica' || cat === 'Interno Formação Geral';
+  };
+
+  App.isInternMember = function (member) {
+    return !!(member && App.isInternCategory(member.category));
+  };
+
+  App.isInternalMedicineIFE = function (member) {
+    if (!member || member.category !== 'Interno Formação Específica') return false;
+    var spec = member.specialty || App.CONFIG.DEFAULT_SPECIALTY;
+    return spec === 'Medicina Interna';
+  };
+
+  App.isMedicalCategory = function (cat) {
+    return (App.CONFIG.MEDICAL_CATEGORIES || []).indexOf(cat) >= 0;
+  };
+
+  App.isStudentCategory = function (cat) {
+    return cat === 'Aluno';
+  };
+
+  App.isNoAccessRole = function (role) {
+    return role === 'sem_acesso';
+  };
+
+  App.isStudentMember = function (member) {
+    return !!(member && App.isStudentCategory(member.category));
+  };
+
+  App.isStudentTutorEligible = function (member) {
+    return !!(member && (member.category === 'Especialista' || member.category === 'Interno Formação Específica'));
+  };
+
+  App.formatMemberIdentification = function (member) {
+    if (!member) return '';
+    if (App.isMedicalCategory(member.category)) {
+      var medParts = [];
+      if (member.mecanografico) medParts.push('Mec.: ' + String(member.mecanografico).trim());
+      if (member.omNumber) medParts.push('OM: ' + String(member.omNumber).trim());
+      return medParts.join(' · ');
+    }
+    if (App.isStudentCategory(member.category)) {
+      var stuParts = [];
+      var school = (member.medicalSchool || '').trim() || App.CONFIG.DEFAULT_MEDICAL_SCHOOL;
+      var year = (member.curricularYear || '').trim();
+      if (school) stuParts.push(school);
+      if (year) stuParts.push(year);
+      if (member.studentNumber) stuParts.push('Nº ' + String(member.studentNumber).trim());
+      return stuParts.join(' · ');
+    }
+    return '';
+  };
+
+  App.formatScorePT = function (score) {
+    if (score === null || score === undefined || score === '') return '-';
+    var num = Number(score);
+    if (isNaN(num)) return '-';
+    return num.toFixed(1).replace('.', ',');
+  };
+
+  App.getSectorMeta = function (sectorId) {
+    return App.CONFIG.SECTORS.find(function (s) { return s.id === sectorId; }) ||
+      { id: sectorId, label: sectorId, color: '#475569', bg: '#f1f5f9' };
+  };
+
+  App.getCategoryMeta = function (catId) {
+    return App.CONFIG.CATEGORIES.find(function (c) { return c.id === catId; }) ||
+      { id: catId, label: catId, short: catId, color: '#475569', bg: '#f1f5f9' };
+  };
+
+  App.getReasonMeta = function (reasonId) {
+    return App.CONFIG.ABSENCE_REASONS.find(function (r) { return r.id === reasonId; }) ||
+      App.CONFIG.ABSENCE_REASONS[App.CONFIG.ABSENCE_REASONS.length - 1];
+  };
+
+  App.formatMemberName = function (member) {
+    if (!member) return '';
+    var name = (member.name || '').trim();
+    var title = (member.title || '').trim();
+    if (!title || title === 'Outro(a)') return name;
+    if (name.indexOf(title + ' ') === 0) return name;
+    return title + ' ' + name;
+  };
+
+  App.renderMemberLink = function (member) {
+    if (!member) return '';
+    var displayName = App.formatMemberName(member);
+    return (
+      '<button type="button" class="member-name-link" data-jump-member="' + App.escapeHtml(member.id) + '" ' +
+      'title="' + App.escapeHtml('Ver lista de ausências de ' + displayName) + '">' +
+      App.escapeHtml(displayName) +
+      '</button>'
+    );
+  };
+
+  App.escapeHtml = function (str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  // Ano do copyright = ano da data de publicação da versão atual (APP_RELEASE_DATE).
+  App.CONFIG.COPYRIGHT_YEAR = (function () {
+    var y = parseInt(String(App.CONFIG.APP_RELEASE_DATE || '').slice(0, 4), 10);
+    return isFinite(y) && y > 2000 ? y : new Date().getFullYear();
+  })();
+  App.CONFIG.COPYRIGHT_TEXT = '© ' + App.CONFIG.COPYRIGHT_YEAR + ' ' + App.CONFIG.AUTHOR + ' - ' + App.CONFIG.COPYRIGHT_CREDIT;
+
+  App.getCopyrightText = function () {
+    return App.CONFIG.COPYRIGHT_TEXT;
+  };
+
+  App.uuid = function () {
+    if (global.crypto && typeof global.crypto.randomUUID === 'function') {
+      return global.crypto.randomUUID();
+    }
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
+  };
+})(window);

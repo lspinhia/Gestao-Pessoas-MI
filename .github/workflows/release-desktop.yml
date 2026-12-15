@@ -1,0 +1,57 @@
+name: Build and Release Windows Desktop App
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "desktop/package-lock.json"
+
+      - name: Run automated tests
+        run: node scripts/test.js
+
+      - name: Install desktop dependencies
+        run: npm --prefix desktop ci
+
+      - name: Build Windows executables (NSIS + Portable)
+        run: npm --prefix desktop run build:win
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $setupExe = Get-ChildItem "desktop/dist/Gestao-de-Pessoas-MI-Setup-*.exe" | Select-Object -First 1 -ExpandProperty FullName
+          $portableExe = (Resolve-Path "desktop/dist/Gestao-de-Pessoas-MI-Portable.exe").Path
+          $checksumsFile = (Resolve-Path "desktop/dist/SHA256SUMS.txt").Path
+          if (-not $setupExe -or -not (Test-Path $portableExe) -or -not (Test-Path $checksumsFile)) {
+            throw "Expected Windows executables or SHA256SUMS.txt were not produced in desktop/dist/."
+          }
+          $exists = $false
+          try {
+            gh release view $tag | Out-Null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch {}
+          if ($exists) {
+            gh release upload $tag $setupExe $portableExe $checksumsFile --clobber
+          } else {
+            gh release create $tag $setupExe $portableExe $checksumsFile --title "Gestão de Pessoas $tag" --generate-notes
+          }

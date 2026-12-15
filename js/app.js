@@ -1,0 +1,998 @@
+(function (global) {
+  'use strict';
+
+  var App = global.App = global.App || {};
+
+  var currentRoute = 'calendarios';
+
+  var ROUTE_META = {
+    calendarios: { title: 'Calendários', subtitle: 'Anual, Mensal, Mensal (Resumo), Semanal, Diário e Lista de Ausências' },
+    aprovacoes: { title: 'Aprovações & Pedidos', subtitle: 'Gestão de pedidos pendentes e impacto na cobertura' },
+    analises: { title: 'Análises', subtitle: 'Indicadores por Período, Sector, Categoria e Pessoa' },
+    internos: { title: 'Internos', subtitle: 'Gestão de internos (IFE/IFG), orientadores, estágios e mapa temporal' },
+    alunos: { title: 'Alunos', subtitle: 'Gestão de alunos, tutores, avaliações e mapa temporal' },
+    equipa: { title: 'Equipa', subtitle: 'Membros, sectores, categorias e plafonds de férias' },
+    definicoes: { title: 'Definições & Cloud', subtitle: 'Cobertura mínima, feriados PT e partilha multi-utilizador' },
+    acerca: { title: 'Acerca / About', subtitle: 'Informação da aplicação, funcionalidades, segurança e créditos' }
+  };
+
+  function applyTheme(theme) {
+    var isDark = theme === 'dark';
+    if (isDark) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    } else {
+      document.documentElement.removeAttribute('data-theme');
+    }
+    try {
+      global.localStorage.setItem(App.CONFIG.THEME_KEY, isDark ? 'dark' : 'light');
+    } catch (e) {}
+
+    var btn = document.getElementById('btn-theme-toggle');
+    if (btn) {
+      btn.title = isDark ? 'Mudar para Modo Claro' : 'Mudar para Modo Escuro';
+      btn.setAttribute('aria-label', btn.title);
+      btn.innerHTML = isDark
+        ? '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>'
+        : '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>';
+    }
+  }
+
+  function initTheme() {
+    var saved = 'light';
+    try {
+      saved = global.localStorage.getItem(App.CONFIG.THEME_KEY) || 'light';
+    } catch (e) {}
+    applyTheme(saved);
+  }
+
+  function toggleTheme() {
+    var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    applyTheme(isDark ? 'light' : 'dark');
+  }
+
+  function applyPalette(paletteId) {
+    var list = (App.CONFIG && App.CONFIG.COLOR_THEMES) || [];
+    var valid = list.some(function (t) { return t.id === paletteId; });
+    var chosen = valid ? paletteId : 'teal';
+    if (chosen === 'teal') {
+      document.documentElement.removeAttribute('data-palette');
+    } else {
+      document.documentElement.setAttribute('data-palette', chosen);
+    }
+    try {
+      global.localStorage.setItem(App.CONFIG.PALETTE_KEY, chosen);
+    } catch (e) {}
+    return chosen;
+  }
+
+  function getPalette() {
+    return document.documentElement.getAttribute('data-palette') || 'teal';
+  }
+
+  function initPalette() {
+    var saved = 'teal';
+    try {
+      saved = global.localStorage.getItem(App.CONFIG.PALETTE_KEY) || 'teal';
+    } catch (e) {}
+    applyPalette(saved);
+  }
+
+  function applyFont(fontId) {
+    var list = (App.CONFIG && App.CONFIG.FONT_THEMES) || [];
+    var valid = list.some(function (f) { return f.id === fontId; });
+    var chosen = valid ? fontId : 'system';
+    if (chosen === 'system') {
+      document.documentElement.removeAttribute('data-font');
+    } else {
+      document.documentElement.setAttribute('data-font', chosen);
+    }
+    try {
+      global.localStorage.setItem(App.CONFIG.FONT_KEY, chosen);
+    } catch (e) {}
+    return chosen;
+  }
+
+  function getFont() {
+    return document.documentElement.getAttribute('data-font') || 'system';
+  }
+
+  function initFont() {
+    var saved = 'system';
+    try {
+      saved = global.localStorage.getItem(App.CONFIG.FONT_KEY) || 'system';
+    } catch (e) {}
+    applyFont(saved);
+  }
+
+  function getTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  }
+
+  function toast(message, type, durationMs) {
+    var container = document.getElementById('toast-container');
+    if (!container) return;
+    var el = document.createElement('div');
+    el.className = 'toast ' + (type || 'info');
+    el.textContent = message;
+    container.appendChild(el);
+    setTimeout(function () {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, durationMs || 3800);
+  }
+
+  function enhanceDateInputs(root) {
+    var scope = root || document;
+    var inputs = scope.querySelectorAll('input[type="date"]:not([data-pt-enhanced])');
+    inputs.forEach(function (nativeInput) {
+      nativeInput.setAttribute('data-pt-enhanced', '1');
+      var wrap = document.createElement('span');
+      wrap.className = 'pt-date-wrap';
+
+      var textInput = document.createElement('input');
+      textInput.type = 'text';
+      textInput.className = (nativeInput.className || 'input') + ' pt-date-text';
+      textInput.setAttribute('inputmode', 'numeric');
+      textInput.setAttribute('maxlength', '10');
+      textInput.setAttribute('placeholder', 'dd/mm/aaaa');
+      textInput.setAttribute('autocomplete', 'off');
+      textInput.value = nativeInput.value ? App.Dates.formatDatePT(nativeInput.value) : '';
+      textInput.disabled = nativeInput.disabled;
+      if (nativeInput.getAttribute('aria-label')) {
+        textInput.setAttribute('aria-label', nativeInput.getAttribute('aria-label'));
+      }
+
+      var pickerBtn = document.createElement('button');
+      pickerBtn.type = 'button';
+      pickerBtn.className = 'pt-date-btn';
+      pickerBtn.tabIndex = -1;
+      pickerBtn.title = 'Escolher data no calendário';
+      pickerBtn.setAttribute('aria-label', 'Escolher data no calendário');
+      pickerBtn.disabled = nativeInput.disabled;
+      pickerBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>';
+
+      nativeInput.parentNode.insertBefore(wrap, nativeInput);
+      nativeInput.classList.add('pt-date-native');
+      nativeInput.tabIndex = -1;
+      wrap.appendChild(textInput);
+      wrap.appendChild(pickerBtn);
+      wrap.appendChild(nativeInput);
+
+      var syncing = false;
+      function commitText(isBlur) {
+        if (syncing) return;
+        var raw = textInput.value.trim();
+        if (!raw) {
+          if (nativeInput.value !== '') {
+            syncing = true;
+            nativeInput.value = '';
+            nativeInput.dispatchEvent(new Event('change', { bubbles: true }));
+            syncing = false;
+          }
+          return;
+        }
+        var iso = App.Dates.parseDatePT(raw);
+        if (iso) {
+          var prev = nativeInput.value;
+          syncing = true;
+          nativeInput.value = iso;
+          if (isBlur) textInput.value = App.Dates.formatDatePT(iso);
+          if (prev !== iso) {
+            nativeInput.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          syncing = false;
+        } else if (isBlur) {
+          textInput.value = nativeInput.value ? App.Dates.formatDatePT(nativeInput.value) : '';
+        }
+      }
+
+      textInput.addEventListener('input', function () {
+        var digits = textInput.value.replace(/\D/g, '').slice(0, 8);
+        var formatted = digits;
+        if (digits.length > 4) {
+          formatted = digits.slice(0, 2) + '/' + digits.slice(2, 4) + '/' + digits.slice(4);
+        } else if (digits.length > 2) {
+          formatted = digits.slice(0, 2) + '/' + digits.slice(2);
+        }
+        if (textInput.value !== formatted) {
+          textInput.value = formatted;
+        }
+        if (digits.length === 8) {
+          commitText(false);
+        }
+      });
+
+      textInput.addEventListener('blur', function () {
+        commitText(true);
+      });
+
+      textInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          commitText(true);
+        }
+      });
+
+      nativeInput.addEventListener('change', function () {
+        if (syncing) return;
+        textInput.value = nativeInput.value ? App.Dates.formatDatePT(nativeInput.value) : '';
+      });
+
+      nativeInput.addEventListener('focus', function () {
+        textInput.focus();
+      });
+
+      pickerBtn.addEventListener('click', function () {
+        if (nativeInput.disabled) return;
+        if (typeof nativeInput.showPicker === 'function') {
+          try {
+            nativeInput.showPicker();
+            return;
+          } catch (err) {}
+        }
+        nativeInput.focus();
+        nativeInput.click();
+      });
+    });
+  }
+
+  function parseSemver(ver) {
+    var clean = String(ver || '').trim().replace(/^v/i, '').split('-')[0];
+    var parts = clean.split('.').map(function (p) {
+      var n = parseInt(p, 10);
+      return isFinite(n) && n >= 0 ? n : 0;
+    });
+    return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+  }
+
+  function compareSemver(a, b) {
+    var pa = parseSemver(a);
+    var pb = parseSemver(b);
+    for (var i = 0; i < 3; i++) {
+      if (pa[i] > pb[i]) return 1;
+      if (pa[i] < pb[i]) return -1;
+    }
+    return 0;
+  }
+
+  function showUpdateBanner(newVersion, releaseUrl) {
+    if (!newVersion) return;
+    var main = document.getElementById('main-content');
+    var parent = main ? main.parentNode : null;
+    if (!parent) return;
+
+    var existing = document.getElementById('app-update-banner');
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+
+    var banner = document.createElement('div');
+    banner.id = 'app-update-banner';
+    banner.className = 'update-banner no-print';
+    banner.setAttribute('role', 'status');
+
+    var repo = (App.CONFIG && App.CONFIG.GITHUB_REPO) || 'lspinhia/Gestao-Pessoas-MI';
+    var cleanVer = String(newVersion).trim().replace(/^v/i, '');
+    var safeVer = App.escapeHtml(cleanVer);
+    var currVer = App.escapeHtml((App.CONFIG && App.CONFIG.APP_VERSION) || '');
+    var installerUrl = App.escapeHtml('https://github.com/' + repo + '/releases/download/v' + cleanVer + '/Gestao-de-Pessoas-MI-Setup-' + cleanVer + '.exe');
+    var portableUrl = App.escapeHtml('https://github.com/' + repo + '/releases/latest/download/Gestao-de-Pessoas-MI-Portable.exe');
+    var safeReleaseUrl = releaseUrl && /^https?:\/\//i.test(releaseUrl)
+      ? App.escapeHtml(releaseUrl)
+      : App.escapeHtml('https://github.com/' + repo + '/releases/latest');
+
+    banner.innerHTML = (
+      '<div class="update-banner-text">' +
+      '  <strong>Nova versão v' + safeVer + ' disponível</strong>' +
+      (currVer ? ' <span>(versão atual: v' + currVer + ')</span>' : '') +
+      '</div>' +
+      '<div class="update-banner-actions">' +
+      '  <a class="btn btn-primary btn-xs" id="update-banner-installer" href="' + installerUrl + '" target="_blank" rel="noopener noreferrer">Descarregar Instalador (v' + safeVer + ')</a>' +
+      '  <a class="btn btn-secondary btn-xs" id="update-banner-portable" href="' + portableUrl + '" target="_blank" rel="noopener noreferrer">Descarregar Portátil</a>' +
+      '  <a class="btn btn-ghost btn-xs" id="update-banner-release" href="' + safeReleaseUrl + '" target="_blank" rel="noopener noreferrer">Ver Release</a>' +
+      '  <button type="button" class="btn btn-ghost btn-xs" id="btn-dismiss-update-banner" aria-label="Dispensar aviso">✕</button>' +
+      '</div>'
+    );
+
+    parent.insertBefore(banner, main);
+    var dismissBtn = document.getElementById('btn-dismiss-update-banner');
+    if (dismissBtn) {
+      dismissBtn.addEventListener('click', function () {
+        if (banner.parentNode) banner.parentNode.removeChild(banner);
+      });
+    }
+  }
+
+  async function fetchWithTimeout(url, opts, timeoutMs) {
+    if (typeof global.fetch !== 'function') {
+      throw new Error('fetch indisponível');
+    }
+    var controller = typeof global.AbortController === 'function' ? new global.AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs || 6000) : null;
+    try {
+      var fetchOpts = Object.assign({}, opts || {});
+      if (controller) fetchOpts.signal = controller.signal;
+      return await global.fetch(url, fetchOpts);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function checkForUpdates() {
+    var localVersion = (App.CONFIG && App.CONFIG.APP_VERSION) || '1.0.0';
+    var repo = (App.CONFIG && App.CONFIG.GITHUB_REPO) || 'lspinhia/Gestao-Pessoas-MI';
+
+    if (global.navigator && 'serviceWorker' in global.navigator && global.navigator.serviceWorker.getRegistration) {
+      global.navigator.serviceWorker.getRegistration().then(function (reg) {
+        if (reg && typeof reg.update === 'function') reg.update().catch(function () {});
+      }).catch(function () {});
+    }
+
+    var remoteVersion = null;
+    var releaseUrl = 'https://github.com/' + repo + '/releases/latest';
+
+    try {
+      var res = await fetchWithTimeout('https://api.github.com/repos/' + repo + '/releases/latest', {
+        headers: { 'Accept': 'application/vnd.github+json' }
+      }, 6000);
+      if (res && res.ok) {
+        var json = await res.json();
+        if (json && json.tag_name) {
+          remoteVersion = String(json.tag_name).trim().replace(/^v/i, '');
+          if (json.html_url) releaseUrl = json.html_url;
+        }
+      }
+    } catch (err) {}
+
+    if (!remoteVersion) {
+      try {
+        var cfgRes = await fetchWithTimeout('https://lspinhia.github.io/Gestao-Pessoas-MI/js/config.js?t=' + Date.now(), {
+          cache: 'no-store'
+        }, 6000);
+        if (cfgRes && cfgRes.ok) {
+          var txt = await cfgRes.text();
+          var m = txt.match(/APP_VERSION\s*:\s*['"]([^'"]+)['"]/);
+          if (m && m[1]) {
+            remoteVersion = m[1].trim();
+          }
+        }
+      } catch (err2) {}
+    }
+
+    if (!remoteVersion) {
+      return { status: 'error', localVersion: localVersion, remoteVersion: null, releaseUrl: releaseUrl };
+    }
+
+    if (compareSemver(remoteVersion, localVersion) > 0) {
+      showUpdateBanner(remoteVersion, releaseUrl);
+      return { status: 'update', localVersion: localVersion, remoteVersion: remoteVersion, releaseUrl: releaseUrl };
+    }
+
+    return { status: 'up_to_date', localVersion: localVersion, remoteVersion: remoteVersion, releaseUrl: releaseUrl };
+  }
+
+  function isQuickSearchOpen() {
+    var el = document.getElementById('quick-search-root');
+    return !!(el && !el.classList.contains('hidden'));
+  }
+
+  function closeQuickSearch() {
+    var el = document.getElementById('quick-search-root');
+    if (el) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+    }
+  }
+
+  function buildQuickSearchItems(rawQuery) {
+    var q = String(rawQuery || '').trim();
+    var qLow = q.toLowerCase();
+    var items = [];
+    var D = App.Dates;
+
+    // 1. Data direta (dd/mm/aaaa ou yyyy-mm-dd)
+    var parsedIso = null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(q)) parsedIso = q;
+    else if (D && D.parseDatePT) parsedIso = D.parseDatePT(q);
+    if (parsedIso) {
+      items.push({
+        group: 'Data',
+        title: 'Abrir detalhe diário de ' + D.formatDatePT(parsedIso),
+        subtitle: 'Calendários → Vista Diária',
+        run: function () {
+          if (App.Views && App.Views.Calendars) App.Views.Calendars.openDay(parsedIso);
+          App.Router.navigate('calendarios');
+        }
+      });
+    }
+
+    // 2. Pessoas visíveis
+    var members = App.Store && App.Store.getActiveMembers ? App.Store.getActiveMembers() : [];
+    members.filter(function (m) {
+      if (!qLow) return true;
+      var hay = (App.formatMemberName(m) + ' ' + m.sector + ' ' + m.category + ' ' + (m.email || '') + ' ' + (m.mecanografico || '') + ' ' + (m.omNumber || '') + ' ' + (m.medicalSchool || '') + ' ' + (m.studentNumber || '')).toLowerCase();
+      return hay.indexOf(qLow) >= 0;
+    }).slice(0, qLow ? 8 : 4).forEach(function (m) {
+      items.push({
+        group: 'Pessoa',
+        title: App.formatMemberName(m),
+        subtitle: m.sector + ' · ' + m.category + ' → Abrir Lista de ausências',
+        run: function () {
+          if (App.Views && App.Views.Calendars && App.Views.Calendars.openMemberList) {
+            App.Views.Calendars.openMemberList(m.id);
+          }
+          App.Router.navigate('calendarios');
+        }
+      });
+    });
+
+    // 3. Separadores e sub-vistas
+    var navTargets = [
+      { title: 'Calendários · Anual', subtitle: 'Mapa de calor e linha temporal', subView: 'anual', route: 'calendarios' },
+      { title: 'Calendários · Mensal', subtitle: 'Grelha mensal clássica', subView: 'mensal', route: 'calendarios' },
+      { title: 'Calendários · Mensal (Resumo)', subtitle: 'Matriz por pessoa e resumo FTE', subView: 'mensal_resumo', route: 'calendarios' },
+      { title: 'Calendários · Semanal', subtitle: 'Grelha semanal agrupada', subView: 'semanal', route: 'calendarios' },
+      { title: 'Calendários · Diário', subtitle: 'Presentes vs Ausentes do dia', subView: 'diario', route: 'calendarios' },
+      { title: 'Calendários · Lista', subtitle: 'Tabela pesquisável e exportações', subView: 'lista', route: 'calendarios' },
+      { title: 'Aprovações & Auditoria', subtitle: 'Pedidos pendentes e registo de alterações', route: 'aprovacoes', perm: 'approvals' },
+      { title: 'Análises', subtitle: 'Indicadores e saldo de férias', route: 'analises' },
+      { id: 'internos', title: 'Internos (IFE/IFG)', subtitle: 'Lista, estágios, avaliações e mapa temporal', route: 'internos', perm: 'interns' },
+      { title: 'Alunos', subtitle: 'Lista, avaliações e mapa temporal de permanências', route: 'alunos', perm: 'students' },
+      { title: 'Equipa', subtitle: 'Membros, sectores e importação XLSX', route: 'equipa' },
+      { title: 'Definições & Cloud', subtitle: 'Aparência, cobertura, feriados e Supabase', route: 'definicoes' },
+      { title: 'Acerca & Manual', subtitle: 'Versão, downloads Desktop e manual PDF', route: 'acerca' }
+    ];
+    navTargets.forEach(function (t) {
+      if (t.perm === 'approvals' && !App.Store.Permissions.canViewApprovalsTab()) return;
+      if (t.perm === 'interns' && !App.Store.Permissions.canViewInternsTab()) return;
+      if (t.perm === 'students' && !App.Store.Permissions.canViewStudentsTab()) return;
+      if (qLow && (t.title + ' ' + t.subtitle).toLowerCase().indexOf(qLow) < 0) return;
+      items.push({
+        group: 'Navegação',
+        title: t.title,
+        subtitle: t.subtitle,
+        run: function () {
+          if (t.subView && App.Views && App.Views.Calendars && App.Views.Calendars.setSubView) {
+            App.Views.Calendars.setSubView(t.subView);
+          }
+          App.Router.navigate(t.route);
+        }
+      });
+    });
+
+    // 4. Ausências (quando existe pesquisa textual)
+    if (qLow.length >= 2) {
+      var absList = (App.Store && App.Store.getState && App.Store.getState().absences) || [];
+      var absMatches = 0;
+      for (var i = 0; i < absList.length && absMatches < 6; i++) {
+        var ab = absList[i];
+        if (!App.Store.Permissions.canViewAbsence(ab)) continue;
+        var mem = App.Store.getMemberById(ab.memberId);
+        if (!mem) continue;
+        var hay = (App.formatMemberName(mem) + ' ' + ab.reason + ' ' + (ab.notes || '') + ' ' + ab.status).toLowerCase();
+        if (hay.indexOf(qLow) < 0) continue;
+        absMatches += 1;
+        (function (absenceObj, memberObj) {
+          items.push({
+            group: 'Ausência',
+            title: App.formatMemberName(memberObj) + ' · ' + absenceObj.reason,
+            subtitle: D.formatDatePT(absenceObj.startDate) + ' a ' + D.formatDatePT(absenceObj.endDate) + ' (' + absenceObj.status + ')',
+            run: function () {
+              App.Modals.openAbsenceModal({ absenceId: absenceObj.id });
+            }
+          });
+        })(ab, mem);
+      }
+    }
+
+    return items.slice(0, 14);
+  }
+
+  function openQuickSearch(initialQuery) {
+    var root = document.getElementById('quick-search-root');
+    if (!root && document.body) {
+      root = document.createElement('div');
+      root.id = 'quick-search-root';
+      root.className = 'modal-root dialog-root hidden';
+      root.setAttribute('role', 'dialog');
+      root.setAttribute('aria-modal', 'true');
+      document.body.appendChild(root);
+    }
+    if (!root) return;
+
+    var selectedIdx = 0;
+    var currentItems = [];
+
+    root.innerHTML = (
+      '<div class="modal-card quick-search-card">' +
+      '  <div class="quick-search-head">' +
+      '    <input type="search" class="input" id="quick-search-input" placeholder="Pesquisar pessoa, vista, razão ou data (dd/mm/aaaa)..." autocomplete="off" value="' + App.escapeHtml(initialQuery || '') + '" />' +
+      '    <button type="button" class="btn btn-ghost btn-sm" id="quick-search-close">Esc</button>' +
+      '  </div>' +
+      '  <div class="quick-search-results" id="quick-search-results"></div>' +
+      '  <div class="quick-search-foot"><span>↑↓ navegar · Enter abrir · Esc fechar</span></div>' +
+      '</div>'
+    );
+    root.classList.remove('hidden');
+
+    var inp = root.querySelector('#quick-search-input');
+    var listEl = root.querySelector('#quick-search-results');
+
+    function renderResults() {
+      currentItems = buildQuickSearchItems(inp.value);
+      if (selectedIdx >= currentItems.length) selectedIdx = Math.max(0, currentItems.length - 1);
+      if (currentItems.length === 0) {
+        listEl.innerHTML = '<div class="empty-state" style="padding:20px;">Sem resultados para "' + App.escapeHtml(inp.value) + '".</div>';
+        return;
+      }
+      listEl.innerHTML = currentItems.map(function (it, idx) {
+        return (
+          '<button type="button" class="quick-search-item' + (idx === selectedIdx ? ' active' : '') + '" data-qs-idx="' + idx + '">' +
+          '  <span class="quick-search-main"><strong>' + App.escapeHtml(it.title) + '</strong><small>' + App.escapeHtml(it.subtitle) + '</small></span>' +
+          '  <span class="badge badge-sector">' + App.escapeHtml(it.group) + '</span>' +
+          '</button>'
+        );
+      }).join('');
+      listEl.querySelectorAll('[data-qs-idx]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var idx = Number(btn.getAttribute('data-qs-idx'));
+          var chosen = currentItems[idx];
+          closeQuickSearch();
+          if (chosen && typeof chosen.run === 'function') chosen.run();
+        });
+      });
+    }
+
+    inp.addEventListener('input', function () {
+      selectedIdx = 0;
+      renderResults();
+    });
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (currentItems.length > 0) selectedIdx = (selectedIdx + 1) % currentItems.length;
+        renderResults();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (currentItems.length > 0) selectedIdx = (selectedIdx - 1 + currentItems.length) % currentItems.length;
+        renderResults();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        var chosen = currentItems[selectedIdx];
+        if (chosen && typeof chosen.run === 'function') {
+          closeQuickSearch();
+          chosen.run();
+        }
+      }
+    });
+
+    root.querySelector('#quick-search-close').addEventListener('click', closeQuickSearch);
+    root.onclick = function (e) { if (e.target === root) closeQuickSearch(); };
+    renderResults();
+    setTimeout(function () { if (inp && inp.focus) inp.focus(); }, 0);
+  }
+
+  App.UI = {
+    toast: toast,
+    getTheme: getTheme,
+    setTheme: applyTheme,
+    getPalette: getPalette,
+    setPalette: applyPalette,
+    getFont: getFont,
+    setFont: applyFont,
+    enhanceDateInputs: enhanceDateInputs,
+    compareSemver: compareSemver,
+    showUpdateBanner: showUpdateBanner,
+    checkForUpdates: checkForUpdates,
+    openQuickSearch: openQuickSearch,
+    closeQuickSearch: closeQuickSearch
+  };
+
+  function updateChrome() {
+    var state = App.Store.getState();
+    var user = App.Store.getCurrentUser();
+    var roleMeta = App.CONFIG.ROLES[user.role] || App.CONFIG.ROLES.consulta;
+
+    // Título
+    var meta = ROUTE_META[currentRoute] || ROUTE_META.calendarios;
+    document.getElementById('page-title').textContent = meta.title;
+    document.getElementById('page-subtitle').textContent = meta.subtitle;
+
+    // Nav ativa e badge de pendentes
+    var hasAccess = App.Store.Permissions.hasAppAccess();
+    document.querySelectorAll('#sidebar-nav .nav-item').forEach(function (btn) {
+      var r = btn.getAttribute('data-route');
+      btn.classList.toggle('active', r === currentRoute);
+      if (!hasAccess) {
+        btn.classList.add('hidden');
+        return;
+      }
+      if (r === 'aprovacoes') {
+        btn.classList.toggle('hidden', !App.Store.Permissions.canViewApprovalsTab());
+      } else if (r === 'internos') {
+        btn.classList.toggle('hidden', !App.Store.Permissions.canViewInternsTab());
+      } else if (r === 'alunos') {
+        btn.classList.toggle('hidden', !App.Store.Permissions.canViewStudentsTab());
+      } else {
+        btn.classList.remove('hidden');
+      }
+    });
+
+    var quickSearchBtnEl = document.getElementById('btn-quick-search');
+    if (quickSearchBtnEl) {
+      quickSearchBtnEl.classList.toggle('hidden', !hasAccess);
+    }
+
+    var pendingCount = state.absences.filter(function (a) {
+      return App.Store.Permissions.canApproveAbsence(a);
+    }).length;
+    var badge = document.getElementById('nav-pending-badge');
+    if (pendingCount > 0) {
+      badge.textContent = String(pendingCount);
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+
+    var approvalsLabel = document.getElementById('nav-approvals-label');
+    if (approvalsLabel) {
+      approvalsLabel.textContent = App.isMemberRole(user.role) ? 'Os Meus Pedidos' : 'Aprovações';
+    }
+
+    // Pill do utilizador atual
+    var displayName = App.formatMemberName(user);
+    var roleCls = roleMeta.badgeClass || 'badge-role';
+    var initials = (user.name || 'U').split(' ').filter(Boolean).slice(0, 2).map(function (p) { return p[0]; }).join('').toUpperCase();
+    document.getElementById('current-user-pill').innerHTML = (
+      '<span class="user-avatar">' + App.escapeHtml(initials) + '</span>' +
+      '<span><strong>' + App.escapeHtml(displayName) + '</strong></span>' +
+      '<span class="badge ' + App.escapeHtml(roleCls) + '">' + App.escapeHtml(roleMeta.label) + '</span>'
+    );
+
+    // Botão Nova Ausência
+    var btnNew = document.getElementById('btn-new-absence');
+    var btnNewLabel = document.getElementById('btn-new-absence-label');
+    if (App.Store.Permissions.canCreateAbsence()) {
+      btnNew.classList.remove('hidden');
+      btnNewLabel.textContent = App.isMemberRole(user.role) ? 'Pedir Ausência' : 'Nova Ausência';
+    } else {
+      btnNew.classList.add('hidden');
+    }
+
+    // Indicador Local vs Cloud
+    var modeCard = document.getElementById('mode-status-card');
+    var modeTitle = document.getElementById('mode-title');
+    var modeSub = document.getElementById('mode-subtitle');
+    var cloudAuthBtn = document.getElementById('btn-cloud-auth');
+    var demoBox = document.getElementById('demo-role-box');
+
+    if (state.mode === 'cloud') {
+      modeCard.classList.add('cloud');
+      modeTitle.textContent = 'Cloud Sincronizada';
+      modeSub.textContent = state.cloudUser ? state.cloudUser.email : 'Supabase ativo';
+      cloudAuthBtn.classList.add('hidden');
+      if (demoBox) demoBox.classList.add('hidden');
+    } else {
+      modeCard.classList.remove('cloud');
+      modeTitle.textContent = 'Modo Local';
+      modeSub.textContent = 'Guardado neste dispositivo';
+      if (demoBox) demoBox.classList.add('hidden');
+      if (App.Cloud.isConfigured()) {
+        cloudAuthBtn.classList.remove('hidden');
+      } else {
+        cloudAuthBtn.classList.add('hidden');
+      }
+
+      var sel = document.getElementById('demo-user-select');
+      if (sel) {
+        var active = App.Store.getActiveMembers();
+        sel.innerHTML = active.map(function (m) {
+          var rLbl = (App.CONFIG.ROLES[m.role] && App.CONFIG.ROLES[m.role].label) || m.role;
+          return '<option value="' + App.escapeHtml(m.id) + '"' + (m.id === user.id ? ' selected' : '') + '>' + App.escapeHtml(App.formatMemberName(m)) + ' — ' + App.escapeHtml(rLbl) + ' (' + App.escapeHtml(m.sector) + ')</option>';
+        }).join('');
+      }
+      var demoDesc = document.getElementById('demo-role-desc');
+      if (demoDesc) demoDesc.textContent = roleMeta.description;
+    }
+  }
+
+  function renderMain() {
+    var main = document.getElementById('main-content');
+    if (!main) return;
+
+    if (!App.Store.Permissions.hasAppAccess()) {
+      updateChrome();
+      var stateNow = App.Store.getState();
+      var isCloudNoAccess = stateNow.mode === 'cloud';
+      main.innerHTML = (
+        '<div class="card" style="max-width:560px;margin:24px auto;">' +
+        '  <div class="card-header"><h3 class="card-title">Sem Acesso à Aplicação</h3><span class="badge badge-role-sem_acesso">Sem Acesso</span></div>' +
+        '  <p style="margin:0 0 12px;color:var(--text-muted);font-size:14px;line-height:1.55;">' +
+        '    A sua conta está configurada com o perfil <strong>Sem Acesso</strong> (ou ainda não foi associada a um membro autorizado pelo Coordenador).' +
+        '  </p>' +
+        (isCloudNoAccess ? '<button type="button" class="btn btn-danger btn-sm" id="btn-no-access-logout">Terminar Sessão Cloud</button>' : '') +
+        '</div>'
+      );
+      var outBtn = main.querySelector('#btn-no-access-logout');
+      if (outBtn) {
+        outBtn.addEventListener('click', async function () {
+          await App.Cloud.signOut();
+          App.Store.deactivateCloud();
+          App.UI.toast('Sessão terminada.', 'info');
+        });
+      }
+      return;
+    }
+
+    if (currentRoute === 'aprovacoes' && !App.Store.Permissions.canViewApprovalsTab()) {
+      currentRoute = 'calendarios';
+    }
+    if (currentRoute === 'internos' && !App.Store.Permissions.canViewInternsTab()) {
+      currentRoute = 'calendarios';
+    }
+    if (currentRoute === 'alunos' && !App.Store.Permissions.canViewStudentsTab()) {
+      currentRoute = 'calendarios';
+    }
+
+    updateChrome();
+
+    var viewModule = App.Views.Calendars;
+    if (currentRoute === 'aprovacoes') viewModule = App.Views.Approvals;
+    else if (currentRoute === 'analises') viewModule = App.Views.Analytics;
+    else if (currentRoute === 'internos') viewModule = App.Views.Interns;
+    else if (currentRoute === 'alunos') viewModule = App.Views.Students;
+    else if (currentRoute === 'equipa') viewModule = App.Views.Team;
+    else if (currentRoute === 'definicoes') viewModule = App.Views.Settings;
+    else if (currentRoute === 'acerca') viewModule = App.Views.About;
+
+    main.innerHTML = viewModule.render();
+    viewModule.bind(main, renderMain);
+    enhanceDateInputs(main);
+  }
+
+  App.Router = {
+    navigate: function (route) {
+      currentRoute = route;
+      renderMain();
+      closeMobileSidebar();
+    },
+    refresh: renderMain
+  };
+
+  function closeMobileSidebar() {
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('sidebar-backdrop').classList.add('hidden');
+  }
+
+  function bindGlobalEvents() {
+    document.querySelectorAll('#sidebar-nav .nav-item').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        App.Router.navigate(btn.getAttribute('data-route'));
+      });
+    });
+
+    document.getElementById('btn-new-absence').addEventListener('click', function () {
+      App.Modals.openAbsenceModal({});
+    });
+
+    document.getElementById('btn-cloud-auth').addEventListener('click', function () {
+      App.Modals.openAuthModal();
+    });
+
+    document.getElementById('btn-theme-toggle').addEventListener('click', toggleTheme);
+
+    var quickSearchBtn = document.getElementById('btn-quick-search');
+    if (quickSearchBtn) {
+      quickSearchBtn.addEventListener('click', function () {
+        openQuickSearch('');
+      });
+    }
+
+    var demoUserSel = document.getElementById('demo-user-select');
+    if (demoUserSel) {
+      demoUserSel.addEventListener('change', function (e) {
+        App.Store.setDemoUser(e.target.value);
+      });
+    }
+
+    document.getElementById('btn-open-sidebar').addEventListener('click', function () {
+      document.getElementById('sidebar').classList.add('open');
+      document.getElementById('sidebar-backdrop').classList.remove('hidden');
+    });
+
+    document.getElementById('btn-toggle-sidebar').addEventListener('click', closeMobileSidebar);
+    document.getElementById('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
+
+    document.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+        e.preventDefault();
+        if (isQuickSearchOpen()) closeQuickSearch();
+        else openQuickSearch('');
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (App.Modals && typeof App.Modals.isDialogOpen === 'function' && App.Modals.isDialogOpen()) {
+          App.Modals.closeDialog();
+        } else if (isQuickSearchOpen()) {
+          closeQuickSearch();
+        } else if (App.Modals && typeof App.Modals.closeModal === 'function') {
+          App.Modals.closeModal();
+        }
+      }
+    });
+
+    document.addEventListener('click', function (e) {
+      var jumpBtn = e.target && e.target.closest ? e.target.closest('[data-jump-member]') : null;
+      if (!jumpBtn) return;
+      e.stopPropagation();
+      var memberId = jumpBtn.getAttribute('data-jump-member');
+      if (!memberId) return;
+      if (App.Views && App.Views.Calendars && typeof App.Views.Calendars.openMemberList === 'function') {
+        App.Views.Calendars.openMemberList(memberId);
+        App.Router.navigate('calendarios');
+      }
+    });
+  }
+
+  function initPWA() {
+    var installBtn = document.getElementById('btn-install-pwa');
+    var deferredPrompt = null;
+
+    global.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (installBtn) installBtn.classList.remove('hidden');
+    });
+
+    if (installBtn) {
+      installBtn.addEventListener('click', async function () {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        try {
+          await deferredPrompt.userChoice;
+        } catch (err) {}
+        deferredPrompt = null;
+        installBtn.classList.add('hidden');
+      });
+    }
+
+    global.addEventListener('appinstalled', function () {
+      deferredPrompt = null;
+      if (installBtn) installBtn.classList.add('hidden');
+    });
+
+    if ('serviceWorker' in navigator && (
+      global.location.protocol === 'https:' ||
+      global.location.hostname === 'localhost' ||
+      global.location.hostname === '127.0.0.1'
+    )) {
+      var hadController = !!navigator.serviceWorker.controller;
+      var swReloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (hadController && !swReloading) {
+          swReloading = true;
+          global.location.reload();
+        }
+      });
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(function (reg) {
+        reg.update().catch(function () {});
+      }).catch(function () {});
+    }
+  }
+
+  function initTooltips() {
+    var tipEl = document.getElementById('app-tooltip');
+    if (!tipEl) {
+      tipEl = document.createElement('div');
+      tipEl.id = 'app-tooltip';
+      tipEl.className = 'app-tooltip';
+      tipEl.setAttribute('role', 'tooltip');
+      tipEl.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(tipEl);
+    }
+
+    var activeTarget = null;
+    var showTimer = null;
+
+    function hideTip() {
+      if (showTimer) {
+        clearTimeout(showTimer);
+        showTimer = null;
+      }
+      activeTarget = null;
+      tipEl.classList.remove('visible');
+      tipEl.setAttribute('aria-hidden', 'true');
+    }
+
+    function positionTip(target) {
+      var rect = target.getBoundingClientRect();
+      tipEl.style.left = '0px';
+      tipEl.style.top = '0px';
+      var tipRect = tipEl.getBoundingClientRect();
+      var margin = 8;
+
+      var left = rect.left + (rect.width / 2) - (tipRect.width / 2);
+      if (left < margin) left = margin;
+      if (left + tipRect.width > global.innerWidth - margin) {
+        left = Math.max(margin, global.innerWidth - tipRect.width - margin);
+      }
+
+      var top = rect.top - tipRect.height - 8;
+      if (top < margin) {
+        top = rect.bottom + 8;
+      }
+      if (top + tipRect.height > global.innerHeight - margin) {
+        top = Math.max(margin, global.innerHeight - tipRect.height - margin);
+      }
+
+      tipEl.style.left = Math.round(left) + 'px';
+      tipEl.style.top = Math.round(top) + 'px';
+    }
+
+    function scheduleTip(target) {
+      var text = target.getAttribute('data-tooltip');
+      if (!text) return;
+      if (showTimer) clearTimeout(showTimer);
+      activeTarget = target;
+      showTimer = setTimeout(function () {
+        if (activeTarget !== target || !document.body.contains(target)) return;
+        tipEl.textContent = text;
+        tipEl.classList.add('visible');
+        tipEl.setAttribute('aria-hidden', 'false');
+        positionTip(target);
+      }, 140);
+    }
+
+    document.addEventListener('mouseover', function (e) {
+      var target = e.target && e.target.closest ? e.target.closest('[data-tooltip]') : null;
+      if (!target) {
+        if (activeTarget) hideTip();
+        return;
+      }
+      if (target !== activeTarget) {
+        scheduleTip(target);
+      }
+    });
+
+    document.addEventListener('mouseout', function (e) {
+      if (!activeTarget) return;
+      var related = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('[data-tooltip]') : null;
+      if (related !== activeTarget) {
+        hideTip();
+      }
+    });
+
+    document.addEventListener('focusin', function (e) {
+      var target = e.target && e.target.closest ? e.target.closest('[data-tooltip]') : null;
+      if (target) scheduleTip(target);
+    });
+
+    document.addEventListener('focusout', hideTip);
+    document.addEventListener('mousedown', hideTip);
+    document.addEventListener('scroll', hideTip, true);
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    initTheme();
+    initPalette();
+    initFont();
+    var footerEl = document.getElementById('app-footer-text');
+    if (footerEl && App.getCopyrightText) {
+      footerEl.textContent = App.getCopyrightText();
+    }
+    bindGlobalEvents();
+    initPWA();
+    initTooltips();
+    App.Store.subscribe(renderMain);
+    if (App.Cloud && typeof App.Cloud.setRecoveryHandler === 'function') {
+      App.Cloud.setRecoveryHandler(function () {
+        if (App.Cloud.consumeRecoveryRedirect()) App.Modals.openPasswordRecoveryModal();
+      });
+    }
+    Promise.resolve(App.Store.init()).then(function () {
+      if (App.Cloud && typeof App.Cloud.consumeRecoveryRedirect === 'function' && App.Cloud.consumeRecoveryRedirect()) {
+        App.Modals.openPasswordRecoveryModal();
+        return;
+      }
+      if (App.Store.isCloudProfileLinked && !App.Store.isCloudProfileLinked()) {
+        toast('Esta conta não está associada a nenhum membro ativo da equipa. Peça ao Coordenador que confirme o seu email na aba Equipa.', 'warning', 12000);
+      }
+    }).catch(function () {});
+  });
+})(window);

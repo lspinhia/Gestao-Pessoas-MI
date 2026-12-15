@@ -1,0 +1,90 @@
+'use strict';
+
+var CACHE_PREFIX = 'gestao-pessoas-mi-';
+var CACHE_NAME = 'gestao-pessoas-mi-v1';
+var PRECACHE_URLS = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './css/styles.css',
+  './js/config.js',
+  './js/holidays.js',
+  './js/seed.js',
+  './js/supabase-client.js',
+  './js/store.js',
+  './js/backup.js',
+  './js/charts.js',
+  './js/pdf-export.js',
+  './js/xlsx-export.js',
+  './js/ics-export.js',
+  './js/manual.js',
+  './js/views/calendars.js',
+  './js/views/analytics.js',
+  './js/views/internos.js',
+  './js/views/alunos.js',
+  './js/views/management.js',
+  './js/modals.js',
+  './js/app.js',
+  './vendor/jspdf.umd.min.js',
+  './vendor/jspdf.plugin.autotable.min.js',
+  './vendor/exceljs.min.js',
+  './vendor/supabase.umd.min.js',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/banner-topo.png',
+  './icons/areas/area-A.png',
+  './icons/areas/area-B.png',
+  './icons/areas/area-C.png',
+  './icons/areas/area-D.png'
+];
+
+self.addEventListener('install', function (event) {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(function (cache) {
+      return cache.addAll(PRECACHE_URLS);
+    }).then(function () {
+      return self.skipWaiting();
+    })
+  );
+});
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil(
+    caches.keys().then(function (keys) {
+      return Promise.all(
+        keys.filter(function (k) { return k.indexOf(CACHE_PREFIX) === 0 && k !== CACHE_NAME; }).map(function (k) {
+          return caches.delete(k);
+        })
+      );
+    }).then(function () {
+      return self.clients.claim();
+    })
+  );
+});
+
+self.addEventListener('fetch', function (event) {
+  var req = event.request;
+  if (req.method !== 'GET') return;
+
+  var url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  event.respondWith(
+    fetch(req, { cache: 'no-cache' }).then(function (response) {
+      if (response && response.status === 200 && response.type === 'basic') {
+        var clone = response.clone();
+        caches.open(CACHE_NAME).then(function (cache) {
+          cache.put(req, clone);
+        });
+      }
+      return response;
+    }).catch(function () {
+      return caches.match(req).then(function (cached) {
+        if (cached) return cached;
+        if (req.mode === 'navigate') return caches.match('./index.html');
+        return undefined;
+      });
+    })
+  );
+});

@@ -1,0 +1,1992 @@
+(function (global) {
+  'use strict';
+
+  var App = global.App = global.App || {};
+  var D = App.Dates;
+
+  var listeners = [];
+  var state = {
+    mode: 'local', // 'local' | 'cloud'
+    cloudUser: null,
+    members: [],
+    absences: [],
+    internRotations: [],
+    internEvaluations: [],
+    studentEvaluations: [],
+    auditLogs: [],
+    anonMembers: [],
+    anonAbsences: [],
+    coverageRules: [],
+    settings: {
+      customHolidays: [],
+      alertOnlyWorkingDays: true
+    },
+    demoUserId: null
+  };
+
+  function notify() {
+    for (var i = 0; i < listeners.length; i++) {
+      try {
+        listeners[i](state);
+      } catch (e) {
+        console.error('Store listener error:', e);
+      }
+    }
+  }
+
+  function saveLocal() {
+    if (state.mode !== 'local') return;
+    try {
+      global.localStorage.setItem(App.CONFIG.STORAGE_KEY, JSON.stringify({
+        members: state.members,
+        absences: state.absences,
+        internRotations: state.internRotations,
+        internEvaluations: state.internEvaluations,
+        studentEvaluations: state.studentEvaluations,
+        auditLogs: (state.auditLogs || []).slice(0, 300),
+        coverageRules: state.coverageRules,
+        settings: state.settings,
+        demoUserId: state.demoUserId
+      }));
+    } catch (e) {
+      console.error('Erro ao guardar localStorage:', e);
+    }
+  }
+
+  function normalizeMember(m) {
+    var hasExplicitTitle = m.title !== undefined && m.title !== null;
+    var title = hasExplicitTitle ? String(m.title).trim() : '';
+    var name = (m.name || '').trim();
+    if (!hasExplicitTitle) {
+      var prefixes = ['Dr.ª ', 'Dr. ', 'Prof.ª ', 'Prof. ', 'Enf.ª ', 'Enf.º ', 'Aluno(a) '];
+      for (var i = 0; i < prefixes.length; i++) {
+        if (name.indexOf(prefixes[i]) === 0) {
+          title = prefixes[i].trim();
+          name = name.slice(prefixes[i].length).trim();
+          break;
+        }
+      }
+    }
+    var isMedical = App.isMedicalCategory ? App.isMedicalCategory(m.category) : false;
+    var isStudent = App.isStudentCategory ? App.isStudentCategory(m.category) : m.category === 'Aluno';
+    var defaultSchool = (App.CONFIG && App.CONFIG.DEFAULT_MEDICAL_SCHOOL) || 'FMUL';
+    var defaultStudentYear = (App.CONFIG && App.CONFIG.DEFAULT_STUDENT_YEAR) || '6.º Ano';
+    var rawSchool = m.medicalSchool != null ? String(m.medicalSchool).trim() : '';
+    var rawCurricularYear = m.curricularYear != null ? String(m.curricularYear).trim() : '';
+    return Object.assign({}, m, {
+      title: title,
+      name: name,
+      specialty: m.specialty || App.CONFIG.DEFAULT_SPECIALTY,
+      mecanografico: isMedical && m.mecanografico != null ? String(m.mecanografico).trim() : '',
+      omNumber: isMedical && m.omNumber != null ? String(m.omNumber).trim() : '',
+      medicalSchool: isStudent ? (rawSchool || defaultSchool) : '',
+      studentNumber: isStudent && m.studentNumber != null ? String(m.studentNumber).trim() : '',
+      curricularYear: isStudent ? (rawCurricularYear || defaultStudentYear) : '',
+      stayStartDate: m.stayStartDate || null,
+      stayEndDate: m.stayEndDate || null,
+      internYear: m.internYear || '',
+      internStartDate: m.internStartDate || null,
+      tutorId: m.tutorId || null,
+      originService: m.originService || '',
+      trainingNotes: m.trainingNotes || ''
+    });
+  }
+
+  function loadLocal() {
+    try {
+      var raw = global.localStorage.getItem(App.CONFIG.STORAGE_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.members)) {
+          state.members = parsed.members.map(normalizeMember);
+          state.absences = parsed.absences || [];
+          state.internRotations = parsed.internRotations || [];
+          state.internEvaluations = parsed.internEvaluations || [];
+          state.studentEvaluations = parsed.studentEvaluations || [];
+          state.auditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
+          state.coverageRules = parsed.coverageRules || [];
+          state.settings = parsed.settings || { customHolidays: [], alertOnlyWorkingDays: true };
+          state.demoUserId = parsed.demoUserId || (parsed.members[0] && parsed.members[0].id) || null;
+          return true;
+        }
+      }
+    } catch (e) {
+      console.warn('Falha ao ler localStorage, a iniciar base limpa.', e);
+    }
+    var empty = App.createEmptyData();
+    state.members = empty.members;
+    state.absences = empty.absences;
+    state.internRotations = empty.internRotations || [];
+    state.internEvaluations = empty.internEvaluations || [];
+    state.studentEvaluations = empty.studentEvaluations || [];
+    state.auditLogs = [];
+    state.anonMembers = [];
+    state.anonAbsences = [];
+    state.coverageRules = empty.coverageRules;
+    state.settings = empty.settings;
+    state.demoUserId = null;
+    saveLocal();
+    return false;
+  }
+
+  async function init() {
+    loadLocal();
+    if (App.Cloud.isConfigured() && App.Cloud.isSdkAvailable()) {
+      App.Cloud.initClient();
+      try {
+        var session = await App.Cloud.getSession();
+        if (session && session.user) {
+          await activateCloudSession(session.user);
+        }
+      } catch (e) {
+        console.warn('Sessão Supabase indisponível, mantém modo local:', e);
+      }
+    }
+    notify();
+    if (state.mode === 'local' && App.Backup && typeof App.Backup.maybeRunWeekly === 'function') {
+      App.Backup.maybeRunWeekly();
+    }
+  }
+
+  async function activateCloudSession(user) {
+    state.mode = 'cloud';
+    state.cloudUser = user;
+    try {
+      await App.Cloud.claimProfile();
+    } catch (e) {
+      // Ignorar se já associado ou se não existir
+    }
+    await refreshFromCloud();
+    // Conta autenticada mas sem membro ativo associado (email não registado, inativo ou Sem Acesso).
+    state.cloudProfileLinked = state.members.some(function (m) {
+      return m.userId === user.id && m.active !== false && m.role !== 'sem_acesso';
+    });
+    App.Cloud.subscribeRealtime(function () {
+      refreshFromCloud();
+    });
+    if (App.Backup && typeof App.Backup.maybeRunWeekly === 'function') {
+      App.Backup.maybeRunWeekly();
+    }
+  }
+
+  function isCloudProfileLinked() {
+    return state.mode !== 'cloud' || state.cloudProfileLinked !== false;
+  }
+
+  async function refreshFromCloud() {
+    if (state.mode !== 'cloud') return;
+    var data = await App.Cloud.fetchAllData();
+    state.members = (data.members || []).map(normalizeMember);
+    state.absences = data.absences;
+    state.internRotations = data.internRotations || [];
+    state.internEvaluations = data.internEvaluations || [];
+    state.studentEvaluations = data.studentEvaluations || [];
+    state.auditLogs = Array.isArray(data.auditLogs) ? data.auditLogs : [];
+    state.anonMembers = data.anonMembers || [];
+    state.anonAbsences = data.anonAbsences || [];
+    state.coverageRules = data.coverageRules;
+    state.settings = data.settings;
+    notify();
+  }
+
+  function deactivateCloud() {
+    App.Cloud.unsubscribeRealtime();
+    state.mode = 'local';
+    state.cloudUser = null;
+    state.cloudProfileLinked = null;
+    state.anonMembers = [];
+    state.anonAbsences = [];
+    loadLocal();
+    notify();
+  }
+
+  function getCurrentUser() {
+    if (state.mode === 'cloud' && state.cloudUser) {
+      var byUid = state.members.find(function (m) { return m.userId === state.cloudUser.id; });
+      if (byUid) return byUid;
+      var email = (state.cloudUser.email || '').toLowerCase();
+      var byEmail = state.members.find(function (m) { return (m.email || '').toLowerCase() === email; });
+      if (byEmail) return byEmail;
+      return {
+        id: 'cloud-guest',
+        name: state.cloudUser.email || 'Utilizador',
+        email: state.cloudUser.email || '',
+        sector: '',
+        category: 'Outro',
+        role: 'sem_acesso',
+        vacationQuota: 0,
+        active: true
+      };
+    }
+    return state.members.find(function (m) { return m.id === state.demoUserId; }) ||
+      state.members[0] ||
+      { id: 'local-coord', title: '', name: 'Coordenador', email: '', sector: 'Coordenação', category: 'Especialista', role: 'coordenador', vacationQuota: 22, active: true };
+  }
+
+  function setDemoUser(memberId) {
+    state.demoUserId = memberId;
+    saveLocal();
+    notify();
+  }
+
+  function getMemberById(id) {
+    return state.members.find(function (m) { return m.id === id; }) || null;
+  }
+
+  function recordAudit(action, entityType, entityId, sector, summary) {
+    var actor = getCurrentUser();
+    var actorId = actor && actor.id && actor.id !== 'local-coord' && actor.id !== 'cloud-guest' ? actor.id : null;
+    var entry = {
+      id: App.uuid(),
+      createdAt: new Date().toISOString(),
+      actorId: actorId,
+      actorName: actor ? App.formatMemberName(actor) : 'Sistema',
+      actorRole: actor ? (actor.role || '') : '',
+      sector: sector || (actor ? actor.sector : '') || '',
+      action: action,
+      entityType: entityType,
+      entityId: entityId || null,
+      summary: summary || ''
+    };
+    state.auditLogs = state.auditLogs || [];
+    state.auditLogs.unshift(entry);
+    if (state.auditLogs.length > 300) {
+      state.auditLogs = state.auditLogs.slice(0, 300);
+    }
+    if (state.mode === 'cloud' && App.Cloud && typeof App.Cloud.insertAuditLog === 'function') {
+      App.Cloud.insertAuditLog(entry).catch(function () {});
+    }
+    return entry;
+  }
+
+  function getActiveMembers() {
+    return state.members.filter(function (m) {
+      return m.active !== false && Permissions.canViewMember(m);
+    });
+  }
+
+  function getAggregateActiveMembers() {
+    if (!Permissions.hasAppAccess()) return [];
+    var user = getCurrentUser();
+    var visible = getActiveMembers();
+    if (state.mode === 'cloud') {
+      var anon = (state.anonMembers || []).filter(function (m) {
+        return m && m.active !== false && Permissions.canViewSector(m.sector);
+      });
+      return visible.concat(anon);
+    }
+    if (user.role === 'membro') {
+      var localAnon = state.members.filter(function (m) {
+        return m && m.active !== false && m.role !== 'coordenador' && m.sector === user.sector && m.id !== user.id;
+      }).map(function (m) {
+        return {
+          id: m.id,
+          sector: m.sector,
+          category: m.category,
+          stayStartDate: m.stayStartDate || null,
+          stayEndDate: m.stayEndDate || null,
+          active: true,
+          isAnonymous: true
+        };
+      });
+      return visible.concat(localAnon);
+    }
+    return visible;
+  }
+
+  function getAggregateAbsencePool() {
+    if (!Permissions.hasAppAccess()) return [];
+    var user = getCurrentUser();
+    if (state.mode === 'cloud') {
+      return state.absences.concat(state.anonAbsences || []);
+    }
+    if (user.role !== 'membro') {
+      return state.absences;
+    }
+    return state.absences.map(function (a) {
+      if (a.memberId === user.id) return a;
+      var col = getMemberById(a.memberId);
+      if (col && col.active !== false && col.role !== 'coordenador' && col.sector === user.sector) {
+        return Object.assign({}, a, { isAnonymous: true });
+      }
+      return a;
+    });
+  }
+
+  // Motor de Permissões
+  var Permissions = {
+    hasAppAccess: function () {
+      var role = getCurrentUser().role;
+      return !!role && !App.isNoAccessRole(role);
+    },
+    canViewSector: function (sectorId) {
+      if (!Permissions.hasAppAccess()) return false;
+      var user = getCurrentUser();
+      if (user.role === 'coordenador') return true;
+      return !!sectorId && sectorId === user.sector;
+    },
+    getVisibleSectors: function () {
+      if (!Permissions.hasAppAccess()) return [];
+      var user = getCurrentUser();
+      if (user.role === 'coordenador') return App.CONFIG.SECTORS.slice();
+      return App.CONFIG.SECTORS.filter(function (s) { return s.id === user.sector; });
+    },
+    canViewMember: function (member) {
+      if (!member || member.isAnonymous || !Permissions.hasAppAccess()) return false;
+      var user = getCurrentUser();
+      if (user.role === 'coordenador') return true;
+      if (member.role === 'coordenador' || member.sector !== user.sector) return false;
+      if (user.role === 'gestor_sector' || user.role === 'consulta' || user.role === 'membro_plus') return true;
+      if (user.role === 'membro') return member.id === user.id;
+      return false;
+    },
+    canViewAbsence: function (absence) {
+      if (!absence) return false;
+      if (absence.isAnonymous) return false;
+      return Permissions.canViewMember(getMemberById(absence.memberId));
+    },
+    canManageTeam: function () {
+      return getCurrentUser().role === 'coordenador';
+    },
+    canManageSettings: function () {
+      return getCurrentUser().role === 'coordenador';
+    },
+    canCreateAbsence: function () {
+      if (!Permissions.hasAppAccess()) return false;
+      var role = getCurrentUser().role;
+      return role === 'coordenador' || role === 'gestor_sector' || App.isMemberRole(role);
+    },
+    canCreateForMember: function (targetMemberId) {
+      var user = getCurrentUser();
+      if (user.role === 'coordenador') return true;
+      if (user.role === 'gestor_sector') {
+        var m = getMemberById(targetMemberId);
+        return !!(m && m.role !== 'coordenador' && m.sector === user.sector);
+      }
+      if (App.isMemberRole(user.role)) {
+        return targetMemberId === user.id;
+      }
+      return false;
+    },
+    canEditAbsence: function (absence) {
+      var user = getCurrentUser();
+      if (!absence || absence.isAnonymous) return false;
+      if (user.role === 'coordenador') return true;
+      if (user.role === 'gestor_sector') {
+        var m = getMemberById(absence.memberId);
+        return !!(m && m.role !== 'coordenador' && m.sector === user.sector);
+      }
+      if (App.isMemberRole(user.role)) {
+        return absence.memberId === user.id && absence.status === 'pendente';
+      }
+      return false;
+    },
+    canDeleteAbsence: function (absence) {
+      return Permissions.canEditAbsence(absence);
+    },
+    canApproveAbsence: function (absence) {
+      var user = getCurrentUser();
+      if (!absence || absence.isAnonymous || absence.status !== 'pendente') return false;
+      if (user.role === 'coordenador') return true;
+      if (user.role === 'gestor_sector') {
+        var m = getMemberById(absence.memberId);
+        // Gestor de sector aprova membros do seu sector (exceto coordenadores; pedidos do próprio vão ao coordenador)
+        return !!(m && m.role !== 'coordenador' && m.sector === user.sector && m.id !== user.id);
+      }
+      return false;
+    },
+    canViewApprovalsTab: function () {
+      if (!Permissions.hasAppAccess()) return false;
+      var role = getCurrentUser().role;
+      return role !== 'consulta';
+    },
+    canViewInternsTab: function () {
+      if (!Permissions.hasAppAccess()) return false;
+      var role = getCurrentUser().role;
+      return role !== 'membro';
+    },
+    canManageInterns: function () {
+      return getCurrentUser().role === 'coordenador';
+    },
+    canViewStudentsTab: function () {
+      if (!Permissions.hasAppAccess()) return false;
+      var role = getCurrentUser().role;
+      return role !== 'membro';
+    },
+    canManageStudents: function () {
+      return getCurrentUser().role === 'coordenador';
+    },
+    canManageStudentEvaluation: function (memberId) {
+      return Permissions.canManageRotation(memberId);
+    },
+    canManageRotation: function (memberId) {
+      var user = getCurrentUser();
+      if (user.role === 'coordenador') return true;
+      if (user.role === 'gestor_sector') {
+        var m = getMemberById(memberId);
+        return !!(m && m.role !== 'coordenador' && m.sector === user.sector);
+      }
+      return false;
+    },
+    canManageEvaluation: function (memberId) {
+      return Permissions.canManageRotation(memberId);
+    },
+    getAllowedTargetMembers: function () {
+      var user = getCurrentUser();
+      var active = getActiveMembers();
+      if (user.role === 'coordenador') return active;
+      if (user.role === 'gestor_sector') {
+        return active.filter(function (m) { return m.role !== 'coordenador' && m.sector === user.sector; });
+      }
+      if (App.isMemberRole(user.role)) {
+        return active.filter(function (m) { return m.id === user.id; });
+      }
+      return [];
+    }
+  };
+
+  // Mutações
+  async function saveAbsence(payload) {
+    var user = getCurrentUser();
+    var isNew = !payload.id;
+    if (isNew && !Permissions.canCreateForMember(payload.memberId)) {
+      throw new Error('Sem permissão para registar ausência para este membro.');
+    }
+    if (!isNew) {
+      var existing = state.absences.find(function (a) { return a.id === payload.id; });
+      if (!existing || !Permissions.canEditAbsence(existing)) {
+        throw new Error('Sem permissão para editar esta ausência.');
+      }
+    }
+    if (!payload.startDate || !payload.endDate || payload.startDate > payload.endDate) {
+      throw new Error('O intervalo de datas é inválido.');
+    }
+
+    var targetMember = getMemberById(payload.memberId);
+    var status = payload.status;
+    if (isNew) {
+      if (user.role === 'coordenador') {
+        status = payload.status || 'aprovada';
+      } else if (user.role === 'gestor_sector') {
+        status = (targetMember && targetMember.id !== user.id && targetMember.sector === user.sector)
+          ? (payload.status || 'aprovada')
+          : 'pendente';
+      } else {
+        status = 'pendente';
+      }
+    } else if (App.isMemberRole(user.role)) {
+      status = 'pendente';
+    }
+
+    var record = {
+      id: payload.id || App.uuid(),
+      memberId: payload.memberId,
+      startDate: payload.startDate,
+      endDate: payload.endDate,
+      period: payload.period || 'full',
+      reason: payload.reason || 'Férias',
+      status: status,
+      notes: (payload.notes || '').trim(),
+      decisionNote: payload.decisionNote || '',
+      decidedAt: payload.decidedAt || null
+    };
+
+    if (state.mode === 'cloud') {
+      record = await App.Cloud.upsertAbsence(record);
+    }
+
+    var idx = state.absences.findIndex(function (a) { return a.id === record.id; });
+    var wasNew = idx < 0;
+    if (idx >= 0) state.absences[idx] = record;
+    else state.absences.unshift(record);
+
+    var mName = targetMember ? App.formatMemberName(targetMember) : record.memberId;
+    recordAudit(
+      wasNew ? 'criar' : 'editar',
+      'ausencia',
+      record.id,
+      targetMember ? targetMember.sector : '',
+      (wasNew ? 'Nova ausência: ' : 'Ausência atualizada: ') + mName + ' · ' + record.reason + ' (' + D.formatDatePT(record.startDate) + ' a ' + D.formatDatePT(record.endDate) + ', ' + record.status + ')'
+    );
+    saveLocal();
+    notify();
+    return record;
+  }
+
+  async function decideAbsence(id, newStatus, decisionNote) {
+    var existing = state.absences.find(function (a) { return a.id === id; });
+    if (!existing) throw new Error('Registo não encontrado.');
+    if (!Permissions.canApproveAbsence(existing)) {
+      throw new Error('Sem permissão para aprovar/rejeitar este pedido.');
+    }
+    var updated = Object.assign({}, existing, {
+      status: newStatus,
+      decisionNote: (decisionNote || '').trim(),
+      decidedAt: new Date().toISOString()
+    });
+    if (state.mode === 'cloud') {
+      updated = await App.Cloud.upsertAbsence(updated);
+    }
+    var idx = state.absences.findIndex(function (a) { return a.id === id; });
+    if (idx >= 0) state.absences[idx] = updated;
+    var decMember = getMemberById(updated.memberId);
+    recordAudit(
+      newStatus === 'aprovada' ? 'aprovar' : 'rejeitar',
+      'ausencia',
+      updated.id,
+      decMember ? decMember.sector : '',
+      (newStatus === 'aprovada' ? 'Aprovada ausência de ' : 'Rejeitada ausência de ') +
+        (decMember ? App.formatMemberName(decMember) : updated.memberId) +
+        ' (' + D.formatDatePT(updated.startDate) + ' a ' + D.formatDatePT(updated.endDate) + ')' +
+        (updated.decisionNote ? ' · Nota: ' + updated.decisionNote : '')
+    );
+    saveLocal();
+    notify();
+    return updated;
+  }
+
+  async function deleteAbsence(id) {
+    var existing = state.absences.find(function (a) { return a.id === id; });
+    if (!existing || !Permissions.canDeleteAbsence(existing)) {
+      throw new Error('Sem permissão para eliminar esta ausência.');
+    }
+    if (state.mode === 'cloud') {
+      await App.Cloud.deleteAbsence(id);
+    }
+    var delMember = getMemberById(existing.memberId);
+    state.absences = state.absences.filter(function (a) { return a.id !== id; });
+    state.internRotations.forEach(function (r) {
+      if (r.absenceId === id) r.absenceId = null;
+    });
+    recordAudit(
+      'eliminar',
+      'ausencia',
+      id,
+      delMember ? delMember.sector : '',
+      'Eliminada ausência de ' + (delMember ? App.formatMemberName(delMember) : existing.memberId) + ' (' + D.formatDatePT(existing.startDate) + ' a ' + D.formatDatePT(existing.endDate) + ')'
+    );
+    saveLocal();
+    notify();
+  }
+
+  async function saveMember(payload) {
+    if (!Permissions.canManageTeam()) {
+      throw new Error('Apenas o Coordenador pode gerir a equipa.');
+    }
+    if (!payload.name || !payload.name.trim()) {
+      throw new Error('O nome é obrigatório.');
+    }
+    var stayStart = payload.stayStartDate ? String(payload.stayStartDate).trim() : null;
+    var stayEnd = payload.stayEndDate ? String(payload.stayEndDate).trim() : null;
+    if (stayStart && stayEnd && stayEnd < stayStart) {
+      throw new Error('A data de fim do período de permanência deve ser igual ou posterior à data de início.');
+    }
+    var prev = payload.id ? state.members.find(function (m) { return m.id === payload.id; }) : null;
+    var record = normalizeMember({
+      id: payload.id || App.uuid(),
+      userId: payload.userId || null,
+      title: payload.title != null ? String(payload.title).trim() : '',
+      name: payload.name.trim(),
+      email: (payload.email || '').trim().toLowerCase(),
+      sector: payload.sector,
+      category: payload.category,
+      specialty: payload.specialty || App.CONFIG.DEFAULT_SPECIALTY,
+      mecanografico: payload.mecanografico !== undefined ? String(payload.mecanografico || '').trim() : (prev ? (prev.mecanografico || '') : ''),
+      omNumber: payload.omNumber !== undefined ? String(payload.omNumber || '').trim() : (prev ? (prev.omNumber || '') : ''),
+      medicalSchool: payload.medicalSchool !== undefined ? String(payload.medicalSchool || '').trim() : (prev ? (prev.medicalSchool || '') : ''),
+      studentNumber: payload.studentNumber !== undefined ? String(payload.studentNumber || '').trim() : (prev ? (prev.studentNumber || '') : ''),
+      curricularYear: payload.curricularYear !== undefined ? String(payload.curricularYear || '').trim() : (prev ? (prev.curricularYear || '') : ''),
+      role: payload.role || 'membro',
+      vacationQuota: Number(payload.vacationQuota != null ? payload.vacationQuota : 22),
+      stayStartDate: stayStart || null,
+      stayEndDate: stayEnd || null,
+      internYear: payload.internYear !== undefined ? String(payload.internYear || '').trim() : (prev ? prev.internYear : ''),
+      internStartDate: payload.internStartDate !== undefined ? (payload.internStartDate || null) : (prev ? prev.internStartDate : null),
+      tutorId: payload.tutorId !== undefined ? (payload.tutorId || null) : (prev ? prev.tutorId : null),
+      originService: payload.originService !== undefined ? String(payload.originService || '').trim() : (prev ? prev.originService : ''),
+      trainingNotes: payload.trainingNotes !== undefined ? String(payload.trainingNotes || '').trim() : (prev ? prev.trainingNotes : ''),
+      active: payload.active !== false
+    });
+    if (state.mode === 'cloud') {
+      record = normalizeMember(await App.Cloud.upsertMember(record));
+    }
+    var idx = state.members.findIndex(function (m) { return m.id === record.id; });
+    var wasNew = idx < 0;
+    if (idx >= 0) state.members[idx] = record;
+    else state.members.push(record);
+    recordAudit(
+      wasNew ? 'criar' : 'editar',
+      'membro',
+      record.id,
+      record.sector,
+      (wasNew ? 'Novo membro: ' : 'Membro atualizado: ') + App.formatMemberName(record) + ' (' + record.sector + ' · ' + record.category + ')'
+    );
+    saveLocal();
+    notify();
+    return record;
+  }
+
+  async function deleteMember(id) {
+    if (!Permissions.canManageTeam()) {
+      throw new Error('Apenas o Coordenador pode remover elementos da equipa.');
+    }
+    var target = state.members.find(function (m) { return m.id === id; });
+    if (!target) {
+      throw new Error('Elemento não encontrado.');
+    }
+    if (id === getCurrentUser().id) {
+      throw new Error('Não pode remover o seu próprio utilizador ativo.');
+    }
+    if (target.role === 'coordenador') {
+      var otherCoord = state.members.some(function (m) {
+        return m.id !== id && m.active !== false && m.role === 'coordenador';
+      });
+      if (!otherCoord) {
+        throw new Error('Não é possível remover o único Coordenador ativo.');
+      }
+    }
+    if (state.mode === 'cloud') {
+      await App.Cloud.deleteMember(id);
+    }
+    state.members = state.members.filter(function (m) { return m.id !== id; });
+    state.members.forEach(function (m) {
+      if (m.tutorId === id) m.tutorId = null;
+    });
+    state.absences = state.absences.filter(function (a) { return a.memberId !== id; });
+    state.internRotations = state.internRotations.filter(function (r) { return r.memberId !== id; });
+    state.internEvaluations = state.internEvaluations.filter(function (e) { return e.memberId !== id; });
+    state.studentEvaluations = state.studentEvaluations.filter(function (e) { return e.memberId !== id; });
+    if (state.demoUserId === id) {
+      state.demoUserId = (state.members[0] && state.members[0].id) || null;
+    }
+    recordAudit(
+      'eliminar',
+      'membro',
+      id,
+      target.sector,
+      'Removido membro: ' + App.formatMemberName(target) + ' (' + target.sector + ')'
+    );
+    saveLocal();
+    notify();
+  }
+
+  async function saveInternRotation(payload) {
+    if (!payload.memberId || !Permissions.canManageRotation(payload.memberId)) {
+      throw new Error('Sem permissão para gerir estágios deste interno.');
+    }
+    var title = (payload.title || '').trim();
+    if (!title) {
+      throw new Error('O nome/título do estágio é obrigatório.');
+    }
+    if (!payload.startDate || !payload.endDate || payload.endDate < payload.startDate) {
+      throw new Error('O intervalo de datas do estágio é inválido.');
+    }
+    var rotationType = payload.rotationType === 'interno' ? 'interno' : 'externo';
+    var location = (payload.location || '').trim();
+    var notes = (payload.notes || '').trim();
+    var existing = payload.id ? state.internRotations.find(function (r) { return r.id === payload.id; }) : null;
+    var absenceId = existing ? existing.absenceId : null;
+
+    if (rotationType === 'externo') {
+      var existingAbsence = absenceId ? state.absences.find(function (a) { return a.id === absenceId; }) : null;
+      var absRecord = {
+        id: existingAbsence ? existingAbsence.id : App.uuid(),
+        memberId: payload.memberId,
+        startDate: payload.startDate,
+        endDate: payload.endDate,
+        period: 'full',
+        reason: 'Estágio',
+        status: 'aprovada',
+        notes: 'Estágio: ' + title + (location ? ' (' + location + ')' : ''),
+        decisionNote: '',
+        decidedAt: new Date().toISOString()
+      };
+      if (state.mode === 'cloud') {
+        absRecord = await App.Cloud.upsertAbsence(absRecord);
+      }
+      var absIdx = state.absences.findIndex(function (a) { return a.id === absRecord.id; });
+      if (absIdx >= 0) state.absences[absIdx] = absRecord;
+      else state.absences.unshift(absRecord);
+      absenceId = absRecord.id;
+    } else if (absenceId) {
+      var oldAbs = state.absences.find(function (a) { return a.id === absenceId; });
+      if (oldAbs) {
+        if (state.mode === 'cloud') {
+          await App.Cloud.deleteAbsence(absenceId);
+        }
+        state.absences = state.absences.filter(function (a) { return a.id !== absenceId; });
+      }
+      absenceId = null;
+    }
+
+    var rotRecord = {
+      id: payload.id || App.uuid(),
+      memberId: payload.memberId,
+      title: title,
+      location: location,
+      rotationType: rotationType,
+      startDate: payload.startDate,
+      endDate: payload.endDate,
+      absenceId: absenceId || null,
+      notes: notes
+    };
+    if (state.mode === 'cloud') {
+      rotRecord = await App.Cloud.upsertInternRotation(rotRecord);
+    }
+    var rIdx = state.internRotations.findIndex(function (r) { return r.id === rotRecord.id; });
+    var wasNewRot = rIdx < 0;
+    if (rIdx >= 0) state.internRotations[rIdx] = rotRecord;
+    else state.internRotations.unshift(rotRecord);
+
+    var rotMember = getMemberById(rotRecord.memberId);
+    recordAudit(
+      wasNewRot ? 'criar' : 'editar',
+      'estagio',
+      rotRecord.id,
+      rotMember ? rotMember.sector : '',
+      (wasNewRot ? 'Novo estágio (' : 'Estágio atualizado (') + rotRecord.rotationType + '): ' +
+        (rotMember ? App.formatMemberName(rotMember) : rotRecord.memberId) + ' — ' + rotRecord.title +
+        ' (' + D.formatDatePT(rotRecord.startDate) + ' a ' + D.formatDatePT(rotRecord.endDate) + ')'
+    );
+    saveLocal();
+    notify();
+    return rotRecord;
+  }
+
+  async function deleteInternRotation(id) {
+    var existing = state.internRotations.find(function (r) { return r.id === id; });
+    if (!existing) throw new Error('Estágio não encontrado.');
+    if (!Permissions.canManageRotation(existing.memberId)) {
+      throw new Error('Sem permissão para eliminar este estágio.');
+    }
+    if (existing.absenceId) {
+      var linkedAbs = state.absences.find(function (a) { return a.id === existing.absenceId; });
+      if (linkedAbs) {
+        if (state.mode === 'cloud') {
+          await App.Cloud.deleteAbsence(existing.absenceId);
+        }
+        state.absences = state.absences.filter(function (a) { return a.id !== existing.absenceId; });
+      }
+    }
+    if (state.mode === 'cloud') {
+      await App.Cloud.deleteInternRotation(id);
+    }
+    state.internRotations = state.internRotations.filter(function (r) { return r.id !== id; });
+    state.internEvaluations.forEach(function (ev) {
+      if (ev.rotationId === id) ev.rotationId = null;
+    });
+    var delRotMember = getMemberById(existing.memberId);
+    recordAudit(
+      'eliminar',
+      'estagio',
+      id,
+      delRotMember ? delRotMember.sector : '',
+      'Eliminado estágio: ' + (delRotMember ? App.formatMemberName(delRotMember) : existing.memberId) + ' — ' + existing.title
+    );
+    saveLocal();
+    notify();
+  }
+
+  async function saveInternEvaluation(payload) {
+    if (!payload.memberId || !Permissions.canManageEvaluation(payload.memberId)) {
+      throw new Error('Sem permissão para registar avaliações deste interno.');
+    }
+    var member = getMemberById(payload.memberId);
+    if (!member || !App.isInternMember(member)) {
+      throw new Error('O elemento selecionado não é um interno.');
+    }
+    if (!payload.evaluationDate) {
+      throw new Error('A data da avaliação é obrigatória.');
+    }
+    var scoreNum = null;
+    if (payload.score !== null && payload.score !== undefined && String(payload.score).trim() !== '') {
+      var rawScore = String(payload.score).trim().replace(',', '.');
+      scoreNum = Math.round(Number(rawScore) * 10) / 10;
+      if (isNaN(scoreNum) || scoreNum < 1 || scoreNum > 20) {
+        throw new Error('A classificação deve estar entre 1,0 e 20,0 valores.');
+      }
+    }
+
+    var isMI = App.isInternalMedicineIFE(member);
+    var evType = payload.evaluationType;
+    var residencyYear = '';
+    if (isMI) {
+      if (evType !== 'anual' && evType !== 'estagio_externo') {
+        throw new Error('Para IFE de Medicina Interna, selecione Avaliação Anual ou de Estágio Externo.');
+      }
+      residencyYear = (payload.residencyYear || '').trim();
+      if (!residencyYear) {
+        throw new Error('Selecione o ano do internato a que respeita a avaliação.');
+      }
+    } else {
+      evType = 'estagio';
+      residencyYear = '';
+    }
+
+    var record = {
+      id: payload.id || App.uuid(),
+      memberId: payload.memberId,
+      evaluationType: evType,
+      residencyYear: residencyYear,
+      rotationId: payload.rotationId || null,
+      subject: (payload.subject || '').trim(),
+      evaluationDate: payload.evaluationDate,
+      juryMember1: (payload.juryMember1 || '').trim(),
+      juryMember2: (payload.juryMember2 || '').trim(),
+      juryMember3: (payload.juryMember3 || '').trim(),
+      score: scoreNum,
+      notes: (payload.notes || '').trim()
+    };
+
+    if (state.mode === 'cloud') {
+      record = await App.Cloud.upsertInternEvaluation(record);
+    }
+    var idx = state.internEvaluations.findIndex(function (e) { return e.id === record.id; });
+    var wasNewEv = idx < 0;
+    if (idx >= 0) state.internEvaluations[idx] = record;
+    else state.internEvaluations.unshift(record);
+
+    recordAudit(
+      wasNewEv ? 'criar' : 'editar',
+      'avaliacao',
+      record.id,
+      member.sector,
+      (wasNewEv ? 'Nova avaliação: ' : 'Avaliação atualizada: ') + App.formatMemberName(member) + ' (' + D.formatDatePT(record.evaluationDate) + ')'
+    );
+    saveLocal();
+    notify();
+    return record;
+  }
+
+  function normalizeJuryName(name) {
+    return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  function getEvaluationConflicts(candidate) {
+    var date = candidate && candidate.evaluationDate ? String(candidate.evaluationDate).trim() : '';
+    var empty = {
+      date: date,
+      hasSameDay: false,
+      hasJuryConflict: false,
+      sameDayEvaluations: [],
+      juryConflicts: [],
+      sharedJuryNames: []
+    };
+    if (!date) return empty;
+
+    var candJuryMap = {};
+    [candidate.juryMember1, candidate.juryMember2, candidate.juryMember3].forEach(function (j) {
+      var trimmed = String(j || '').trim().replace(/\s+/g, ' ');
+      var norm = normalizeJuryName(trimmed);
+      if (norm && !candJuryMap[norm]) candJuryMap[norm] = trimmed;
+    });
+
+    var sameDayEvaluations = [];
+    var juryConflicts = [];
+    var sharedJuryByNorm = {};
+
+    var allEvaluationsPool = (state.internEvaluations || []).concat(state.studentEvaluations || []);
+    allEvaluationsPool.forEach(function (other) {
+      if (!other || other.evaluationDate !== date) return;
+      if (candidate.id && other.id === candidate.id) return;
+
+      var sharedForOther = [];
+      var seenOtherNorm = {};
+      [other.juryMember1, other.juryMember2, other.juryMember3].forEach(function (j) {
+        var norm = normalizeJuryName(j);
+        if (norm && candJuryMap[norm] && !seenOtherNorm[norm]) {
+          seenOtherNorm[norm] = true;
+          sharedForOther.push(candJuryMap[norm]);
+          if (!sharedJuryByNorm[norm]) sharedJuryByNorm[norm] = candJuryMap[norm];
+        }
+      });
+
+      var m = getMemberById(other.memberId);
+      if (!m || !Permissions.canViewMember(m)) return;
+      var internName = App.formatMemberName(m) + (App.isStudentMember(m) ? ' (Aluno)' : '');
+      var entry = {
+        evaluation: other,
+        internName: internName,
+        sharedJury: sharedForOther
+      };
+      sameDayEvaluations.push(entry);
+      if (sharedForOther.length > 0) {
+        juryConflicts.push(entry);
+      }
+    });
+
+    return {
+      date: date,
+      hasSameDay: sameDayEvaluations.length > 0,
+      hasJuryConflict: juryConflicts.length > 0,
+      sameDayEvaluations: sameDayEvaluations,
+      juryConflicts: juryConflicts,
+      sharedJuryNames: Object.keys(sharedJuryByNorm).map(function (k) { return sharedJuryByNorm[k]; })
+    };
+  }
+
+  function formatEvaluationConflictAlert(conflicts) {
+    if (!conflicts || !conflicts.hasSameDay) return null;
+
+    function joinUniqueInterns(list) {
+      var seen = {};
+      var names = [];
+      list.forEach(function (item) {
+        if (!seen[item.internName]) {
+          seen[item.internName] = true;
+          names.push(item.internName);
+        }
+      });
+      return names.join(', ');
+    }
+
+    var dateLabel = D.formatDatePT(conflicts.date);
+    if (conflicts.hasJuryConflict) {
+      var conflictInterns = joinUniqueInterns(conflicts.juryConflicts);
+      var extraCount = conflicts.sameDayEvaluations.length - conflicts.juryConflicts.length;
+      var extraSameDayNote = extraCount > 0
+        ? ' (e mais ' + extraCount + ' outro(s) agendamento(s) nessa data).'
+        : '';
+      return {
+        level: 'danger',
+        title: 'Alerta: Elemento(s) do júri em comum no mesmo dia',
+        message: 'Em ' + dateLabel + ', ' + conflicts.sharedJuryNames.join(', ') +
+          ' já consta(m) no júri de outra(s) avaliação(ões) agendada(s) para o mesmo dia (' + conflictInterns + ').' + extraSameDayNote
+      };
+    }
+
+    var sameDayInterns = joinUniqueInterns(conflicts.sameDayEvaluations);
+    return {
+      level: 'warning',
+      title: 'Alerta: Já existem agendamentos para esta data',
+      message: 'Em ' + dateLabel + ' já existe(m) ' + conflicts.sameDayEvaluations.length +
+        ' outra(s) avaliação(ões) agendada(s) (' + sameDayInterns + ').'
+    };
+  }
+
+  async function deleteInternEvaluation(id) {
+    var existing = state.internEvaluations.find(function (e) { return e.id === id; });
+    if (!existing) throw new Error('Avaliação não encontrada.');
+    if (!Permissions.canManageEvaluation(existing.memberId)) {
+      throw new Error('Sem permissão para eliminar esta avaliação.');
+    }
+    if (state.mode === 'cloud') {
+      await App.Cloud.deleteInternEvaluation(id);
+    }
+    state.internEvaluations = state.internEvaluations.filter(function (e) { return e.id !== id; });
+    var delEvMember = getMemberById(existing.memberId);
+    recordAudit(
+      'eliminar',
+      'avaliacao',
+      id,
+      delEvMember ? delEvMember.sector : '',
+      'Eliminada avaliação de ' + (delEvMember ? App.formatMemberName(delEvMember) : existing.memberId) + ' (' + D.formatDatePT(existing.evaluationDate) + ')'
+    );
+    saveLocal();
+    notify();
+  }
+
+  function getInterns() {
+    return state.members.filter(function (m) {
+      return App.isInternMember(m) && Permissions.canViewMember(m);
+    });
+  }
+
+  function getStudents() {
+    return state.members.filter(function (m) {
+      return App.isStudentMember(m) && Permissions.canViewMember(m);
+    });
+  }
+
+  async function saveStudentEvaluation(payload) {
+    if (!payload.memberId || !Permissions.canManageStudentEvaluation(payload.memberId)) {
+      throw new Error('Sem permissão para registar avaliações deste aluno.');
+    }
+    var member = getMemberById(payload.memberId);
+    if (!member || !App.isStudentMember(member)) {
+      throw new Error('O elemento selecionado não é um aluno.');
+    }
+    if (!payload.evaluationDate) {
+      throw new Error('A data da avaliação é obrigatória.');
+    }
+    var scoreNum = null;
+    if (payload.score !== null && payload.score !== undefined && String(payload.score).trim() !== '') {
+      var rawScore = String(payload.score).trim().replace(',', '.');
+      scoreNum = Math.round(Number(rawScore) * 10) / 10;
+      if (isNaN(scoreNum) || scoreNum < 0 || scoreNum > 20) {
+        throw new Error('A classificação deve estar entre 0,0 e 20,0 valores.');
+      }
+    }
+
+    var record = {
+      id: payload.id || App.uuid(),
+      memberId: payload.memberId,
+      subject: (payload.subject || '').trim(),
+      evaluationDate: payload.evaluationDate,
+      juryMember1: (payload.juryMember1 || '').trim(),
+      juryMember2: (payload.juryMember2 || '').trim(),
+      juryMember3: (payload.juryMember3 || '').trim(),
+      score: scoreNum,
+      notes: (payload.notes || '').trim()
+    };
+
+    if (state.mode === 'cloud') {
+      record = await App.Cloud.upsertStudentEvaluation(record);
+    }
+    var idx = state.studentEvaluations.findIndex(function (e) { return e.id === record.id; });
+    var wasNew = idx < 0;
+    if (idx >= 0) state.studentEvaluations[idx] = record;
+    else state.studentEvaluations.unshift(record);
+
+    recordAudit(
+      wasNew ? 'criar' : 'editar',
+      'avaliacao_aluno',
+      record.id,
+      member.sector,
+      (wasNew ? 'Nova avaliação de aluno: ' : 'Avaliação de aluno atualizada: ') + App.formatMemberName(member) + ' (' + D.formatDatePT(record.evaluationDate) + ')'
+    );
+    saveLocal();
+    notify();
+    return record;
+  }
+
+  async function deleteStudentEvaluation(id) {
+    var existing = state.studentEvaluations.find(function (e) { return e.id === id; });
+    if (!existing) throw new Error('Avaliação não encontrada.');
+    if (!Permissions.canManageStudentEvaluation(existing.memberId)) {
+      throw new Error('Sem permissão para eliminar esta avaliação.');
+    }
+    if (state.mode === 'cloud') {
+      await App.Cloud.deleteStudentEvaluation(id);
+    }
+    state.studentEvaluations = state.studentEvaluations.filter(function (e) { return e.id !== id; });
+    var delMember = getMemberById(existing.memberId);
+    recordAudit(
+      'eliminar',
+      'avaliacao_aluno',
+      id,
+      delMember ? delMember.sector : '',
+      'Eliminada avaliação de aluno: ' + (delMember ? App.formatMemberName(delMember) : existing.memberId) + ' (' + D.formatDatePT(existing.evaluationDate) + ')'
+    );
+    saveLocal();
+    notify();
+  }
+
+  async function importTeamMembers(items) {
+    if (!Permissions.canManageTeam()) {
+      throw new Error('Apenas o Coordenador pode importar membros para a equipa.');
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error('Não existem registos válidos para importar.');
+    }
+
+    function normalizeImportKey(str) {
+      return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    var records = items.map(function (payload) {
+      if (!payload.name || !String(payload.name).trim()) {
+        throw new Error('Todos os membros importados devem ter nome.');
+      }
+      var stayStart = payload.stayStartDate ? String(payload.stayStartDate).trim() : null;
+      var stayEnd = payload.stayEndDate ? String(payload.stayEndDate).trim() : null;
+      if (stayStart && stayEnd && stayEnd < stayStart) {
+        throw new Error('Permanência inválida para ' + payload.name + '.');
+      }
+      var existing = payload.id ? getMemberById(payload.id) : null;
+      return normalizeMember({
+        id: payload.id || App.uuid(),
+        userId: payload.userId || (existing ? existing.userId : null) || null,
+        title: payload.title != null ? String(payload.title).trim() : '',
+        name: String(payload.name).trim(),
+        email: (payload.email || '').trim().toLowerCase(),
+        sector: payload.sector,
+        category: payload.category,
+        specialty: payload.specialty || App.CONFIG.DEFAULT_SPECIALTY,
+        mecanografico: payload.hasMecanografico ? String(payload.mecanografico || '').trim() : (existing ? (existing.mecanografico || '') : ''),
+        omNumber: payload.hasOmNumber ? String(payload.omNumber || '').trim() : (existing ? (existing.omNumber || '') : ''),
+        medicalSchool: payload.hasMedicalSchool ? String(payload.medicalSchool || '').trim() : (existing ? (existing.medicalSchool || '') : ''),
+        studentNumber: payload.hasStudentNumber ? String(payload.studentNumber || '').trim() : (existing ? (existing.studentNumber || '') : ''),
+        curricularYear: payload.hasCurricularYear ? String(payload.curricularYear || '').trim() : (existing ? (existing.curricularYear || '') : ''),
+        role: payload.role || 'membro',
+        vacationQuota: Number(payload.vacationQuota != null ? payload.vacationQuota : 22),
+        stayStartDate: stayStart || null,
+        stayEndDate: stayEnd || null,
+        internYear: existing ? (existing.internYear || '') : '',
+        internStartDate: payload.hasInternStartDate ? (payload.internStartDate || null) : (existing ? (existing.internStartDate || null) : null),
+        tutorId: payload.hasTutor ? (payload.tutorId || null) : (existing ? (existing.tutorId || null) : null),
+        originService: payload.hasOriginService ? String(payload.originService || '').trim() : (existing ? (existing.originService || '') : ''),
+        trainingNotes: payload.hasTrainingNotes ? String(payload.trainingNotes || '').trim() : (existing ? (existing.trainingNotes || '') : ''),
+        active: payload.active !== false
+      });
+    });
+
+    // Segunda passagem: permite resolver o Orientador/Tutor (Especialistas ou IFE para Alunos) importados no mesmo ficheiro
+    var tutorLookup = {};
+    function registerTutor(m) {
+      if (!m || !App.isStudentTutorEligible(m)) return;
+      if (m.email) tutorLookup[normalizeImportKey(m.email)] = m.id;
+      if (m.name) tutorLookup[normalizeImportKey(m.name)] = m.id;
+      tutorLookup[normalizeImportKey(App.formatMemberName(m))] = m.id;
+    }
+    state.members.forEach(registerTutor);
+    records.forEach(registerTutor);
+
+    records.forEach(function (rec, idx) {
+      var payload = items[idx];
+      if (payload && payload.hasTutor && !rec.tutorId && payload.tutorRaw) {
+        var matchedTutorId = tutorLookup[normalizeImportKey(payload.tutorRaw)];
+        if (matchedTutorId) rec.tutorId = matchedTutorId;
+      }
+    });
+
+    // Garantir que Especialistas (e depois IFE) são gravados antes de outros registos para respeitar a FK tutor_id na Cloud
+    records.sort(function (a, b) {
+      function rank(m) {
+        if (m.category === 'Especialista') return 0;
+        if (m.category === 'Interno Formação Específica') return 1;
+        return 2;
+      }
+      return rank(a) - rank(b);
+    });
+
+    if (state.mode === 'cloud') {
+      records = (await App.Cloud.upsertMembers(records)).map(normalizeMember);
+    }
+
+    var added = 0;
+    var updated = 0;
+    records.forEach(function (rec) {
+      var idx = state.members.findIndex(function (m) { return m.id === rec.id; });
+      if (idx >= 0) {
+        state.members[idx] = rec;
+        updated++;
+      } else {
+        state.members.push(rec);
+        added++;
+      }
+    });
+
+    saveLocal();
+    notify();
+    return { added: added, updated: updated, total: records.length };
+  }
+
+  async function saveCoverageRule(sector, category, minPresent) {
+    if (!Permissions.canManageSettings()) {
+      throw new Error('Apenas o Coordenador pode alterar regras de cobertura.');
+    }
+    var existing = state.coverageRules.find(function (r) {
+      return r.sector === sector && r.category === category;
+    });
+    var rule = {
+      id: existing ? existing.id : App.uuid(),
+      sector: sector,
+      category: category,
+      minPresent: Math.max(0, Number(minPresent) || 0)
+    };
+    if (state.mode === 'cloud') {
+      rule = await App.Cloud.upsertCoverageRule(rule);
+    }
+    if (existing) {
+      existing.minPresent = rule.minPresent;
+    } else {
+      state.coverageRules.push(rule);
+    }
+    saveLocal();
+    notify();
+    return rule;
+  }
+
+  async function updateSettings(partial) {
+    if (!Permissions.canManageSettings()) {
+      throw new Error('Apenas o Coordenador pode alterar definições.');
+    }
+    var next = Object.assign({}, state.settings, partial);
+    if (state.mode === 'cloud') {
+      await App.Cloud.saveSettings(next);
+    }
+    state.settings = next;
+    saveLocal();
+    notify();
+  }
+
+  function clearLocalData() {
+    var empty = App.createEmptyData();
+    state.members = empty.members;
+    state.absences = empty.absences;
+    state.internRotations = empty.internRotations || [];
+    state.internEvaluations = empty.internEvaluations || [];
+    state.studentEvaluations = empty.studentEvaluations || [];
+    state.auditLogs = [];
+    state.anonMembers = [];
+    state.anonAbsences = [];
+    state.coverageRules = empty.coverageRules;
+    state.settings = empty.settings;
+    state.demoUserId = null;
+    saveLocal();
+    notify();
+  }
+
+  function exportBackupJSON() {
+    return JSON.stringify({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      members: state.members,
+      absences: state.absences,
+      internRotations: state.internRotations,
+      internEvaluations: state.internEvaluations,
+      studentEvaluations: state.studentEvaluations,
+      coverageRules: state.coverageRules,
+      settings: state.settings
+    }, null, 2);
+  }
+
+  function importBackupJSON(jsonText) {
+    if (state.mode !== 'local') {
+      throw new Error('Importação JSON direta disponível apenas no Modo Local.');
+    }
+    var parsed = JSON.parse(jsonText);
+    if (!parsed || !Array.isArray(parsed.members) || !Array.isArray(parsed.absences)) {
+      throw new Error('Ficheiro JSON inválido.');
+    }
+    state.members = parsed.members.map(normalizeMember);
+    state.absences = parsed.absences;
+    state.internRotations = parsed.internRotations || [];
+    state.internEvaluations = parsed.internEvaluations || [];
+    state.studentEvaluations = parsed.studentEvaluations || [];
+    state.coverageRules = parsed.coverageRules || state.coverageRules;
+    state.settings = parsed.settings || state.settings;
+    state.demoUserId = (parsed.members[0] && parsed.members[0].id) || state.demoUserId;
+    saveLocal();
+    notify();
+  }
+
+  function isMemberActiveOnDate(member, isoDate) {
+    if (!member || member.active === false) return false;
+    if (member.stayStartDate && isoDate < member.stayStartDate) return false;
+    if (member.stayEndDate && isoDate > member.stayEndDate) return false;
+    return true;
+  }
+
+  function isMemberActiveInRange(member, startIso, endIso) {
+    if (!member || member.active === false) return false;
+    if (member.stayStartDate && member.stayStartDate > endIso) return false;
+    if (member.stayEndDate && member.stayEndDate < startIso) return false;
+    return true;
+  }
+
+  // Cálculos de Presenças, Cobertura e Análises
+  function filterMembers(filters, dateOrRange, opts) {
+    var pool = (opts && opts.includeAnonymous) ? getAggregateActiveMembers() : getActiveMembers();
+    return pool.filter(function (m) {
+      if (dateOrRange) {
+        if (typeof dateOrRange === 'string') {
+          if (!isMemberActiveOnDate(m, dateOrRange)) return false;
+        } else if (dateOrRange.start && dateOrRange.end) {
+          if (!isMemberActiveInRange(m, dateOrRange.start, dateOrRange.end)) return false;
+        }
+      }
+      if (!filters) return true;
+      if (Array.isArray(filters.sectors)) {
+        if (filters.sectors.indexOf(m.sector) < 0) return false;
+      } else if (filters.sector && filters.sector !== 'ALL' && m.sector !== filters.sector) {
+        return false;
+      }
+      if (filters.category && filters.category !== 'ALL' && m.category !== filters.category) return false;
+      if (filters.memberId && filters.memberId !== 'ALL' && m.id !== filters.memberId) return false;
+      return true;
+    });
+  }
+
+  function getAbsencesOnDay(isoDate, options) {
+    options = options || {};
+    var includePending = !!options.includePending;
+    var includeAnonymous = !!options.includeAnonymous;
+    var reasonFilter = options.reason && options.reason !== 'ALL' ? options.reason : null;
+    var source = includeAnonymous ? getAggregateAbsencePool() : state.absences;
+    var anonAllowedIds = null;
+    if (includeAnonymous && state.mode === 'cloud') {
+      anonAllowedIds = {};
+      (state.anonMembers || []).forEach(function (am) {
+        if (am && am.active !== false && Permissions.canViewSector(am.sector)) {
+          anonAllowedIds[am.id] = true;
+        }
+      });
+    }
+    var list = [];
+    for (var i = 0; i < source.length; i++) {
+      var a = source[i];
+      if (a.isAnonymous) {
+        if (anonAllowedIds && !anonAllowedIds[a.memberId]) continue;
+      } else if (!Permissions.canViewAbsence(a)) {
+        continue;
+      }
+      if (a.status === 'rejeitada') continue;
+      if (a.status === 'pendente' && !includePending) continue;
+      if (reasonFilter && a.reason !== reasonFilter) continue;
+      if (a.startDate <= isoDate && a.endDate >= isoDate) {
+        list.push(a);
+      }
+    }
+    return list;
+  }
+
+  function evaluateCoverageAlertsForDay(isoDate, memberAbsenceMap, customHolidays) {
+    if (state.settings.alertOnlyWorkingDays !== false && !D.isWorkingDay(isoDate, customHolidays)) {
+      return [];
+    }
+    // Alunos não contam para os alertas de cobertura mínima (nem por categoria nem no TOTAL)
+    var active = getAggregateActiveMembers().filter(function (m) {
+      return isMemberActiveOnDate(m, isoDate) && !App.isStudentCategory(m.category);
+    });
+    var alerts = [];
+    var rules = (state.coverageRules || []).filter(function (r) {
+      return Permissions.canViewSector(r.sector) && !App.isStudentCategory(r.category);
+    });
+
+    for (var i = 0; i < rules.length; i++) {
+      var rule = rules[i];
+      if (!rule.minPresent || rule.minPresent <= 0) continue;
+
+      var pool = active.filter(function (m) {
+        if (m.sector !== rule.sector) return false;
+        if (rule.category !== 'TOTAL' && m.category !== rule.category) return false;
+        return true;
+      });
+      if (pool.length === 0) continue;
+
+      var presentFTE = 0;
+      var presentFull = 0;
+      for (var j = 0; j < pool.length; j++) {
+        var absList = memberAbsenceMap[pool[j].id] || [];
+        var absentFactor = 0;
+        var hasMorning = false;
+        var hasAfternoon = false;
+        for (var k = 0; k < absList.length; k++) {
+          if (absList[k].period === 'full') { absentFactor = 1; break; }
+          if (absList[k].period === 'morning') hasMorning = true;
+          if (absList[k].period === 'afternoon') hasAfternoon = true;
+        }
+        if (absentFactor < 1) {
+          if (hasMorning && hasAfternoon) absentFactor = 1;
+          else if (hasMorning || hasAfternoon) absentFactor = 0.5;
+        }
+        var pres = 1 - absentFactor;
+        presentFTE += pres;
+        if (pres > 0) presentFull += pres;
+      }
+
+      if (presentFTE < rule.minPresent) {
+        alerts.push({
+          date: isoDate,
+          sector: rule.sector,
+          category: rule.category,
+          minPresent: rule.minPresent,
+          actualPresent: presentFTE,
+          totalInGroup: pool.length
+        });
+      }
+    }
+    return alerts;
+  }
+
+  function getDaySnapshot(isoDate, options) {
+    options = options || {};
+    var customHolidays = state.settings.customHolidays || [];
+    var holiday = D.getHoliday(isoDate, customHolidays);
+    var weekend = D.isWeekend(isoDate);
+
+    // Mapa global de ausências (sem filtros de sector/categoria/pessoa para alertas de cobertura fiáveis)
+    var allAbsencesDay = getAbsencesOnDay(isoDate, { includePending: options.includePending, includeAnonymous: true });
+    var globalMemberAbsMap = {};
+    for (var i = 0; i < allAbsencesDay.length; i++) {
+      var ab = allAbsencesDay[i];
+      if (!globalMemberAbsMap[ab.memberId]) globalMemberAbsMap[ab.memberId] = [];
+      globalMemberAbsMap[ab.memberId].push(ab);
+    }
+
+    var filteredAbsencesDay = getAbsencesOnDay(isoDate, {
+      includePending: options.includePending,
+      reason: options.reason,
+      includeAnonymous: true
+    });
+    var filteredMemberAbsMap = {};
+    for (var j = 0; j < filteredAbsencesDay.length; j++) {
+      var fab = filteredAbsencesDay[j];
+      if (!filteredMemberAbsMap[fab.memberId]) filteredMemberAbsMap[fab.memberId] = [];
+      filteredMemberAbsMap[fab.memberId].push(fab);
+    }
+
+    var members = filterMembers(options.filters, isoDate, { includeAnonymous: true });
+
+    var presentByCategory = {};
+    var absentByCategory = {};
+    var partialByCategory = {};
+    var categoryTotals = {};
+    App.CONFIG.CATEGORIES.forEach(function (c) {
+      presentByCategory[c.id] = [];
+      absentByCategory[c.id] = [];
+      partialByCategory[c.id] = [];
+      categoryTotals[c.id] = { total: 0, presentFull: 0, partial: 0, absentFull: 0, presentFTE: 0, absentFTE: 0 };
+    });
+
+    var sectorMatrix = {};
+    App.CONFIG.SECTORS.forEach(function (s) {
+      sectorMatrix[s.id] = { total: 0, presentFTE: 0, byCategory: {} };
+      App.CONFIG.CATEGORIES.forEach(function (c) {
+        sectorMatrix[s.id].byCategory[c.id] = { total: 0, presentFTE: 0 };
+      });
+    });
+
+    var totalPresentFTE = 0;
+    var totalPresentFull = 0;
+    var totalPartial = 0;
+    var totalAbsentFull = 0;
+
+    for (var mIdx = 0; mIdx < members.length; mIdx++) {
+      var member = members[mIdx];
+      var mAbs = filteredMemberAbsMap[member.id] || [];
+      var catBucket = categoryTotals[member.category] || (categoryTotals[member.category] = { total: 0, presentFull: 0, partial: 0, absentFull: 0, presentFTE: 0, absentFTE: 0 });
+      catBucket.total += 1;
+
+      if (sectorMatrix[member.sector]) {
+        sectorMatrix[member.sector].total += 1;
+        if (sectorMatrix[member.sector].byCategory[member.category]) {
+          sectorMatrix[member.sector].byCategory[member.category].total += 1;
+        }
+      }
+
+      if (mAbs.length === 0) {
+        if (!member.isAnonymous) {
+          presentByCategory[member.category].push({ member: member, absence: null, presentTurno: 'Dia completo' });
+        }
+        catBucket.presentFull += 1;
+        catBucket.presentFTE += 1;
+        totalPresentFull += 1;
+        totalPresentFTE += 1;
+        if (sectorMatrix[member.sector]) {
+          sectorMatrix[member.sector].presentFTE += 1;
+          sectorMatrix[member.sector].byCategory[member.category].presentFTE += 1;
+        }
+      } else {
+        var hasFull = mAbs.some(function (x) { return x.period === 'full'; });
+        var hasMorning = mAbs.some(function (x) { return x.period === 'morning'; });
+        var hasAfternoon = mAbs.some(function (x) { return x.period === 'afternoon'; });
+
+        if (hasFull || (hasMorning && hasAfternoon)) {
+          if (!member.isAnonymous) {
+            absentByCategory[member.category].push({ member: member, absences: mAbs, isPartial: false });
+          }
+          catBucket.absentFull += 1;
+          catBucket.absentFTE += 1;
+          totalAbsentFull += 1;
+        } else {
+          var availableShift = hasMorning ? 'Presente de Tarde' : 'Presente de Manhã';
+          if (!member.isAnonymous) {
+            partialByCategory[member.category].push({ member: member, absences: mAbs, presentTurno: availableShift });
+            presentByCategory[member.category].push({ member: member, absence: mAbs[0], presentTurno: availableShift });
+            absentByCategory[member.category].push({ member: member, absences: mAbs, isPartial: true });
+          }
+          catBucket.partial += 1;
+          catBucket.presentFTE += 0.5;
+          catBucket.absentFTE += 0.5;
+          totalPartial += 1;
+          totalPresentFTE += 0.5;
+          if (sectorMatrix[member.sector]) {
+            sectorMatrix[member.sector].presentFTE += 0.5;
+            sectorMatrix[member.sector].byCategory[member.category].presentFTE += 0.5;
+          }
+        }
+      }
+    }
+
+    var allAlerts = evaluateCoverageAlertsForDay(isoDate, globalMemberAbsMap, customHolidays);
+    var visibleAlerts = allAlerts;
+    if (options.filters && Array.isArray(options.filters.sectors)) {
+      visibleAlerts = allAlerts.filter(function (al) {
+        return options.filters.sectors.indexOf(al.sector) >= 0;
+      });
+    } else if (options.filters && options.filters.sector && options.filters.sector !== 'ALL') {
+      visibleAlerts = allAlerts.filter(function (al) {
+        return al.sector === options.filters.sector;
+      });
+    }
+
+    var totalAbsentFTE = totalAbsentFull + totalPartial * 0.5;
+
+    return {
+      date: isoDate,
+      isWeekend: weekend,
+      holiday: holiday,
+      isWorkingDay: !weekend && !holiday,
+      membersCount: members.length,
+      presentByCategory: presentByCategory,
+      absentByCategory: absentByCategory,
+      partialByCategory: partialByCategory,
+      categoryTotals: categoryTotals,
+      sectorMatrix: sectorMatrix,
+      coverageAlerts: visibleAlerts,
+      allCoverageAlerts: allAlerts,
+      totals: {
+        total: members.length,
+        presentFull: totalPresentFull,
+        partial: totalPartial,
+        absentFull: totalAbsentFull,
+        presentFTE: totalPresentFTE,
+        absentFTE: totalAbsentFTE,
+        presenceRate: members.length > 0 ? Math.round((totalPresentFTE / members.length) * 1000) / 10 : 100
+      }
+    };
+  }
+
+  function getMemberVacationBalance(memberId, year) {
+    var member = getMemberById(memberId);
+    var quota = member ? Number(member.vacationQuota != null ? member.vacationQuota : 22) : 22;
+    var customHolidays = state.settings.customHolidays || [];
+    var yearStart = year + '-01-01';
+    var yearEnd = year + '-12-31';
+
+    var usedDays = 0;
+    var pendingDays = 0;
+
+    for (var i = 0; i < state.absences.length; i++) {
+      var a = state.absences[i];
+      if (a.memberId !== memberId) continue;
+      if (a.reason !== 'Férias') continue;
+      if (a.status === 'rejeitada') continue;
+      if (a.endDate < yearStart || a.startDate > yearEnd) continue;
+
+      var clampedStart = a.startDate < yearStart ? yearStart : a.startDate;
+      var clampedEnd = a.endDate > yearEnd ? yearEnd : a.endDate;
+      var calc = D.calculateAbsenceDays({
+        startDate: clampedStart,
+        endDate: clampedEnd,
+        period: a.period
+      }, customHolidays);
+
+      if (a.status === 'aprovada') usedDays += calc.workingDays;
+      else if (a.status === 'pendente') pendingDays += calc.workingDays;
+    }
+
+    return {
+      year: year,
+      quota: quota,
+      usedDays: usedDays,
+      pendingDays: pendingDays,
+      remainingDays: Math.max(0, quota - usedDays),
+      projectedRemaining: quota - usedDays - pendingDays
+    };
+  }
+
+  function simulateAbsenceAlerts(candidateAbsence) {
+    var customHolidays = state.settings.customHolidays || [];
+    var days = D.eachDayBetween(candidateAbsence.startDate, candidateAbsence.endDate);
+    var alerts = [];
+    for (var i = 0; i < days.length; i++) {
+      var day = days[i];
+      var dayAbsences = getAbsencesOnDay(day, { includePending: false, includeAnonymous: true }).filter(function (a) {
+        return a.id !== candidateAbsence.id;
+      });
+      dayAbsences.push(candidateAbsence);
+      var map = {};
+      for (var j = 0; j < dayAbsences.length; j++) {
+        var ab = dayAbsences[j];
+        if (!map[ab.memberId]) map[ab.memberId] = [];
+        map[ab.memberId].push(ab);
+      }
+      var dayAlerts = evaluateCoverageAlertsForDay(day, map, customHolidays);
+      for (var k = 0; k < dayAlerts.length; k++) {
+        alerts.push(dayAlerts[k]);
+      }
+    }
+    return alerts;
+  }
+
+  function computeAnalytics(startIso, endIso, options) {
+    options = options || {};
+    var includePending = !!options.includePending;
+    var filters = options.filters || {};
+    var customHolidays = state.settings.customHolidays || [];
+    var members = filterMembers(filters, { start: startIso, end: endIso }, { includeAnonymous: true });
+    var memberMap = {};
+    members.forEach(function (m) { memberMap[m.id] = m; });
+
+    var days = D.eachDayBetween(startIso, endIso);
+    var workingDaysList = days.filter(function (d) { return D.isWorkingDay(d, customHolidays); });
+    var workingDaysCount = workingDaysList.length;
+
+    // Inicializar acumuladores
+    var byReason = {};
+    App.CONFIG.ABSENCE_REASONS.forEach(function (r) {
+      byReason[r.id] = { reason: r.id, workingDays: 0, calendarDays: 0, count: 0 };
+    });
+
+    var bySector = {};
+    App.CONFIG.SECTORS.forEach(function (s) {
+      bySector[s.id] = {
+        sector: s.id,
+        membersCount: 0,
+        capacityDays: 0,
+        workingDays: 0,
+        calendarDays: 0,
+        alertDays: 0,
+        reasons: {}
+      };
+      App.CONFIG.ABSENCE_REASONS.forEach(function (r) { bySector[s.id].reasons[r.id] = 0; });
+    });
+
+    var byCategory = {};
+    App.CONFIG.CATEGORIES.forEach(function (c) {
+      byCategory[c.id] = {
+        category: c.id,
+        membersCount: 0,
+        capacityDays: 0,
+        workingDays: 0,
+        calendarDays: 0,
+        reasons: {}
+      };
+      App.CONFIG.ABSENCE_REASONS.forEach(function (r) { byCategory[c.id].reasons[r.id] = 0; });
+    });
+
+    var byPerson = {};
+    var refYear = Number(endIso.slice(0, 4));
+    var theoreticalCapacity = 0;
+    members.forEach(function (m) {
+      var mWorkingDays = 0;
+      for (var wIdx = 0; wIdx < workingDaysList.length; wIdx++) {
+        if (isMemberActiveOnDate(m, workingDaysList[wIdx])) mWorkingDays += 1;
+      }
+      theoreticalCapacity += mWorkingDays;
+      if (bySector[m.sector]) {
+        bySector[m.sector].membersCount += 1;
+        bySector[m.sector].capacityDays += mWorkingDays;
+      }
+      if (byCategory[m.category]) {
+        byCategory[m.category].membersCount += 1;
+        byCategory[m.category].capacityDays += mWorkingDays;
+      }
+      if (!m.isAnonymous) {
+        byPerson[m.id] = {
+          member: m,
+          capacityDays: mWorkingDays,
+          workingDays: 0,
+          calendarDays: 0,
+          reasons: {},
+          vacation: getMemberVacationBalance(m.id, refYear)
+        };
+        App.CONFIG.ABSENCE_REASONS.forEach(function (r) { byPerson[m.id].reasons[r.id] = 0; });
+      }
+    });
+
+    // Série mensal dentro do intervalo
+    var monthBuckets = {};
+    var totalWorkingAbsences = 0;
+    var totalCalendarAbsences = 0;
+    var matchingRecordsCount = 0;
+    var pendingCount = 0;
+
+    var allAnalyticsAbsences = getAggregateAbsencePool();
+    for (var i = 0; i < allAnalyticsAbsences.length; i++) {
+      var a = allAnalyticsAbsences[i];
+      if (!a.isAnonymous && !Permissions.canViewAbsence(a)) continue;
+      if (!memberMap[a.memberId]) continue;
+      if (filters.reason && filters.reason !== 'ALL' && a.reason !== filters.reason) continue;
+      if (a.status === 'rejeitada') continue;
+      if (a.endDate < startIso || a.startDate > endIso) continue;
+      if (a.status === 'pendente') {
+        pendingCount += 1;
+        if (!includePending) continue;
+      }
+
+      matchingRecordsCount += 1;
+      var member = memberMap[a.memberId];
+      var clampedStart = a.startDate < startIso ? startIso : a.startDate;
+      var clampedEnd = a.endDate > endIso ? endIso : a.endDate;
+      var spanDays = D.eachDayBetween(clampedStart, clampedEnd);
+      var factor = (a.period === 'morning' || a.period === 'afternoon') ? 0.5 : 1;
+
+      var absWork = 0;
+      var absCal = spanDays.length * factor;
+
+      for (var dIdx = 0; dIdx < spanDays.length; dIdx++) {
+        var dayIso = spanDays[dIdx];
+        var mKey = dayIso.slice(0, 7);
+        if (!monthBuckets[mKey]) {
+          monthBuckets[mKey] = { month: mKey, workingDays: 0, reasons: {} };
+          App.CONFIG.ABSENCE_REASONS.forEach(function (r) { monthBuckets[mKey].reasons[r.id] = 0; });
+        }
+        if (D.isWorkingDay(dayIso, customHolidays)) {
+          absWork += factor;
+          monthBuckets[mKey].workingDays += factor;
+          monthBuckets[mKey].reasons[a.reason] = (monthBuckets[mKey].reasons[a.reason] || 0) + factor;
+        }
+      }
+
+      totalWorkingAbsences += absWork;
+      totalCalendarAbsences += absCal;
+
+      if (byReason[a.reason]) {
+        byReason[a.reason].workingDays += absWork;
+        byReason[a.reason].calendarDays += absCal;
+        byReason[a.reason].count += 1;
+      }
+      if (bySector[member.sector]) {
+        bySector[member.sector].workingDays += absWork;
+        bySector[member.sector].calendarDays += absCal;
+        bySector[member.sector].reasons[a.reason] = (bySector[member.sector].reasons[a.reason] || 0) + absWork;
+      }
+      if (byCategory[member.category]) {
+        byCategory[member.category].workingDays += absWork;
+        byCategory[member.category].calendarDays += absCal;
+        byCategory[member.category].reasons[a.reason] = (byCategory[member.category].reasons[a.reason] || 0) + absWork;
+      }
+      if (byPerson[member.id]) {
+        byPerson[member.id].workingDays += absWork;
+        byPerson[member.id].calendarDays += absCal;
+        byPerson[member.id].reasons[a.reason] = (byPerson[member.id].reasons[a.reason] || 0) + absWork;
+      }
+    }
+
+    // Garantir todos os meses do intervalo na série
+    days.forEach(function (dayIso) {
+      var mKey = dayIso.slice(0, 7);
+      if (!monthBuckets[mKey]) {
+        monthBuckets[mKey] = { month: mKey, workingDays: 0, reasons: {} };
+        App.CONFIG.ABSENCE_REASONS.forEach(function (r) { monthBuckets[mKey].reasons[r.id] = 0; });
+      }
+    });
+
+    // Avaliar alertas de cobertura por dia útil
+    var alertDaysList = [];
+    for (var w = 0; w < workingDaysList.length; w++) {
+      var wDay = workingDaysList[w];
+      var snap = getDaySnapshot(wDay, { includePending: includePending, filters: filters });
+      if (snap.coverageAlerts.length > 0) {
+        alertDaysList.push({ date: wDay, alerts: snap.coverageAlerts });
+        var alertedSectors = {};
+        snap.coverageAlerts.forEach(function (al) {
+          alertedSectors[al.sector] = true;
+        });
+        Object.keys(alertedSectors).forEach(function (sec) {
+          if (bySector[sec]) bySector[sec].alertDays += 1;
+        });
+      }
+    }
+
+    var avgPresenceRate = theoreticalCapacity > 0
+      ? Math.max(0, Math.round(((theoreticalCapacity - totalWorkingAbsences) / theoreticalCapacity) * 1000) / 10)
+      : 100;
+
+    // Taxas por sector, categoria e pessoa (respeitando dias de permanência)
+    Object.keys(bySector).forEach(function (secId) {
+      var s = bySector[secId];
+      var cap = s.capacityDays;
+      s.presenceRate = cap > 0 ? Math.max(0, Math.round(((cap - s.workingDays) / cap) * 1000) / 10) : 100;
+      s.avgPerPerson = s.membersCount > 0 ? Math.round((s.workingDays / s.membersCount) * 10) / 10 : 0;
+    });
+
+    Object.keys(byCategory).forEach(function (catId) {
+      var c = byCategory[catId];
+      var cap = c.capacityDays;
+      c.presenceRate = cap > 0 ? Math.max(0, Math.round(((cap - c.workingDays) / cap) * 1000) / 10) : 100;
+      c.avgPerPerson = c.membersCount > 0 ? Math.round((c.workingDays / c.membersCount) * 10) / 10 : 0;
+    });
+
+    Object.keys(byPerson).forEach(function (mId) {
+      var p = byPerson[mId];
+      p.presenceRate = p.capacityDays > 0
+        ? Math.max(0, Math.round(((p.capacityDays - p.workingDays) / p.capacityDays) * 1000) / 10)
+        : 100;
+    });
+
+    var monthlySeries = Object.keys(monthBuckets).sort().map(function (k) {
+      return monthBuckets[k];
+    });
+
+    return {
+      startDate: startIso,
+      endDate: endIso,
+      workingDaysCount: workingDaysCount,
+      calendarDaysCount: days.length,
+      membersCount: members.length,
+      matchingRecordsCount: matchingRecordsCount,
+      pendingCount: pendingCount,
+      totalWorkingAbsences: totalWorkingAbsences,
+      totalCalendarAbsences: totalCalendarAbsences,
+      avgPresenceRate: avgPresenceRate,
+      alertDaysList: alertDaysList,
+      byReason: Object.keys(byReason).map(function (k) { return byReason[k]; }),
+      bySector: Permissions.getVisibleSectors().map(function (s) { return bySector[s.id]; }),
+      byCategory: App.CONFIG.CATEGORIES.map(function (c) { return byCategory[c.id]; }),
+      byPerson: Object.keys(byPerson).map(function (k) { return byPerson[k]; }).sort(function (a, b) {
+        return b.workingDays - a.workingDays;
+      }),
+      monthlySeries: monthlySeries
+    };
+  }
+
+  function getVisibleAuditLogs() {
+    var user = getCurrentUser();
+    if (!user) return [];
+    if (user.role === 'coordenador') {
+      return (state.auditLogs || []).slice();
+    }
+    if (user.role === 'gestor_sector') {
+      return (state.auditLogs || []).filter(function (entry) {
+        return entry && entry.sector === user.sector && entry.actorRole !== 'coordenador';
+      });
+    }
+    return [];
+  }
+
+  function getUpcomingAlerts(opts) {
+    opts = opts || {};
+    var today = D.todayISO();
+    var evalDaysAhead = Number(opts.evalDaysAhead) > 0 ? Number(opts.evalDaysAhead) : 30;
+    var covDaysAhead = Number(opts.covDaysAhead) > 0 ? Number(opts.covDaysAhead) : 14;
+    var evalLimit = D.addDaysISO(today, evalDaysAhead);
+
+    var pendingApprovals = state.absences.filter(function (a) {
+      return Permissions.canApproveAbsence(a);
+    }).sort(function (a, b) {
+      return a.startDate.localeCompare(b.startDate);
+    });
+
+    var upcomingEvaluations = [];
+    if (Permissions.canViewInternsTab()) {
+      (state.internEvaluations || []).forEach(function (ev) {
+        if (!ev || !ev.evaluationDate) return;
+        if (ev.evaluationDate < today || ev.evaluationDate > evalLimit) return;
+        var m = getMemberById(ev.memberId);
+        if (m && Permissions.canViewMember(m)) {
+          upcomingEvaluations.push(Object.assign({}, ev, { evaluationKind: 'intern' }));
+        }
+      });
+    }
+    if (Permissions.canViewStudentsTab()) {
+      (state.studentEvaluations || []).forEach(function (ev) {
+        if (!ev || !ev.evaluationDate) return;
+        if (ev.evaluationDate < today || ev.evaluationDate > evalLimit) return;
+        var m = getMemberById(ev.memberId);
+        if (m && Permissions.canViewMember(m)) {
+          upcomingEvaluations.push(Object.assign({}, ev, { evaluationKind: 'student' }));
+        }
+      });
+    }
+    upcomingEvaluations.sort(function (a, b) {
+      return a.evaluationDate.localeCompare(b.evaluationDate);
+    });
+
+    var upcomingCoverageAlerts = [];
+    var seenCov = {};
+    for (var i = 0; i < covDaysAhead; i++) {
+      var iso = D.addDaysISO(today, i);
+      var snap = getDaySnapshot(iso, { includePending: true });
+      if (!snap.isWorkingDay) continue;
+      (snap.coverageAlerts || []).forEach(function (al) {
+        var key = iso + '|' + al.sector + '|' + al.category;
+        if (seenCov[key]) return;
+        seenCov[key] = true;
+        upcomingCoverageAlerts.push({
+          date: iso,
+          sector: al.sector,
+          category: al.category,
+          actualPresent: al.actualPresent,
+          minPresent: al.minPresent
+        });
+      });
+    }
+
+    return {
+      pendingApprovals: pendingApprovals,
+      upcomingEvaluations: upcomingEvaluations,
+      upcomingCoverageAlerts: upcomingCoverageAlerts
+    };
+  }
+
+  function exportCSV(filename, headers, rows) {
+    function csvEscape(v) {
+      var s = v === null || v === undefined ? '' : String(v);
+      if (s.indexOf(';') >= 0 || s.indexOf('"') >= 0 || s.indexOf('\n') >= 0) {
+        return '"' + s.replace(/"/g, '""') + '"';
+      }
+      return s;
+    }
+    var lines = [headers.map(csvEscape).join(';')];
+    for (var i = 0; i < rows.length; i++) {
+      lines.push(rows[i].map(csvEscape).join(';'));
+    }
+    var csvContent = '\uFEFF' + lines.join('\r\n');
+    var blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function subscribe(fn) {
+    listeners.push(fn);
+    return function () {
+      listeners = listeners.filter(function (l) { return l !== fn; });
+    };
+  }
+
+  App.Store = {
+    init: init,
+    subscribe: subscribe,
+    getState: function () { return state; },
+    getCurrentUser: getCurrentUser,
+    isCloudProfileLinked: isCloudProfileLinked,
+    setDemoUser: setDemoUser,
+    getMemberById: getMemberById,
+    getActiveMembers: getActiveMembers,
+    getAggregateActiveMembers: getAggregateActiveMembers,
+    Permissions: Permissions,
+    saveAbsence: saveAbsence,
+    decideAbsence: decideAbsence,
+    deleteAbsence: deleteAbsence,
+    saveMember: saveMember,
+    deleteMember: deleteMember,
+    saveInternRotation: saveInternRotation,
+    deleteInternRotation: deleteInternRotation,
+    saveInternEvaluation: saveInternEvaluation,
+    deleteInternEvaluation: deleteInternEvaluation,
+    getEvaluationConflicts: getEvaluationConflicts,
+    formatEvaluationConflictAlert: formatEvaluationConflictAlert,
+    getInterns: getInterns,
+    getStudents: getStudents,
+    saveStudentEvaluation: saveStudentEvaluation,
+    deleteStudentEvaluation: deleteStudentEvaluation,
+    importTeamMembers: importTeamMembers,
+    saveCoverageRule: saveCoverageRule,
+    updateSettings: updateSettings,
+    clearLocalData: clearLocalData,
+    resetDemoData: clearLocalData,
+    exportBackupJSON: exportBackupJSON,
+    importBackupJSON: importBackupJSON,
+    activateCloudSession: activateCloudSession,
+    deactivateCloud: deactivateCloud,
+    refreshFromCloud: refreshFromCloud,
+    isMemberActiveOnDate: isMemberActiveOnDate,
+    isMemberActiveInRange: isMemberActiveInRange,
+    filterMembers: filterMembers,
+    getAbsencesOnDay: getAbsencesOnDay,
+    getDaySnapshot: getDaySnapshot,
+    getMemberVacationBalance: getMemberVacationBalance,
+    simulateAbsenceAlerts: simulateAbsenceAlerts,
+    computeAnalytics: computeAnalytics,
+    getVisibleAuditLogs: getVisibleAuditLogs,
+    getUpcomingAlerts: getUpcomingAlerts,
+    exportCSV: exportCSV
+  };
+})(window);

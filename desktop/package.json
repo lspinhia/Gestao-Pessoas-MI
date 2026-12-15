@@ -1,0 +1,74 @@
+{
+  "name": "gestao-de-pessoas-mi-desktop",
+  "version": "2.0.0",
+  "description": "Gestão de Pessoas MI — Aplicação Desktop Windows",
+  "author": "Luís Filipe Pereira dos Santos Pinheiro",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "archive-prev": "node archive-previous-dist.js",
+    "checksums": "node generate-checksums.js",
+    "sync-web": "node sync-web.js",
+    "test": "node ../scripts/test.js",
+    "manual:pdf": "node ../scripts/generate-manual-pdf.js",
+    "start": "node sync-web.js && electron .",
+    "build:win:installer": "node archive-previous-dist.js && node sync-web.js && electron-builder --win nsis && node generate-checksums.js",
+    "build:win:portable": "node archive-previous-dist.js && node sync-web.js && electron-builder --win portable && node generate-checksums.js",
+    "build:win": "node archive-previous-dist.js && node sync-web.js && electron-builder --win nsis portable && node generate-checksums.js"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "pt.lspinhia.gestaodepessoasmi",
+    "productName": "Gestão de Pessoas MI",
+    "afterPack": "./after-pack.js",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**/*"
+    ],
+    "win": {
+      "icon": "app/icons/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "allowElevation": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Gestão de Pessoas MI",
+      "installerIcon": "app/icons/icon.ico",
+      "uninstallerIcon": "app/icons/icon.ico",
+      "runAfterFinish": true,
+      "installerLanguages": [
+        "pt_PT",
+        "en_US"
+      ],
+      "artifactName": "Gestao-de-Pessoas-MI-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "Gestao-de-Pessoas-MI-Portable.exe"
+    }
+  }
+}

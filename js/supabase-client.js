@@ -1,0 +1,689 @@
+(function (global) {
+  'use strict';
+
+  var App = global.App = global.App || {};
+
+  var client = null;
+  var activeConfig = null;
+  var realtimeChannel = null;
+  var recoveryHandler = null;
+  var recoveryPending = false;
+
+  // Deteta, antes de o cliente Supabase processar o URL, se a página foi aberta
+  // a partir do link "definir nova palavra-passe" enviado por email.
+  try {
+    var initialHash = String((global.location && global.location.hash) || '');
+    if (/(^|[#&])type=recovery(&|$)/.test(initialHash)) {
+      recoveryPending = true;
+    }
+  } catch (e) { /* ignorar */ }
+
+  function loadSavedConfig() {
+    try {
+      var raw = global.localStorage.getItem(App.CONFIG.CLOUD_CFG_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && parsed.url && parsed.anonKey) {
+          return parsed;
+        }
+      }
+    } catch (e) {
+      // Ignorar erro de localStorage
+    }
+    if (App.CONFIG.DEFAULT_SUPABASE.url && App.CONFIG.DEFAULT_SUPABASE.anonKey) {
+      return App.CONFIG.DEFAULT_SUPABASE;
+    }
+    return null;
+  }
+
+  function saveConfig(url, anonKey) {
+    var clean = { url: (url || '').trim(), anonKey: (anonKey || '').trim() };
+    try {
+      if (!clean.url || !clean.anonKey) {
+        global.localStorage.removeItem(App.CONFIG.CLOUD_CFG_KEY);
+      } else {
+        global.localStorage.setItem(App.CONFIG.CLOUD_CFG_KEY, JSON.stringify(clean));
+      }
+    } catch (e) {
+      // Ignorar erro de localStorage
+    }
+    client = null;
+    activeConfig = null;
+    return initClient();
+  }
+
+  function initClient() {
+    var cfg = loadSavedConfig();
+    if (!cfg || !cfg.url || !cfg.anonKey) {
+      client = null;
+      activeConfig = null;
+      return null;
+    }
+    if (!global.supabase || typeof global.supabase.createClient !== 'function') {
+      return null;
+    }
+    if (client && activeConfig && activeConfig.url === cfg.url && activeConfig.anonKey === cfg.anonKey) {
+      return client;
+    }
+    activeConfig = cfg;
+    client = global.supabase.createClient(cfg.url, cfg.anonKey);
+    try {
+      client.auth.onAuthStateChange(function (event) {
+        if (event === 'PASSWORD_RECOVERY') {
+          recoveryPending = true;
+          if (typeof recoveryHandler === 'function') {
+            setTimeout(function () { recoveryHandler(); }, 0);
+          }
+        }
+      });
+    } catch (e) { /* ignorar */ }
+    return client;
+  }
+
+  function isConfigured() {
+    return !!loadSavedConfig();
+  }
+
+  function isSdkAvailable() {
+    return !!(global.supabase && typeof global.supabase.createClient === 'function');
+  }
+
+  function getClient() {
+    return client || initClient();
+  }
+
+  function mapMemberFromDb(row) {
+    return {
+      id: row.id,
+      userId: row.user_id || null,
+      title: row.title || '',
+      name: row.name,
+      email: row.email || '',
+      sector: row.sector,
+      category: row.category,
+      specialty: row.specialty || App.CONFIG.DEFAULT_SPECIALTY,
+      mecanografico: row.mecanografico || '',
+      omNumber: row.om_number || '',
+      medicalSchool: row.medical_school || '',
+      studentNumber: row.student_number || '',
+      curricularYear: row.curricular_year || '',
+      role: row.role,
+      vacationQuota: Number(row.vacation_quota != null ? row.vacation_quota : 22),
+      stayStartDate: row.stay_start_date || null,
+      stayEndDate: row.stay_end_date || null,
+      internYear: row.intern_year || '',
+      internStartDate: row.intern_start_date || null,
+      tutorId: row.tutor_id || null,
+      originService: row.origin_service || '',
+      trainingNotes: row.training_notes || '',
+      active: row.active !== false
+    };
+  }
+
+  function mapMemberToDb(m) {
+    return {
+      id: m.id,
+      user_id: m.userId || null,
+      title: m.title != null ? String(m.title).trim() : '',
+      name: m.name,
+      email: (m.email || '').trim().toLowerCase() || null,
+      sector: m.sector,
+      category: m.category,
+      specialty: m.specialty || App.CONFIG.DEFAULT_SPECIALTY,
+      mecanografico: m.mecanografico || '',
+      om_number: m.omNumber || '',
+      medical_school: m.medicalSchool || '',
+      student_number: m.studentNumber || '',
+      curricular_year: m.curricularYear || '',
+      role: m.role,
+      vacation_quota: Number(m.vacationQuota != null ? m.vacationQuota : 22),
+      stay_start_date: m.stayStartDate || null,
+      stay_end_date: m.stayEndDate || null,
+      intern_year: m.internYear || '',
+      intern_start_date: m.internStartDate || null,
+      tutor_id: m.tutorId || null,
+      origin_service: m.originService || '',
+      training_notes: m.trainingNotes || '',
+      active: m.active !== false
+    };
+  }
+
+  function mapRotationFromDb(row) {
+    return {
+      id: row.id,
+      memberId: row.member_id,
+      title: row.title,
+      location: row.location || '',
+      rotationType: row.rotation_type || 'externo',
+      startDate: row.start_date,
+      endDate: row.end_date,
+      absenceId: row.absence_id || null,
+      notes: row.notes || ''
+    };
+  }
+
+  function mapRotationToDb(r) {
+    return {
+      id: r.id,
+      member_id: r.memberId,
+      title: r.title,
+      location: r.location || '',
+      rotation_type: r.rotationType || 'externo',
+      start_date: r.startDate,
+      end_date: r.endDate,
+      absence_id: r.absenceId || null,
+      notes: r.notes || ''
+    };
+  }
+
+  function mapEvaluationFromDb(row) {
+    return {
+      id: row.id,
+      memberId: row.member_id,
+      evaluationType: row.evaluation_type,
+      residencyYear: row.residency_year || '',
+      rotationId: row.rotation_id || null,
+      subject: row.subject || '',
+      evaluationDate: row.evaluation_date,
+      juryMember1: row.jury_member_1 || '',
+      juryMember2: row.jury_member_2 || '',
+      juryMember3: row.jury_member_3 || '',
+      score: row.score != null ? Number(row.score) : null,
+      notes: row.notes || ''
+    };
+  }
+
+  function mapEvaluationToDb(ev) {
+    return {
+      id: ev.id,
+      member_id: ev.memberId,
+      evaluation_type: ev.evaluationType,
+      residency_year: ev.residencyYear || '',
+      rotation_id: ev.rotationId || null,
+      subject: ev.subject || '',
+      evaluation_date: ev.evaluationDate,
+      jury_member_1: ev.juryMember1 || '',
+      jury_member_2: ev.juryMember2 || '',
+      jury_member_3: ev.juryMember3 || '',
+      score: (ev.score !== null && ev.score !== undefined && ev.score !== '') ? Number(ev.score) : null,
+      notes: ev.notes || ''
+    };
+  }
+
+  function mapStudentEvaluationFromDb(row) {
+    return {
+      id: row.id,
+      memberId: row.member_id,
+      subject: row.subject || '',
+      evaluationDate: row.evaluation_date,
+      juryMember1: row.jury_member_1 || '',
+      juryMember2: row.jury_member_2 || '',
+      juryMember3: row.jury_member_3 || '',
+      score: row.score != null ? Number(row.score) : null,
+      notes: row.notes || ''
+    };
+  }
+
+  function mapStudentEvaluationToDb(ev) {
+    return {
+      id: ev.id,
+      member_id: ev.memberId,
+      subject: ev.subject || '',
+      evaluation_date: ev.evaluationDate,
+      jury_member_1: ev.juryMember1 || '',
+      jury_member_2: ev.juryMember2 || '',
+      jury_member_3: ev.juryMember3 || '',
+      score: (ev.score !== null && ev.score !== undefined && ev.score !== '') ? Number(ev.score) : null,
+      notes: ev.notes || ''
+    };
+  }
+
+  function mapAbsenceFromDb(row) {
+    return {
+      id: row.id,
+      memberId: row.member_id,
+      startDate: row.start_date,
+      endDate: row.end_date,
+      period: row.period || 'full',
+      reason: row.reason,
+      status: row.status || 'pendente',
+      notes: row.notes || '',
+      decisionNote: row.decision_note || '',
+      decidedAt: row.decided_at || null
+    };
+  }
+
+  function mapAbsenceToDb(a) {
+    return {
+      id: a.id,
+      member_id: a.memberId,
+      start_date: a.startDate,
+      end_date: a.endDate,
+      period: a.period || 'full',
+      reason: a.reason,
+      status: a.status || 'pendente',
+      notes: a.notes || '',
+      decision_note: a.decisionNote || '',
+      decided_at: a.decidedAt || null
+    };
+  }
+
+  function mapRuleFromDb(row) {
+    return {
+      id: row.id,
+      sector: row.sector,
+      category: row.category,
+      minPresent: Number(row.min_present || 0)
+    };
+  }
+
+  function mapRuleToDb(r) {
+    return {
+      id: r.id,
+      sector: r.sector,
+      category: r.category,
+      min_present: Number(r.minPresent || 0)
+    };
+  }
+
+  function mapAuditFromDb(row) {
+    return {
+      id: row.id,
+      createdAt: row.created_at,
+      actorId: row.actor_id || null,
+      actorName: row.actor_name || '',
+      actorRole: row.actor_role || '',
+      sector: row.sector || '',
+      action: row.action,
+      entityType: row.entity_type,
+      entityId: row.entity_id || null,
+      summary: row.summary || ''
+    };
+  }
+
+  function mapAuditToDb(entry) {
+    return {
+      id: entry.id,
+      created_at: entry.createdAt || new Date().toISOString(),
+      actor_id: entry.actorId || null,
+      actor_name: entry.actorName || '',
+      actor_role: entry.actorRole || '',
+      sector: entry.sector || '',
+      action: entry.action,
+      entity_type: entry.entityType,
+      entity_id: entry.entityId || null,
+      summary: entry.summary || ''
+    };
+  }
+
+  async function getSession() {
+    var sb = getClient();
+    if (!sb) return null;
+    var res = await sb.auth.getSession();
+    return res.data ? res.data.session : null;
+  }
+
+  async function signIn(email, password) {
+    var sb = getClient();
+    if (!sb) throw new Error('Supabase não configurado.');
+    var res = await sb.auth.signInWithPassword({ email: email, password: password });
+    if (res.error) throw res.error;
+    try {
+      await sb.rpc('claim_member_profile');
+    } catch (e) {
+      // RPC opcional caso não exista membro correspondente ainda
+    }
+    return res.data;
+  }
+
+  // Endereço para onde o link do email de confirmação reencaminha o utilizador.
+  // Na versão Web usa a própria página; na App Windows (file://) usa a versão Web pública.
+  function getAuthRedirectUrl() {
+    try {
+      var loc = global.location;
+      if (loc && /^https?:$/.test(loc.protocol)) {
+        return loc.origin + loc.pathname;
+      }
+    } catch (e) { /* ignorar */ }
+    return (App.CONFIG && App.CONFIG.PUBLIC_WEB_URL) || undefined;
+  }
+
+  // Traduz os erros mais frequentes do Supabase Auth para mensagens claras em português.
+  function translateAuthError(err) {
+    var raw = String((err && (err.message || err.error_description)) || err || '');
+    var msg = raw.toLowerCase();
+    var code = String((err && err.code) || '').toLowerCase();
+    if (msg.indexOf('email_nao_registado') !== -1 || msg.indexOf('database error saving new user') !== -1 || code === 'unexpected_failure' && msg.indexOf('saving new user') !== -1) {
+      return 'Este email não está registado na equipa. Peça ao Coordenador que o adicione na aba Equipa (com este mesmo email) e tente novamente.';
+    }
+    if (code === 'over_email_send_rate_limit' || msg.indexOf('email rate limit') !== -1) {
+      return 'O limite de envio de emails de confirmação foi atingido. Aguarde cerca de uma hora e tente novamente, ou contacte o Coordenador.';
+    }
+    if (code === 'over_request_rate_limit' || msg.indexOf('rate limit') !== -1 || msg.indexOf('for security purposes') !== -1) {
+      return 'Demasiadas tentativas num curto espaço de tempo. Aguarde um minuto e tente novamente.';
+    }
+    if (code === 'email_not_confirmed' || msg.indexOf('email not confirmed') !== -1) {
+      return 'O email ainda não foi confirmado. Abra o email de confirmação que recebeu (verifique também o Spam) e clique no link.';
+    }
+    if (code === 'invalid_credentials' || msg.indexOf('invalid login credentials') !== -1) {
+      return 'Email ou palavra-passe incorretos.';
+    }
+    if (code === 'user_already_exists' || msg.indexOf('already registered') !== -1) {
+      return 'Já existe uma conta com este email. Utilize o separador Entrar.';
+    }
+    if (code === 'weak_password' || msg.indexOf('password should be') !== -1) {
+      return 'A palavra-passe é demasiado fraca (mínimo 6 caracteres).';
+    }
+    if (code === 'email_address_invalid' || msg.indexOf('invalid') !== -1 && msg.indexOf('email') !== -1) {
+      return 'O endereço de email não é válido ou não é aceite.';
+    }
+    return raw || 'Erro desconhecido.';
+  }
+
+  async function signUp(email, password) {
+    var sb = getClient();
+    if (!sb) throw new Error('Supabase não configurado.');
+    var redirectTo = getAuthRedirectUrl();
+    var res = await sb.auth.signUp({
+      email: email,
+      password: password,
+      options: redirectTo ? { emailRedirectTo: redirectTo } : undefined
+    });
+    if (res.error) throw res.error;
+    if (res.data && res.data.session) {
+      try {
+        await sb.rpc('claim_member_profile');
+      } catch (e) {
+        // Ignorar se ainda aguardar confirmação
+      }
+    }
+    return res.data;
+  }
+
+  // Envia o email com o link para definir uma nova palavra-passe.
+  async function resetPassword(email) {
+    var sb = getClient();
+    if (!sb) throw new Error('Supabase não configurado.');
+    var redirectTo = getAuthRedirectUrl();
+    var res = await sb.auth.resetPasswordForEmail(email, redirectTo ? { redirectTo: redirectTo } : undefined);
+    if (res.error) throw res.error;
+    return true;
+  }
+
+  // Define a nova palavra-passe do utilizador com sessão de recuperação ativa.
+  async function updatePassword(newPassword) {
+    var sb = getClient();
+    if (!sb) throw new Error('Supabase não configurado.');
+    var res = await sb.auth.updateUser({ password: newPassword });
+    if (res.error) throw res.error;
+    return res.data;
+  }
+
+  function setRecoveryHandler(fn) {
+    recoveryHandler = typeof fn === 'function' ? fn : null;
+  }
+
+  // Devolve true (uma única vez) se a página foi aberta pelo link de recuperação.
+  function consumeRecoveryRedirect() {
+    if (!recoveryPending) return false;
+    recoveryPending = false;
+    try {
+      if (global.history && typeof global.history.replaceState === 'function' && global.location) {
+        global.history.replaceState(null, '', global.location.pathname + global.location.search);
+      }
+    } catch (e) { /* ignorar */ }
+    return true;
+  }
+
+  async function signOut() {
+    var sb = getClient();
+    if (!sb) return;
+    await sb.auth.signOut();
+  }
+
+  async function claimProfile() {
+    var sb = getClient();
+    if (!sb) return null;
+    var res = await sb.rpc('claim_member_profile');
+    if (res.error) throw res.error;
+    return res.data;
+  }
+
+  async function fetchAllData() {
+    var sb = getClient();
+    if (!sb) throw new Error('Supabase não configurado.');
+
+    var results = await Promise.all([
+      sb.from('members').select('*').order('name'),
+      sb.from('absences').select('*').order('start_date', { ascending: false }),
+      sb.from('coverage_rules').select('*'),
+      sb.from('app_settings').select('*').eq('id', 1).maybeSingle(),
+      sb.rpc('get_anonymous_aggregates').then(function (r) { return r; }, function () { return { data: null }; }),
+      sb.from('intern_rotations').select('*').order('start_date', { ascending: false }).then(function (r) { return r; }, function () { return { data: [] }; }),
+      sb.from('intern_evaluations').select('*').order('evaluation_date', { ascending: false }).then(function (r) { return r; }, function () { return { data: [] }; }),
+      sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200).then(function (r) { return r; }, function () { return { data: [] }; }),
+      sb.from('student_evaluations').select('*').order('evaluation_date', { ascending: false }).then(function (r) { return r; }, function () { return { data: [] }; })
+    ]);
+
+    for (var i = 0; i < 4; i++) {
+      if (results[i].error) throw results[i].error;
+    }
+
+    var settingsRow = results[3].data;
+    var anonData = (results[4] && !results[4].error && results[4].data) ? results[4].data : { members: [], absences: [] };
+    var rotationsRows = (results[5] && !results[5].error && Array.isArray(results[5].data)) ? results[5].data : [];
+    var evaluationsRows = (results[6] && !results[6].error && Array.isArray(results[6].data)) ? results[6].data : [];
+    var auditRows = (results[7] && !results[7].error && Array.isArray(results[7].data)) ? results[7].data : [];
+    var studentEvalsRows = (results[8] && !results[8].error && Array.isArray(results[8].data)) ? results[8].data : [];
+    return {
+      members: (results[0].data || []).map(mapMemberFromDb),
+      absences: (results[1].data || []).map(mapAbsenceFromDb),
+      internRotations: rotationsRows.map(mapRotationFromDb),
+      internEvaluations: evaluationsRows.map(mapEvaluationFromDb),
+      studentEvaluations: studentEvalsRows.map(mapStudentEvaluationFromDb),
+      auditLogs: auditRows.map(mapAuditFromDb),
+      anonMembers: Array.isArray(anonData.members) ? anonData.members : [],
+      anonAbsences: Array.isArray(anonData.absences) ? anonData.absences : [],
+      coverageRules: (results[2].data || []).map(mapRuleFromDb),
+      settings: {
+        customHolidays: (settingsRow && settingsRow.custom_holidays) || [],
+        alertOnlyWorkingDays: settingsRow ? settingsRow.alert_only_working_days !== false : true
+      }
+    };
+  }
+
+  async function upsertMember(member) {
+    var sb = getClient();
+    var res = await sb.from('members').upsert(mapMemberToDb(member)).select().single();
+    if (res.error) throw res.error;
+    return mapMemberFromDb(res.data);
+  }
+
+  async function upsertMembers(members) {
+    var sb = getClient();
+    if (!sb) throw new Error('Supabase não configurado.');
+    if (!members || !members.length) return [];
+    var res = await sb.from('members').upsert(members.map(mapMemberToDb)).select();
+    if (res.error) throw res.error;
+    return (res.data || []).map(mapMemberFromDb);
+  }
+
+  async function deleteMember(id) {
+    var sb = getClient();
+    var res = await sb.from('members').delete().eq('id', id);
+    if (res.error) throw res.error;
+  }
+
+  async function upsertAbsence(absence) {
+    var sb = getClient();
+    var res = await sb.from('absences').upsert(mapAbsenceToDb(absence)).select().single();
+    if (res.error) throw res.error;
+    return mapAbsenceFromDb(res.data);
+  }
+
+  async function deleteAbsence(id) {
+    var sb = getClient();
+    var res = await sb.from('absences').delete().eq('id', id);
+    if (res.error) throw res.error;
+  }
+
+  async function upsertInternRotation(rotation) {
+    var sb = getClient();
+    var res = await sb.from('intern_rotations').upsert(mapRotationToDb(rotation)).select().single();
+    if (res.error) throw res.error;
+    return mapRotationFromDb(res.data);
+  }
+
+  async function deleteInternRotation(id) {
+    var sb = getClient();
+    var res = await sb.from('intern_rotations').delete().eq('id', id);
+    if (res.error) throw res.error;
+  }
+
+  async function upsertInternEvaluation(evaluation) {
+    var sb = getClient();
+    var res = await sb.from('intern_evaluations').upsert(mapEvaluationToDb(evaluation)).select().single();
+    if (res.error) throw res.error;
+    return mapEvaluationFromDb(res.data);
+  }
+
+  async function deleteInternEvaluation(id) {
+    var sb = getClient();
+    var res = await sb.from('intern_evaluations').delete().eq('id', id);
+    if (res.error) throw res.error;
+  }
+
+  async function upsertStudentEvaluation(evaluation) {
+    var sb = getClient();
+    var res = await sb.from('student_evaluations').upsert(mapStudentEvaluationToDb(evaluation)).select().single();
+    if (res.error) throw res.error;
+    return mapStudentEvaluationFromDb(res.data);
+  }
+
+  async function deleteStudentEvaluation(id) {
+    var sb = getClient();
+    var res = await sb.from('student_evaluations').delete().eq('id', id);
+    if (res.error) throw res.error;
+  }
+
+  async function upsertCoverageRule(rule) {
+    var sb = getClient();
+    var res = await sb.from('coverage_rules').upsert(mapRuleToDb(rule)).select().single();
+    if (res.error) throw res.error;
+    return mapRuleFromDb(res.data);
+  }
+
+  async function insertAuditLog(entry) {
+    try {
+      var sb = getClient();
+      if (!sb) return null;
+      var res = await sb.from('audit_logs').insert(mapAuditToDb(entry)).select().single();
+      if (res.error) return null;
+      return mapAuditFromDb(res.data);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  async function saveSettings(settings) {
+    var sb = getClient();
+    var res = await sb.from('app_settings').upsert({
+      id: 1,
+      custom_holidays: settings.customHolidays || [],
+      alert_only_working_days: settings.alertOnlyWorkingDays !== false
+    }).select().single();
+    if (res.error) throw res.error;
+    return res.data;
+  }
+
+  async function pushLocalDataToCloud(localState) {
+    var sb = getClient();
+    if (!sb) throw new Error('Supabase não configurado.');
+    if (localState.members && localState.members.length) {
+      var r1 = await sb.from('members').upsert(localState.members.map(mapMemberToDb));
+      if (r1.error) throw r1.error;
+    }
+    if (localState.coverageRules && localState.coverageRules.length) {
+      var r2 = await sb.from('coverage_rules').upsert(localState.coverageRules.map(mapRuleToDb));
+      if (r2.error) throw r2.error;
+    }
+    if (localState.absences && localState.absences.length) {
+      var r3 = await sb.from('absences').upsert(localState.absences.map(mapAbsenceToDb));
+      if (r3.error) throw r3.error;
+    }
+    if (localState.internRotations && localState.internRotations.length) {
+      var r4 = await sb.from('intern_rotations').upsert(localState.internRotations.map(mapRotationToDb));
+      if (r4.error) throw r4.error;
+    }
+    if (localState.internEvaluations && localState.internEvaluations.length) {
+      var r5 = await sb.from('intern_evaluations').upsert(localState.internEvaluations.map(mapEvaluationToDb));
+      if (r5.error) throw r5.error;
+    }
+    if (localState.studentEvaluations && localState.studentEvaluations.length) {
+      var r6 = await sb.from('student_evaluations').upsert(localState.studentEvaluations.map(mapStudentEvaluationToDb));
+      if (r6.error) throw r6.error;
+    }
+    await saveSettings(localState.settings || { customHolidays: [], alertOnlyWorkingDays: true });
+  }
+
+  function subscribeRealtime(onChange) {
+    var sb = getClient();
+    if (!sb) return;
+    unsubscribeRealtime();
+    realtimeChannel = sb
+      .channel('equipa-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, onChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'absences' }, onChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'intern_rotations' }, onChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'intern_evaluations' }, onChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'student_evaluations' }, onChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'coverage_rules' }, onChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, onChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'audit_logs' }, onChange)
+      .subscribe();
+  }
+
+  function unsubscribeRealtime() {
+    var sb = getClient();
+    if (sb && realtimeChannel) {
+      sb.removeChannel(realtimeChannel);
+      realtimeChannel = null;
+    }
+  }
+
+  App.Cloud = {
+    loadSavedConfig: loadSavedConfig,
+    saveConfig: saveConfig,
+    initClient: initClient,
+    isConfigured: isConfigured,
+    isSdkAvailable: isSdkAvailable,
+    getSession: getSession,
+    signIn: signIn,
+    signUp: signUp,
+    translateAuthError: translateAuthError,
+    resetPassword: resetPassword,
+    updatePassword: updatePassword,
+    setRecoveryHandler: setRecoveryHandler,
+    consumeRecoveryRedirect: consumeRecoveryRedirect,
+    signOut: signOut,
+    claimProfile: claimProfile,
+    fetchAllData: fetchAllData,
+    upsertMember: upsertMember,
+    upsertMembers: upsertMembers,
+    deleteMember: deleteMember,
+    upsertAbsence: upsertAbsence,
+    deleteAbsence: deleteAbsence,
+    upsertInternRotation: upsertInternRotation,
+    deleteInternRotation: deleteInternRotation,
+    upsertInternEvaluation: upsertInternEvaluation,
+    deleteInternEvaluation: deleteInternEvaluation,
+    upsertStudentEvaluation: upsertStudentEvaluation,
+    deleteStudentEvaluation: deleteStudentEvaluation,
+    upsertCoverageRule: upsertCoverageRule,
+    insertAuditLog: insertAuditLog,
+    saveSettings: saveSettings,
+    pushLocalDataToCloud: pushLocalDataToCloud,
+    subscribeRealtime: subscribeRealtime,
+    unsubscribeRealtime: unsubscribeRealtime
+  };
+})(window);
