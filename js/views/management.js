@@ -207,7 +207,7 @@
       if (a.status === 'pendente') return false;
       var m = App.Store.getMemberById(a.memberId);
       if (!m || !App.Store.Permissions.canViewAbsence(a)) return false;
-      if (user.role === 'gestor_sector' && App.isLeadershipRole(m.role)) return false;
+      if (user.role === 'gestor_sector' && App.isLeadershipRole(m.role) && !App.isDirSector(user.sector)) return false;
       if (!App.AreaFilter.allows(approvalsAreaFilter, m.sector)) return false;
       return true;
     }).slice(0, 12).map(function (a) {
@@ -550,6 +550,11 @@
     }
   }
 
+  var SETTINGS_TAB_KEY = 'gpmi_settings_tab_v1';
+  var settingsSubTab = (function () {
+    try { return global.localStorage.getItem(SETTINGS_TAB_KEY) || 'aparencia'; } catch (e) { return 'aparencia'; }
+  })();
+
   function renderSettings() {
     var state = App.Store.getState();
     var canEdit = App.Store.Permissions.canManageSettings();
@@ -569,7 +574,19 @@
       return '<th class="num"><span class="tip-label" data-tooltip="' + App.escapeHtml(tip) + '">' + App.escapeHtml(lbl) + '</span></th>';
     }).join('');
 
-    var ruleRows = App.Store.Permissions.getVisibleSectors().map(function (s) {
+    var dirRuleHtml = '';
+    if (App.Store.Permissions.canViewSector('Direção')) {
+      var dirRule = state.coverageRules.find(function (r) { return r.sector === 'Direção' && r.category === 'TOTAL'; });
+      var dirNames = (App.CONFIG.SECTORS || []).filter(function (s) { return App.isDirSector(s.id); }).map(function (s) { return s.label; }).join(', ');
+      dirRuleHtml =
+        '<h4 class="rules-subtitle">Direção e Coordenações</h4>' +
+        '<p style="margin:0 0 8px;color:var(--text-muted);font-size:12.5px;">Regra conjunta: contam-se em conjunto todas as pessoas da ' + App.escapeHtml(dirNames) + ', sem distinção de categoria. Só os Administradores a podem alterar.</p>' +
+        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Grupo</th><th class="num">Mín. presentes</th></tr></thead><tbody>' +
+        '<tr><td><strong>Direção/Coordenações</strong></td><td class="num"><input type="number" min="0" max="50" class="input rule-input" data-rule-sector="Direção" data-rule-cat="TOTAL" value="' + (dirRule ? dirRule.minPresent : 0) + '" style="width:68px;text-align:right;"' + (App.Store.Permissions.canManageCoverageRules('Direção') ? '' : ' disabled') + ' aria-label="Mínimo de presentes da Direção e Coordenações"></td></tr>' +
+        '</tbody></table></div>';
+    }
+
+    var ruleRows = App.Store.Permissions.getVisibleSectors().filter(function (s) { return !App.isDirSector(s.id); }).map(function (s) {
       var cells = ruleColumns.map(function (c) {
         var found = state.coverageRules.find(function (r) { return r.sector === s.id && r.category === c; });
         var val = found ? found.minPresent : 0;
@@ -698,8 +715,27 @@
       );
     }).join('');
 
+    var orgHtml = orgCardHtml();
+    var tabs = [
+      { id: 'aparencia', label: 'Aparência' },
+      { id: 'cobertura', label: 'Regras de Cobertura' },
+      orgHtml ? { id: 'organizacao', label: 'Áreas e Enfermarias' } : null,
+      { id: 'feriados', label: 'Feriados' },
+      { id: 'dados', label: 'Cloud e Cópias de Segurança' }
+    ].filter(Boolean);
+    if (!tabs.some(function (t) { return t.id === settingsSubTab; })) settingsSubTab = 'aparencia';
+    function pane(id) {
+      return '<section class="settings-pane" data-settings-pane="' + id + '"' + (settingsSubTab === id ? '' : ' hidden') + '>';
+    }
+    var tabsHtml = '<div class="toolbar-card no-print"><div class="segmented settings-tabs" role="tablist" aria-label="Secções das definições">' +
+      tabs.map(function (t) {
+        return '<button type="button" role="tab" class="segmented-btn' + (settingsSubTab === t.id ? ' active' : '') + '" aria-selected="' + (settingsSubTab === t.id ? 'true' : 'false') + '" data-settings-tab="' + t.id + '">' + App.escapeHtml(t.label) + '</button>';
+      }).join('') + '</div></div>';
+
     return (
       '<div class="stack-md">' +
+      tabsHtml +
+      pane('aparencia') +
       '  <div class="card">' +
       '    <div class="card-header">' +
       '      <h3 class="card-title"><span class="tip-label" data-tooltip="Personalize o tema de cores, modo claro/escuro e tipo de letra. As preferências são guardadas neste dispositivo.">Aparência &amp; Interface (Cores &amp; Fontes)</span></h3>' +
@@ -720,13 +756,18 @@
       '    </div>' +
       '  </div>' +
 
+      '</section>' +
+      pane('cobertura') +
       '  <div class="card">' +
       '    <div class="card-header"><h3 class="card-title"><span class="tip-label" data-tooltip="Define os limites mínimos de elementos presentes (em FTE) em dias úteis. Valores abaixo do mínimo geram alertas visuais.">Regras de Cobertura Mínima (Presentes em dias úteis)</span></h3></div>' +
       '    <p style="margin:0 0 12px;color:var(--text-muted);font-size:13px;">Defina o mínimo de elementos presentes por sector/categoria (0 = sem mínimo exigido). Os alertas aparecem nos calendários, nas análises e nas aprovações.</p>' +
-      '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Sector</th>' + ruleHeaders + '</tr></thead><tbody>' + ruleRows + '</tbody></table></div>' +
+      (ruleRows ? '<h4 class="rules-subtitle">Enfermarias</h4><div class="table-wrap"><table class="data-table"><thead><tr><th>Enfermaria</th>' + ruleHeaders + '</tr></thead><tbody>' + ruleRows + '</tbody></table></div>' : '') +
+      dirRuleHtml +
       '  </div>' +
-      orgCardHtml() +
+      '</section>' +
+      (orgHtml ? pane('organizacao') + orgHtml + '</section>' : '') +
 
+      pane('dados') +
       '  <div class="card">' +
       '    <div class="card-header"><h3 class="card-title">Partilha na Cloud &amp; Acessos Diferenciados (Supabase)</h3><span class="badge ' + (isCloud ? 'badge-status-aprovada' : 'badge-status-pendente') + '">' + (isCloud ? 'Ligado à Cloud' : 'Modo Local') + '</span></div>' +
       '    <p style="margin:0 0 12px;color:var(--text-muted);font-size:13px;">Para partilhar a aplicação por link com logins reais e permissões protegidas na base de dados (RLS), crie um projeto gratuito no Supabase, execute o ficheiro <code>supabase/schema.sql</code> e cole aqui as credenciais públicas.</p>' +
@@ -741,8 +782,9 @@
       (isCloud ? '<button type="button" class="btn btn-danger btn-sm" id="btn-cloud-logout">Terminar Sessão Cloud</button>' : '') +
       '    </div>' +
       '  </div>' +
+      '</section>' +
 
-      '  <div class="grid-2">' +
+      pane('feriados') +
       '    <div class="card">' +
       '      <div class="card-header">' +
       '        <h3 class="card-title"><span class="tip-label" data-tooltip="Feriados nacionais de Portugal (incluindo móveis), Feriado Municipal de Lisboa (13 de Junho) e feriados personalizados por ano ou recorrentes.">Feriados de Portugal (' + holidaysYear + ') &amp; Municipais</span></h3>' +
@@ -756,6 +798,8 @@
       otherYearsHtml +
       '      <div class="table-wrap" style="max-height:280px;overflow-y:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Feriado</th><th>Tipo</th><th>Ação</th></tr></thead><tbody>' + holidayRowsHtml + '</tbody></table></div>' +
       '    </div>' +
+      '</section>' +
+      pane('dados') +
       '    <div class="card">' +
       '      <div class="card-header"><h3 class="card-title"><span class="tip-label" data-tooltip="Exporte um ficheiro JSON completo como cópia de segurança ou para transferir dados entre dispositivos em Modo Local.">Backup &amp; Dados Locais</span></h3></div>' +
       '      <p style="margin:0 0 12px;color:var(--text-muted);font-size:13px;">Exporte os dados da equipa para segurança ou transfira o ficheiro JSON para outro computador.</p>' +
@@ -766,7 +810,7 @@
       (!isCloud ? '<button type="button" class="btn btn-danger btn-sm" id="btn-clear-local" data-tooltip="Apaga todos os dados locais guardados neste dispositivo, reiniciando a aplicação vazia.">Limpar Dados Locais</button>' : '') +
       '      </div>' +
       '    </div>' +
-      '  </div>' +
+      '</section>' +
       '</div>'
     );
   }
@@ -803,7 +847,7 @@
       '      <li><strong>Finalidade:</strong> os dados são tratados exclusivamente para a gestão interna de pessoas do Serviço de Medicina Interna da ULS Santa Maria (Áreas A, B, C e D, Direção e Coordenações): planeamento de presenças e ausências, colocação nas enfermarias por período, cobertura mínima por enfermaria, acompanhamento formativo de Internos e Alunos e respetivas avaliações.</li>' +
       '      <li><strong>Dados tratados:</strong> identificação e contacto profissional (nome, título, email, n.º mecanográfico, n.º da Ordem dos Médicos, n.º de aluno e faculdade), enquadramento profissional (área, enfermaria e histórico de colocações, categoria, especialidade, perfil de acesso e período de permanência), ausências e férias, estágios, avaliações formativas e registo de auditoria das alterações efetuadas. Não são tratados dados clínicos de doentes.</li>' +
       '      <li><strong>Onde ficam guardados:</strong> em Modo Cloud, numa base de dados Supabase (PostgreSQL) com acesso cifrado (HTTPS) e reservado a utilizadores autenticados do Serviço; em Modo Local, apenas no próprio dispositivo. As cópias de segurança semanais são guardadas no computador dos Administradores e Coordenadores de Área.</li>' +
-      '      <li><strong>Quem acede:</strong> cada pessoa acede apenas ao que o seu perfil permite (ver Perfis de Acesso), regra aplicada na própria base de dados. Os Administradores acedem a todo o Serviço; cada Coordenador de Área gere a sua área. Só é possível criar conta com um email previamente registado por um Administrador ou Coordenador.</li>' +
+      '      <li><strong>Quem acede:</strong> cada pessoa acede apenas ao que o seu perfil permite (ver Perfis de Acesso), regra aplicada na própria base de dados. Os Administradores acedem a todo o Serviço; cada Coordenador de Área gere a sua área. A informação da Direção e das Coordenações só é visível a quem pertence à Direção ou a uma Coordenação (só para consulta, salvo Administradores). Só é possível criar conta com um email previamente registado por um Administrador ou Coordenador.</li>' +
       '      <li><strong>Vista do Serviço:</strong> para planear a cobertura entre áreas, os Administradores e os Coordenadores de Área vêem, de todo o Serviço, o nome, a categoria, a enfermaria e as ausências aprovadas de cada pessoa. Nas áreas que não coordenam, as ausências surgem apenas como «Ausência», sem o motivo; baixas e licenças surgem sempre como «Ausência». Não vêem contactos, números de identificação nem avaliações de outras áreas.</li>' +
       '      <li><strong>Conservação:</strong> os dados mantêm-se enquanto a pessoa integrar o Serviço ou durante o período necessário ao registo formativo, sendo eliminados ou anonimizados pelos Administradores ou pelo Coordenador da respetiva área quando deixarem de ser necessários.</li>' +
       '      <li><strong>Direitos dos titulares:</strong> qualquer pessoa pode pedir ao Coordenador da sua área ou à Direção do Serviço o acesso, a retificação ou a eliminação dos seus dados. Para questões sobre proteção de dados pode também contactar o Encarregado de Proteção de Dados (EPD/DPO) da ULS Santa Maria.</li>' +
@@ -1248,6 +1292,20 @@
 
   function bindSettings(container, rerender) {
     bindOrgCard(container);
+    container.querySelectorAll('[data-settings-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        settingsSubTab = btn.getAttribute('data-settings-tab');
+        try { global.localStorage.setItem(SETTINGS_TAB_KEY, settingsSubTab); } catch (e) { /* ignorar */ }
+        container.querySelectorAll('[data-settings-tab]').forEach(function (b) {
+          var on = b === btn;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        container.querySelectorAll('[data-settings-pane]').forEach(function (p) {
+          p.hidden = p.getAttribute('data-settings-pane') !== settingsSubTab;
+        });
+      });
+    });
     container.querySelectorAll('[data-select-mode]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var mode = btn.getAttribute('data-select-mode');

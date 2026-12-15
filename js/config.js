@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.3.1',
+    APP_VERSION: '2.4.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-15',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -311,6 +311,11 @@
     var meta = (App.CONFIG.SECTORS || []).find(function (s) { return s.id === sectorId; });
     if (!meta || meta.isCoordination || !meta.areaId) return 'DIR';
     return meta.areaId;
+  };
+
+  // Enfermaria do grupo «Direção e Coordenações»?
+  App.isDirSector = function (sectorId) {
+    return App.getSectorGroupKey(sectorId) === 'DIR';
   };
 
   // Botões de área (só os grupos com sectores na lista dada).

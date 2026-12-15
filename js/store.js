@@ -296,6 +296,7 @@
   // Áreas e colocações por período
   // ---------------------------------------------------------------------------
   var FAR_FUTURE = '9999-12-31';
+  var DIR_RULE_SECTOR = 'Direção';
 
   function todayISO() {
     return App.Dates.todayISO();
@@ -404,6 +405,21 @@
     });
   }
 
+  // Direção e Coordenações: quem lá está (com perfil de consulta da equipa) vê, só para consulta,
+  // as pessoas e ausências da Direção e de todas as Coordenações. Espelha private.i_am_dir / member_in_dir.
+  function isDirViewer(user) {
+    return !!user && ['coordenador', 'gestor_sector', 'membro_plus', 'consulta'].indexOf(user.role) >= 0 && App.isDirSector(user.sector);
+  }
+
+  function memberInDir(member, fromISO, toISO) {
+    if (!member) return false;
+    var list = getAssignmentIndex()[member.id] || [];
+    if (!list.length) return App.isDirSector(member.sector);
+    return list.some(function (a) {
+      return App.isDirSector(a.sectorId) && a.startDate <= toISO && (!a.endDate || a.endDate >= fromISO);
+    });
+  }
+
   function isAdmin(user) {
     return !!user && user.role === 'administrador';
   }
@@ -501,6 +517,7 @@
       if (!Permissions.hasAppAccess()) return false;
       var user = getCurrentUser();
       if (isAdmin(user)) return true;
+      if (isDirViewer(user) && App.isDirSector(sectorId)) return true;
       if (user.role === 'coordenador') {
         return !!sectorId && (sectorId === user.sector || App.getSectorArea(sectorId) === getUserArea(user));
       }
@@ -510,11 +527,12 @@
       if (!Permissions.hasAppAccess()) return [];
       var user = getCurrentUser();
       if (isAdmin(user)) return App.CONFIG.SECTORS.slice();
+      var dir = isDirViewer(user);
       if (user.role === 'coordenador') {
         var area = getUserArea(user);
-        return App.CONFIG.SECTORS.filter(function (s) { return s.areaId === area || s.id === user.sector; });
+        return App.CONFIG.SECTORS.filter(function (s) { return s.areaId === area || s.id === user.sector || (dir && App.isDirSector(s.id)); });
       }
-      return App.CONFIG.SECTORS.filter(function (s) { return s.id === user.sector; });
+      return App.CONFIG.SECTORS.filter(function (s) { return s.id === user.sector || (dir && App.isDirSector(s.id)); });
     },
     getVisibleAreas: function () {
       if (!Permissions.hasAppAccess()) return [];
@@ -532,6 +550,7 @@
       var user = getCurrentUser();
       if (isAdmin(user)) return true;
       if (member.id === user.id) return true;
+      if (isDirViewer(user) && memberInDir(member, addDaysISO(todayISO(), -730), FAR_FUTURE)) return true;
       if (user.role === 'coordenador') return coordSees(user, member);
       if (App.isLeadershipRole(member.role) || member.sector !== user.sector) return false;
       if (user.role === 'gestor_sector' || user.role === 'consulta' || user.role === 'membro_plus') return true;
@@ -542,6 +561,7 @@
       if (absence.isAnonymous) return false;
       var user = getCurrentUser();
       var m = getMemberById(absence.memberId);
+      if (isDirViewer(user) && m && memberInDir(m, absence.startDate, absence.endDate)) return true;
       if (user.role === 'coordenador' && m && m.id !== user.id) {
         return memberInArea(m, getUserArea(user), absence.startDate, absence.endDate);
       }
@@ -1821,16 +1841,23 @@
       return isMemberActiveOnDate(m, isoDate) && !App.isStudentCategory(m.category);
     });
     var alerts = [];
+    // A Direção e as Coordenações têm uma única regra conjunta (guardada na enfermaria «Direção», categoria Total):
+    // contam-se em conjunto todas as pessoas colocadas na Direção ou numa Coordenação. Outras regras desse grupo são ignoradas.
     var rules = (state.coverageRules || []).filter(function (r) {
-      return Permissions.canViewSector(r.sector) && !App.isStudentCategory(r.category);
+      if (!Permissions.canViewSector(r.sector) || App.isStudentCategory(r.category)) return false;
+      if (App.isDirSector(r.sector)) return r.sector === DIR_RULE_SECTOR && r.category === 'TOTAL';
+      return true;
     });
 
     for (var i = 0; i < rules.length; i++) {
       var rule = rules[i];
       if (!rule.minPresent || rule.minPresent <= 0) continue;
 
+      var isGroupRule = rule.sector === DIR_RULE_SECTOR;
       var pool = active.filter(function (m) {
-        if (getMemberSectorOn(m, isoDate) !== rule.sector) return false;
+        var sec = getMemberSectorOn(m, isoDate);
+        if (isGroupRule) return App.isDirSector(sec);
+        if (sec !== rule.sector) return false;
         if (rule.category !== 'TOTAL' && m.category !== rule.category) return false;
         return true;
       });
@@ -2468,7 +2495,10 @@
         return { memberId: a.memberId, startDate: a.startDate, endDate: a.endDate, period: a.period,
           reason: own && shownReasons.indexOf(a.reason) >= 0 ? a.reason : 'Ausência' };
       }),
-      rules: (state.coverageRules || []).filter(function (r) { return r.minPresent > 0 && !App.isStudentCategory(r.category); })
+      rules: (state.coverageRules || []).filter(function (r) {
+        return r.minPresent > 0 && !App.isStudentCategory(r.category) &&
+          (!App.isDirSector(r.sector) || (r.sector === DIR_RULE_SECTOR && r.category === 'TOTAL'));
+      })
         .map(function (r) { return { sector: r.sector, category: r.category, minPresent: r.minPresent }; })
     };
   }

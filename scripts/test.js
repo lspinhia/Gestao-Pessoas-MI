@@ -1039,7 +1039,9 @@ async function testServiceAreasAndAssignments() {
 
   // Coordenadora A: a sua área apenas
   S.setDemoUser('cA');
-  assert.deepStrictEqual(ids(S.getActiveMembers()), ['cA', 'g3b', 'm3b'], 'Coord A sees own area only');
+  assert.deepStrictEqual(ids(S.getActiveMembers()), ['cA', 'cB', 'cD', 'dir', 'g3b', 'm3b'], 'Coord A sees own area plus Direção/Coordenações');
+  assert(P.canViewSector('Direção') && P.canViewSector('Coord. B'), 'Coordinators view Direção/Coordenações sectors');
+  assert(!P.canManageMember(S.getMemberById('cB')) && !P.canEditAbsence({ id: 'x', memberId: 'cB', startDate: iso(1), endDate: iso(1), status: 'aprovada' }), 'Coord A only views other coordinators');
   assert(P.canApproveAbsence(abs('a_3b')), 'Coord A approves Med. 3-B');
   assert(!P.canApproveAbsence(abs('a_new')) && !P.canApproveAbsence(abs('a_old')), 'Coord A cannot approve other areas');
   assert(!P.canManageSettings(), 'Coordinator cannot manage service-wide settings');
@@ -1152,6 +1154,14 @@ async function testAreaFilterHistoryAndServiceView() {
   S.setDemoUser('dir');
   const ovAdmin = await S.getServiceOverview(iso(0), iso(7));
   assert.strictEqual(Array.from(ovAdmin.absences).find(function (a) { return a.memberId === 'p1a'; }).reason, 'Férias', 'Administrator sees reasons everywhere');
+
+  // 3b. Direção/Coordenações: regra conjunta; gestor de enfermaria não vê coordenadores
+  S.setDemoUser('dir');
+  await S.saveCoverageRule('Direção', 'TOTAL', 4);
+  const snapDir = S.getDaySnapshot(iso(3), {});
+  assert(Array.from(snapDir.coverageAlerts).some(function (al) { return al.sector === 'Direção' && al.totalInGroup === 3 && al.actualPresent === 3; }), 'Joint Direção/Coordenações rule counts dir+coordinators');
+  S.setDemoUser('cB');
+  assert(!S.Permissions.canManageCoverageRules('Direção'), 'Only administrators set the joint rule');
 
   // 4. Backup semanal e estado da ausência também para o Administrador; coluna Área nas exportações
   const backupCode = fs.readFileSync(path.join(rootDir, 'js/backup.js'), 'utf8');

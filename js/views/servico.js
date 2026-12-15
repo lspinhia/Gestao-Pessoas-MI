@@ -94,6 +94,7 @@
     var wards = (App.CONFIG.SECTORS || []).filter(function (s) { return s.areaId && !s.isCoordination; });
     function emptyRow() { return days.map(function () { return { present: 0, total: 0 }; }); }
     var cells = {};
+    var dirCells = emptyRow();
     wards.forEach(function (w) {
       cells[w.id] = {};
       COV_KEYS.forEach(function (k) { cells[w.id][k] = emptyRow(); });
@@ -104,7 +105,8 @@
         if (m.stayStartDate && m.stayStartDate > iso) return;
         if (m.stayEndDate && m.stayEndDate < iso) return;
         var sec = sectorOn(data.assignments, m, iso);
-        if (!cells[sec]) return;
+        var isDir = App.isDirSector(sec);
+        if (!cells[sec] && !isDir) return;
         var full = false;
         var half = 0;
         (absByMember[m.id] || []).forEach(function (a) {
@@ -112,6 +114,11 @@
           if (!a.period || a.period === 'full') full = true; else half += 0.5;
         });
         var pres = 1 - (full ? 1 : Math.min(1, half));
+        if (isDir) {
+          dirCells[idx].total += 1;
+          dirCells[idx].present += pres;
+          return;
+        }
         ['TOTAL', m.category].forEach(function (k) {
           if (!cells[sec][k]) return;
           cells[sec][k][idx].total += 1;
@@ -154,7 +161,12 @@
       });
       return { meta: a, rows: areaRows, wards: wardData };
     });
-    return { days: days, truncated: truncated, areas: areas };
+    var dirMin = minRule['Direção|TOTAL'] || 0;
+    var dir = {
+      min: dirMin,
+      cells: dirCells.map(function (c) { return { present: c.present, total: c.total, alert: !!dirMin && c.total > 0 && c.present < dirMin }; })
+    };
+    return { days: days, truncated: truncated, areas: areas, dir: dir };
   }
 
   function fmtFte(n) {
@@ -183,7 +195,9 @@
           rows[c.id].map(cell).join('') + '</tr>';
       }).join('');
     }
-    var body = cov.areas.map(function (a) {
+    var dirRow = '<tr class="cov-area-row"><th scope="row"><span class="team-area-dot" style="background:#475569;"></span>Direção e Coordenações' +
+      (cov.dir.min ? ' <small>(mín. ' + cov.dir.min + ')</small>' : '') + '</th>' + cov.dir.cells.map(cell).join('') + '</tr>';
+    var body = dirRow + cov.areas.map(function (a) {
       var html = '<tr class="cov-area-row"><th scope="row"><span class="team-area-dot" style="background:' + App.escapeHtml(a.meta.color) + ';"></span>' + App.escapeHtml(a.meta.name) + (ui.covByCat ? ' <small>(total)</small>' : '') + '</th>' +
         a.rows.TOTAL.map(cell).join('') + '</tr>';
       html += catRows(a.rows, 'cov-cat-row', null);
