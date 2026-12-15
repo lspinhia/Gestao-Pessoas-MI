@@ -19,6 +19,7 @@ var PRECACHE_URLS = [
   './js/ics-export.js',
   './js/manual.js',
   './js/views/calendars.js',
+  './js/views/servico.js',
   './js/views/analytics.js',
   './js/views/internos.js',
   './js/views/alunos.js',

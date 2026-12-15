@@ -390,14 +390,140 @@
     }
   }
 
+  // Histórico de colocações (área/enfermaria por período) dentro da ficha da pessoa.
+  function renderAssignmentSection(container, memberId) {
+    if (!container) return;
+    var Perm = App.Store.Permissions;
+    var D = App.Dates;
+    var member = App.Store.getMemberById(memberId);
+    var list = App.Store.getMemberAssignments(memberId);
+    var canEdit = Perm.canManageAssignments(member);
+    var myArea = Perm.getMyArea();
+    var today = D.todayISO();
+    var rows = list.length ? list.slice().reverse().map(function (a) {
+      var sec = App.getSectorMeta(a.sectorId);
+      var area = App.getAreaMeta(App.getSectorArea(a.sectorId));
+      var isCurrent = a.startDate <= today && (!a.endDate || a.endDate >= today);
+      var editable = canEdit && (Perm.isAdmin() || App.getSectorArea(a.sectorId) === myArea);
+      return '<tr' + (isCurrent ? ' class="assign-current"' : '') + '>' +
+        '<td><span class="assign-area" style="background:' + App.escapeHtml(area.color || '#64748b') + ';" title="' + App.escapeHtml(area.name) + '">' + App.escapeHtml(area.id || 'Dir.') + '</span></td>' +
+        '<td>' + App.escapeHtml(sec.label) + '</td>' +
+        '<td>' + D.formatDatePT(a.startDate) + '</td>' +
+        '<td>' + (a.endDate ? D.formatDatePT(a.endDate) : '<em>em curso</em>') + '</td>' +
+        '<td>' + App.escapeHtml(a.notes || '') + '</td>' +
+        '<td class="assign-actions">' + (editable
+          ? (a.endDate ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-assign-end="' + App.escapeHtml(a.id) + '">Terminar</button>') +
+            '<button type="button" class="btn btn-ghost btn-sm" data-assign-del="' + App.escapeHtml(a.id) + '">Apagar</button>'
+          : '') + '</td>' +
+        '</tr>';
+    }).join('') : '<tr><td colspan="6"><em>Sem histórico: considera-se a enfermaria actual (' + App.escapeHtml(App.getSectorMeta(member.sector).label) + ').</em></td></tr>';
+
+    var addForm = canEdit ? (
+      '<div class="assign-add">' +
+      '  <div class="form-field"><label for="as-sector">Nova enfermaria</label><select id="as-sector" class="input-select">' +
+           buildSectorOptionsByArea(App.CONFIG.SECTORS, '') + '</select></div>' +
+      '  <div class="form-field"><label for="as-start">Início</label><input type="date" id="as-start" class="input" value="' + today + '"></div>' +
+      '  <div class="form-field"><label for="as-end">Fim (opcional)</label><input type="date" id="as-end" class="input"></div>' +
+      '  <div class="form-field"><label for="as-notes">Notas</label><input type="text" id="as-notes" class="input" placeholder="Ex.: rotação de internato"></div>' +
+      '  <div class="form-field"><label>&nbsp;</label><button type="button" class="btn btn-primary btn-sm" id="as-add">Registar colocação</button></div>' +
+      '</div>' +
+      '<small style="color:var(--text-light);">Para mudar de área: termine a colocação actual (último dia na área) e registe a nova com início no dia seguinte.</small>'
+    ) : '';
+
+    container.innerHTML =
+      '<h4 class="assign-title">Histórico de colocações</h4>' +
+      '<div class="table-wrap"><table class="data-table assign-table"><thead><tr><th>Área</th><th>Enfermaria</th><th>Início</th><th>Fim</th><th>Notas</th><th></th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table></div>' + addForm;
+
+    function rerender() { renderAssignmentSection(container, memberId); }
+    if (App.UI && App.UI.enhanceDateInputs) App.UI.enhanceDateInputs(container);
+
+    var addBtn = container.querySelector('#as-add');
+    if (addBtn) {
+      addBtn.addEventListener('click', async function () {
+        try {
+          var startVal = container.querySelector('#as-start').value;
+          // Sem histórico: cria primeiro a colocação actual até à véspera da nova.
+          if (!App.Store.getMemberAssignments(memberId).length && startVal) {
+            await App.Store.saveAssignment({ memberId: memberId, sectorId: member.sector,
+              startDate: member.stayStartDate && member.stayStartDate < startVal ? member.stayStartDate : D.addDaysISO(startVal, -365),
+              endDate: D.addDaysISO(startVal, -1), notes: 'Colocação anterior' });
+          }
+          await App.Store.saveAssignment({
+            memberId: memberId,
+            sectorId: container.querySelector('#as-sector').value,
+            startDate: startVal,
+            endDate: container.querySelector('#as-end').value || null,
+            notes: container.querySelector('#as-notes').value
+          });
+          App.UI.toast('Colocação registada.', 'success');
+          rerender();
+        } catch (err) {
+          App.UI.toast(err.message, 'error');
+        }
+      });
+    }
+    Array.prototype.forEach.call(container.querySelectorAll('[data-assign-end]'), function (btn) {
+      btn.addEventListener('click', async function () {
+        var a = list.find(function (x) { return x.id === btn.getAttribute('data-assign-end'); });
+        var endVal = container.querySelector('#as-start') ? D.addDaysISO(container.querySelector('#as-start').value || today, -1) : today;
+        try {
+          await App.Store.saveAssignment(Object.assign({}, a, { endDate: endVal < a.startDate ? a.startDate : endVal }));
+          App.UI.toast('Colocação terminada em ' + D.formatDatePT(endVal < a.startDate ? a.startDate : endVal) + '.', 'info');
+          rerender();
+        } catch (err) {
+          App.UI.toast(err.message, 'error');
+        }
+      });
+    });
+    Array.prototype.forEach.call(container.querySelectorAll('[data-assign-del]'), function (btn) {
+      btn.addEventListener('click', async function () {
+        var ok = await openConfirmModal({ title: 'Apagar colocação', message: 'Apagar esta colocação do histórico?', confirmLabel: 'Apagar', danger: true });
+        if (!ok) return;
+        try {
+          await App.Store.deleteAssignment(btn.getAttribute('data-assign-del'));
+          App.UI.toast('Colocação apagada.', 'info');
+        } catch (err) {
+          App.UI.toast(err.message, 'error');
+        }
+        rerender();
+      });
+    });
+  }
+
+  // Opções de enfermaria agrupadas por área (optgroup). sectors: lista de CONFIG.SECTORS.
+  function buildSectorOptionsByArea(sectors, selectedId) {
+    var groups = [];
+    var byKey = {};
+    sectors.forEach(function (sx) {
+      var key = sx.areaId || '';
+      if (!byKey[key]) {
+        byKey[key] = { label: App.getAreaMeta(sx.areaId).name, items: [] };
+        groups.push(byKey[key]);
+      }
+      byKey[key].items.push(sx);
+    });
+    return groups.map(function (g) {
+      return '<optgroup label="' + App.escapeHtml(g.label) + '">' + g.items.map(function (sx) {
+        return '<option value="' + App.escapeHtml(sx.id) + '"' + (selectedId === sx.id ? ' selected' : '') + '>' + App.escapeHtml(sx.label) + '</option>';
+      }).join('') + '</optgroup>';
+    }).join('');
+  }
+
   function openMemberModal(memberId) {
     var existing = memberId ? App.Store.getMemberById(memberId) : null;
     var isNew = !existing;
+    var Perm = App.Store.Permissions;
+    var me = App.Store.getCurrentUser();
+    var editingSelf = !isNew && existing.id === me.id;
+    var assignableSectors = Perm.getAssignableSectors();
+    if (!assignableSectors.length) assignableSectors = App.CONFIG.SECTORS.slice();
+    var defaultSector = (assignableSectors.find(function (sx) { return !sx.isCoordination; }) || assignableSectors[0] || {}).id || '';
     var m = existing || {
       title: '',
       name: '',
       email: '',
-      sector: '1-D',
+      sector: defaultSector,
       category: 'Especialista',
       specialty: App.CONFIG.DEFAULT_SPECIALTY,
       mecanografico: '',
@@ -417,9 +543,13 @@
       var lbl = t === '' ? '(Sem título)' : t;
       return '<option value="' + App.escapeHtml(t) + '"' + (currentTitle === t ? ' selected' : '') + '>' + App.escapeHtml(lbl) + '</option>';
     }).join('');
-    var sectorOpts = App.CONFIG.SECTORS.map(function (s) {
-      return '<option value="' + App.escapeHtml(s.id) + '"' + (m.sector === s.id ? ' selected' : '') + '>' + App.escapeHtml(s.label) + '</option>';
-    }).join('');
+    var sectorChoices = editingSelf && !Perm.isAdmin()
+      ? App.CONFIG.SECTORS.filter(function (sx) { return sx.areaId === App.getSectorArea(existing.sector); })
+      : assignableSectors.slice();
+    if (m.sector && !sectorChoices.some(function (sx) { return sx.id === m.sector; })) {
+      sectorChoices.unshift(App.getSectorMeta(m.sector));
+    }
+    var sectorOpts = buildSectorOptionsByArea(sectorChoices, m.sector);
     var catOpts = App.CONFIG.CATEGORIES.map(function (c) {
       return '<option value="' + App.escapeHtml(c.id) + '"' + (m.category === c.id ? ' selected' : '') + '>' + App.escapeHtml(c.label) + '</option>';
     }).join('');
@@ -429,8 +559,10 @@
     var specOpts = specList.map(function (sp) {
       return '<option value="' + App.escapeHtml(sp) + '"' + (currentSpec === sp ? ' selected' : '') + '>' + App.escapeHtml(sp) + '</option>';
     }).join('');
-    var roleOpts = Object.keys(App.CONFIG.ROLES).map(function (k) {
-      var r = App.CONFIG.ROLES[k];
+    var roleKeys = editingSelf && !Perm.isAdmin() ? [m.role] : Perm.getAssignableRoles().slice();
+    if (m.role && roleKeys.indexOf(m.role) < 0) roleKeys.unshift(m.role);
+    var roleOpts = roleKeys.map(function (k) {
+      var r = App.CONFIG.ROLES[k] || { label: k };
       return '<option value="' + k + '"' + (m.role === k ? ' selected' : '') + '>' + App.escapeHtml(r.label) + '</option>';
     }).join('');
     var schoolDatalist = '<datalist id="mem-school-list">' + (App.CONFIG.MEDICAL_SCHOOLS || []).map(function (sc) {
@@ -447,7 +579,7 @@
       '  <div class="form-field"><label for="mem-title">Título</label><select id="mem-title" class="input-select">' + titleOpts + '</select></div>' +
       '  <div class="form-field"><label for="mem-name">Nome</label><input type="text" id="mem-name" class="input" value="' + App.escapeHtml(m.name) + '" placeholder="Ex.: Ana Silva"></div>' +
       '  <div class="form-field full"><label for="mem-email"><span class="tip-label" data-tooltip="Usado para associar automaticamente a conta quando o membro inicia sessão na Cloud.">Email (para login na Cloud)</span></label><input type="email" id="mem-email" class="input" value="' + App.escapeHtml(m.email || '') + '" placeholder="ana.silva@equipa.pt"></div>' +
-      '  <div class="form-field"><label for="mem-sector">Sector</label><select id="mem-sector" class="input-select">' + sectorOpts + '</select></div>' +
+      '  <div class="form-field"><label for="mem-sector"><span class="tip-label" data-tooltip="Enfermaria actual. Mudar aqui regista a mudança a partir de hoje; para mudanças com datas (incluindo para outra área) use o Histórico de colocações abaixo.">Enfermaria (Sector)</span></label><select id="mem-sector" class="input-select">' + sectorOpts + '</select></div>' +
       '  <div class="form-field"><label for="mem-category">Categoria</label><select id="mem-category" class="input-select">' + catOpts + '</select></div>' +
       '  <div class="form-field" id="mem-mecanografico-wrap"><label for="mem-mecanografico">Nº Mecanográfico</label><input type="text" id="mem-mecanografico" class="input" value="' + App.escapeHtml(m.mecanografico || '') + '" placeholder="Ex.: 12345"></div>' +
       '  <div class="form-field" id="mem-om-wrap"><label for="mem-om-number">Nº OM</label><input type="text" id="mem-om-number" class="input" value="' + App.escapeHtml(m.omNumber || '') + '" placeholder="Ex.: 54321"></div>' +
@@ -455,17 +587,18 @@
       '  <div class="form-field" id="mem-student-num-wrap"><label for="mem-student-number">Nº de Aluno</label><input type="text" id="mem-student-number" class="input" value="' + App.escapeHtml(m.studentNumber || '') + '" placeholder="Ex.: 20261234"></div>' +
       '  <div class="form-field full" id="mem-curricular-year-wrap"><label for="mem-curricular-year">Ano Curricular / UC</label><input type="text" id="mem-curricular-year" class="input" list="mem-student-year-list" value="' + App.escapeHtml(currentStudentYear) + '" placeholder="Ex.: 6.º Ano"></div>' +
       '  <div class="form-field full"><label for="mem-specialty">Especialidade (Ordem dos Médicos)</label><select id="mem-specialty" class="input-select">' + specOpts + '</select></div>' +
-      '  <div class="form-field"><label for="mem-role"><span class="tip-label" data-tooltip="Define o âmbito de permissões: Coordenador (total), Gestor de Sector (aprova no sector), Membro Plus (vê todo o sector), Membro Clássico (dados próprios + agregados), Consulta (leitura) ou Sem Acesso (bloqueado).">Perfil de Acesso</span></label><select id="mem-role" class="input-select">' + roleOpts + '</select></div>' +
+      '  <div class="form-field"><label for="mem-role"><span class="tip-label" data-tooltip="Define o âmbito de permissões: Administrador (todo o Serviço), Coordenador de Área (a sua área), Gestor de Sector (aprova na enfermaria), Membro Plus (vê a enfermaria), Membro Clássico (dados próprios + agregados), Consulta (leitura) ou Sem Acesso (bloqueado).">Perfil de Acesso</span></label><select id="mem-role" class="input-select">' + roleOpts + '</select></div>' +
       '  <div class="form-field"><label for="mem-quota"><span class="tip-label" data-tooltip="Número máximo anual de dias úteis de férias atribuídos ao elemento (predefinição: 22; Alunos: 0).">Plafond Anual Férias (dias)</span></label><input type="number" id="mem-quota" class="input" min="0" max="60" value="' + Number(m.vacationQuota != null ? m.vacationQuota : 22) + '"></div>' +
       '  <div class="form-field"><label for="mem-stay-start"><span class="tip-label" data-tooltip="Para colocações temporárias (ex.: internos em estágio). Deixar vazio se elemento permanente.">Permanência — Data Início</span></label><input type="date" id="mem-stay-start" class="input" value="' + App.escapeHtml(m.stayStartDate || '') + '"></div>' +
       '  <div class="form-field"><label for="mem-stay-end"><span class="tip-label" data-tooltip="Último dia da colocação temporária na equipa. Deixar vazio se permanente.">Permanência — Data Fim</span></label><input type="date" id="mem-stay-end" class="input" value="' + App.escapeHtml(m.stayEndDate || '') + '"></div>' +
       '  <div class="form-field full"><small style="color:var(--text-light);">Deixe as datas de permanência vazias para elementos permanentes; preencha apenas para colocações temporárias no sector.</small></div>' +
       '  <div class="form-field full"><label class="checkbox-label"><input type="checkbox" id="mem-active"' + (m.active !== false ? ' checked' : '') + '> Membro ativo</label></div>' +
       '</form>' +
+      (isNew ? '' : '<div id="mem-assign-section" class="assign-section"></div>') +
       schoolDatalist + stuYearDatalist
     );
 
-    var canDeleteMember = !isNew && App.Store.Permissions.canManageTeam() && existing.id !== App.Store.getCurrentUser().id;
+    var canDeleteMember = !isNew && Perm.canManageTeam() && !editingSelf && Perm.canManageMember(existing);
     var leftFooter = canDeleteMember
       ? '<button type="button" class="btn btn-danger btn-sm" id="mem-delete">Remover Membro</button>'
       : '';
@@ -474,6 +607,7 @@
     openModalHtml(isNew ? 'Adicionar Membro' : 'Editar Membro', bodyHtml, footerHtml);
 
     var root = getRoot();
+    if (!isNew) renderAssignmentSection(root.querySelector('#mem-assign-section'), existing.id);
     var catSel = root.querySelector('#mem-category');
     var mecWrap = root.querySelector('#mem-mecanografico-wrap');
     var omWrap = root.querySelector('#mem-om-wrap');

@@ -353,7 +353,7 @@
       '      <select class="input-select" id="team-status-flt" aria-label="Filtrar por estado">' + statusOpts + '</select>' +
       '      <button type="button" class="btn btn-ghost btn-sm" id="team-flt-reset">Limpar</button>' +
       '    </div>' +
-      '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Nome / Email</th><th><span class="tip-label" data-tooltip="Unidade ou equipa de alocação (ex.: 1-D, 2-A, 2-C, UCIMI, Coordenação).">Sector</span></th><th><span class="tip-label" data-tooltip="Categoria profissional utilizada nos mapas de cobertura mínima.">Categoria</span></th><th><span class="tip-label" data-tooltip="Médicos: Nº Mecanográfico e Nº OM. Alunos: Faculdade de Origem (predefinição FMUL) e Nº de Aluno.">Identificação</span></th><th><span class="tip-label" data-tooltip="Especialidade clínica ou área funcional do elemento.">Especialidade</span></th><th><span class="tip-label" data-tooltip="Datas de colocação na equipa. Elementos permanentes não têm limite de datas.">Permanência</span></th><th><span class="tip-label" data-tooltip="Nível de permissões: Coordenador, Gestor de Sector, Membro Plus, Membro Clássico ou Consulta.">Perfil de Acesso</span></th><th class="num"><span class="tip-label" data-tooltip="Dias úteis de férias aprovados vs. plafond anual configurado para o elemento.">Férias (' + year + ')</span></th><th>Estado</th>' + (canManage ? '<th>Ações</th>' : '') + '</tr></thead><tbody>' +
+      '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Nome / Email</th><th><span class="tip-label" data-tooltip="Enfermaria actual (e respectiva área). O histórico de colocações está na ficha de cada pessoa.">Enfermaria</span></th><th><span class="tip-label" data-tooltip="Categoria profissional utilizada nos mapas de cobertura mínima.">Categoria</span></th><th><span class="tip-label" data-tooltip="Médicos: Nº Mecanográfico e Nº OM. Alunos: Faculdade de Origem (predefinição FMUL) e Nº de Aluno.">Identificação</span></th><th><span class="tip-label" data-tooltip="Especialidade clínica ou área funcional do elemento.">Especialidade</span></th><th><span class="tip-label" data-tooltip="Datas de colocação na equipa. Elementos permanentes não têm limite de datas.">Permanência</span></th><th><span class="tip-label" data-tooltip="Nível de permissões: Administrador, Coordenador de Área, Gestor de Sector, Membro Plus, Membro Clássico, Consulta ou Sem Acesso.">Perfil de Acesso</span></th><th class="num"><span class="tip-label" data-tooltip="Dias úteis de férias aprovados vs. plafond anual configurado para o elemento.">Férias (' + year + ')</span></th><th>Estado</th>' + (canManage ? '<th>Ações</th>' : '') + '</tr></thead><tbody>' +
       (rows || '<tr><td colspan="' + (canManage ? 10 : 9) + '" class="empty-state">Sem membros para os filtros selecionados.</td></tr>') +
       '    </tbody></table></div>' +
       '  </div>' +
@@ -386,11 +386,12 @@
         var val = found ? found.minPresent : 0;
         return (
           '<td class="num">' +
-          '<input type="number" min="0" max="50" class="input rule-input" data-rule-sector="' + App.escapeHtml(s.id) + '" data-rule-cat="' + App.escapeHtml(c) + '" value="' + val + '" style="width:68px;text-align:right;"' + (canEdit ? '' : ' disabled') + '>' +
+          '<input type="number" min="0" max="50" class="input rule-input" data-rule-sector="' + App.escapeHtml(s.id) + '" data-rule-cat="' + App.escapeHtml(c) + '" value="' + val + '" style="width:68px;text-align:right;"' + (App.Store.Permissions.canManageCoverageRules(s.id) ? '' : ' disabled') + '>' +
           '</td>'
         );
       }).join('');
-      return '<tr><td><strong>' + App.escapeHtml(s.label) + '</strong></td>' + cells + '</tr>';
+      var areaName = s.areaId ? App.getAreaMeta(s.areaId).name + ' · ' : '';
+      return '<tr><td><strong>' + App.escapeHtml(s.label) + '</strong><br><small style="color:var(--text-light);">' + App.escapeHtml(areaName.replace(/ · $/, '')) + '</small></td>' + cells + '</tr>';
     }).join('');
 
     // Feriados (multi-ano)

@@ -239,8 +239,10 @@
         active: true
       };
     }
+    // Modo local: utilizador escolhido, senão o primeiro Administrador, senão o Administrador local.
+    // (Antes usava-se o primeiro membro, o que tirava o acesso a quem acrescentava primeiro um simples membro.)
     return state.members.find(function (m) { return m.id === state.demoUserId; }) ||
-      state.members[0] ||
+      state.members.find(function (m) { return m.role === 'administrador' && m.active !== false; }) ||
       { id: 'local-coord', title: '', name: 'Administrador', email: '', sector: 'Direção', category: 'Especialista', role: 'administrador', vacationQuota: 22, active: true };
   }
 
@@ -733,6 +735,12 @@
     }
     if (!payload.name || !payload.name.trim()) {
       throw new Error('O nome é obrigatório.');
+    }
+    if (payload.role && !App.CONFIG.ROLES[payload.role]) {
+      throw new Error('Perfil de acesso desconhecido: ' + payload.role + '.');
+    }
+    if (payload.sector && !App.CONFIG.SECTORS.some(function (s) { return s.id === payload.sector; })) {
+      throw new Error('Enfermaria desconhecida: ' + payload.sector + '.');
     }
     var actor = getCurrentUser();
     var prevMember = payload.id ? getMemberById(payload.id) : null;
@@ -1388,7 +1396,7 @@
 
   async function importTeamMembers(items) {
     if (!Permissions.canManageTeam()) {
-      throw new Error('Apenas o Coordenador pode importar membros para a equipa.');
+      throw new Error('Apenas um Administrador pode importar membros para a equipa.');
     }
     if (!Array.isArray(items) || items.length === 0) {
       throw new Error('Não existem registos válidos para importar.');
@@ -1492,8 +1500,8 @@
   }
 
   async function saveCoverageRule(sector, category, minPresent) {
-    if (!Permissions.canManageSettings()) {
-      throw new Error('Apenas o Coordenador pode alterar regras de cobertura.');
+    if (!Permissions.canManageCoverageRules(sector)) {
+      throw new Error('Apenas Administradores e o Coordenador da área podem alterar as regras de cobertura desta enfermaria.');
     }
     var existing = state.coverageRules.find(function (r) {
       return r.sector === sector && r.category === category;
@@ -1519,7 +1527,7 @@
 
   async function updateSettings(partial) {
     if (!Permissions.canManageSettings()) {
-      throw new Error('Apenas o Coordenador pode alterar definições.');
+      throw new Error('Apenas um Administrador pode alterar definições.');
     }
     var next = Object.assign({}, state.settings, partial);
     if (state.mode === 'cloud') {
@@ -2270,7 +2278,8 @@
     if (state.mode === 'cloud') {
       return App.Cloud.getServiceOverview(fromISO, toISO);
     }
-    var sensitive = ['Férias', 'Folgas', 'Estágio', 'Descanso compensatório'];
+    // Motivos mostrados tal como estão; os restantes (saúde, licenças) surgem como «Ausência».
+    var shownReasons = ['Férias', 'Folgas', 'Estágio', 'Descanso compensatório'];
     return {
       members: state.members.filter(function (m) { return m.active !== false && m.role !== 'sem_acesso'; }).map(function (m) {
         return { id: m.id, title: m.title, name: m.name, category: m.category, sector: m.sector, area: App.getSectorArea(m.sector), role: m.role };
@@ -2282,7 +2291,7 @@
         return a.status === 'aprovada' && a.startDate <= toISO && a.endDate >= fromISO;
       }).map(function (a) {
         return { memberId: a.memberId, startDate: a.startDate, endDate: a.endDate, period: a.period,
-          reason: sensitive.indexOf(a.reason) >= 0 ? a.reason : 'Ausência' };
+          reason: shownReasons.indexOf(a.reason) >= 0 ? a.reason : 'Ausência' };
       })
     };
   }

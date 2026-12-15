@@ -7,11 +7,12 @@
 
   var ROUTE_META = {
     calendarios: { title: 'Calendários', subtitle: 'Anual, Mensal, Mensal (Resumo), Semanal, Diário e Lista de Ausências' },
+    servico: { title: 'Serviço', subtitle: 'Ausências aprovadas em cada área do Serviço de Medicina Interna' },
     aprovacoes: { title: 'Aprovações & Pedidos', subtitle: 'Gestão de pedidos pendentes e impacto na cobertura' },
     analises: { title: 'Análises', subtitle: 'Indicadores por Período, Sector, Categoria e Pessoa' },
     internos: { title: 'Internos', subtitle: 'Gestão de internos (IFE/IFG), orientadores, estágios e mapa temporal' },
     alunos: { title: 'Alunos', subtitle: 'Gestão de alunos, tutores, avaliações e mapa temporal' },
-    equipa: { title: 'Equipa', subtitle: 'Membros, sectores, categorias e plafonds de férias' },
+    equipa: { title: 'Equipa', subtitle: 'Pessoas, áreas, enfermarias, colocações e plafonds de férias' },
     definicoes: { title: 'Definições & Cloud', subtitle: 'Cobertura mínima, feriados PT e partilha multi-utilizador' },
     acerca: { title: 'Acerca / About', subtitle: 'Informação da aplicação, funcionalidades, segurança e créditos' }
   };
@@ -430,6 +431,7 @@
       { title: 'Calendários · Semanal', subtitle: 'Grelha semanal agrupada', subView: 'semanal', route: 'calendarios' },
       { title: 'Calendários · Diário', subtitle: 'Presentes vs Ausentes do dia', subView: 'diario', route: 'calendarios' },
       { title: 'Calendários · Lista', subtitle: 'Tabela pesquisável e exportações', subView: 'lista', route: 'calendarios' },
+      { title: 'Serviço', subtitle: 'Ausências por área do Serviço', route: 'servico', perm: 'service' },
       { title: 'Aprovações & Auditoria', subtitle: 'Pedidos pendentes e registo de alterações', route: 'aprovacoes', perm: 'approvals' },
       { title: 'Análises', subtitle: 'Indicadores e saldo de férias', route: 'analises' },
       { id: 'internos', title: 'Internos (IFE/IFG)', subtitle: 'Lista, estágios, avaliações e mapa temporal', route: 'internos', perm: 'interns' },
@@ -442,6 +444,7 @@
       if (t.perm === 'approvals' && !App.Store.Permissions.canViewApprovalsTab()) return;
       if (t.perm === 'interns' && !App.Store.Permissions.canViewInternsTab()) return;
       if (t.perm === 'students' && !App.Store.Permissions.canViewStudentsTab()) return;
+      if (t.perm === 'service' && !App.Store.Permissions.canViewServiceOverview()) return;
       if (qLow && (t.title + ' ' + t.subtitle).toLowerCase().indexOf(qLow) < 0) return;
       items.push({
         group: 'Navegação',
@@ -609,6 +612,8 @@
         btn.classList.toggle('hidden', !App.Store.Permissions.canViewInternsTab());
       } else if (r === 'alunos') {
         btn.classList.toggle('hidden', !App.Store.Permissions.canViewStudentsTab());
+      } else if (r === 'servico') {
+        btn.classList.toggle('hidden', !App.Store.Permissions.canViewServiceOverview());
       } else {
         btn.classList.remove('hidden');
       }
@@ -653,6 +658,19 @@
       btnNewLabel.textContent = App.isMemberRole(user.role) ? 'Pedir Ausência' : 'Nova Ausência';
     } else {
       btnNew.classList.add('hidden');
+    }
+
+    // Emblema da área do utilizador (Direção/Administradores: sem emblema)
+    var areaBadge = document.getElementById('sidebar-area-badge');
+    var areaBadgeImg = document.getElementById('sidebar-area-badge-img');
+    if (areaBadge && areaBadgeImg) {
+      var myAreaMeta = App.getAreaMeta(App.getSectorArea(user.sector));
+      var showBadge = hasAccess && !!myAreaMeta.badge;
+      areaBadge.classList.toggle('hidden', !showBadge);
+      if (showBadge && areaBadgeImg.getAttribute('src') !== myAreaMeta.badge) {
+        areaBadgeImg.setAttribute('src', myAreaMeta.badge);
+        areaBadgeImg.setAttribute('alt', myAreaMeta.name);
+      }
     }
 
     // Indicador Local vs Cloud
@@ -729,6 +747,9 @@
     if (currentRoute === 'alunos' && !App.Store.Permissions.canViewStudentsTab()) {
       currentRoute = 'calendarios';
     }
+    if (currentRoute === 'servico' && !App.Store.Permissions.canViewServiceOverview()) {
+      currentRoute = 'calendarios';
+    }
 
     updateChrome();
 
@@ -738,6 +759,7 @@
     else if (currentRoute === 'internos') viewModule = App.Views.Interns;
     else if (currentRoute === 'alunos') viewModule = App.Views.Students;
     else if (currentRoute === 'equipa') viewModule = App.Views.Team;
+    else if (currentRoute === 'servico') viewModule = App.Views.Servico;
     else if (currentRoute === 'definicoes') viewModule = App.Views.Settings;
     else if (currentRoute === 'acerca') viewModule = App.Views.About;
 
