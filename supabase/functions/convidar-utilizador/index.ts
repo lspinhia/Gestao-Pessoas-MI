@@ -25,6 +25,17 @@ function reply(body: Record<string, unknown>, status = 200) {
 // Só aceita reencaminhar para a versão Web pública da app (evita links de convite para outros sítios).
 const ALLOWED_REDIRECT_PREFIXES = ['https://lspinhia.github.io/Gestao-Pessoas-MI/', 'http://localhost'];
 
+// Chave pública do projecto (a mesma que a app usa): enviada pela app no cabeçalho «apikey».
+function publicKey(req: Request): string {
+  const fromReq = req.headers.get('apikey') || '';
+  if (fromReq && !fromReq.startsWith('sb_secret_')) return fromReq;
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}');
+    if (keys && typeof keys.default === 'string' && keys.default) return keys.default;
+  } catch { /* usar a chave antiga */ }
+  return Deno.env.get('SUPABASE_ANON_KEY') || '';
+}
+
 // Chave secreta do projecto: a nova (SUPABASE_SECRET_KEYS) ou, na falta dela, a antiga (SUPABASE_SERVICE_ROLE_KEY).
 function secretKey(): string {
   try {
@@ -42,20 +53,29 @@ Deno.serve(async (req) => {
 
   const url = Deno.env.get('SUPABASE_URL')!;
   const serviceKey = secretKey();
-  if (!serviceKey) return reply({ ok: false, error: 'Chave de serviço indisponível na função.' }, 500);
+  const anonKey = publicKey(req);
+  if (!serviceKey || !anonKey) return reply({ ok: false, error: 'Chaves do projecto indisponíveis na função.' }, 500);
   const authHeader = req.headers.get('Authorization') || '';
   const token = authHeader.replace(/^Bearer\s+/i, '');
   if (!token) return reply({ ok: false, error: 'Sessão em falta.' }, 401);
 
-  // 1. Quem está a pedir? (o Supabase já validou o token antes de a função correr; confirma-se o utilizador)
+  // As leituras e escritas na tabela members são feitas COM A SESSÃO de quem convida, pelo que as regras
+  // de segurança (RLS) da base de dados se aplicam. A chave secreta só é usada para a conta (Auth).
+  const db = createClient(url, anonKey, {
+    global: { headers: { Authorization: 'Bearer ' + token } },
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
   const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
-  const { data: who, error: whoErr } = await admin.auth.getUser(token);
+
+  // 1. Quem está a pedir?
+  const { data: who, error: whoErr } = await db.auth.getUser(token);
   if (whoErr || !who?.user) return reply({ ok: false, error: 'Sessão inválida. Volte a entrar.' }, 401);
 
-  const { data: caller } = await admin.from('members')
+  const { data: caller, error: callerErr } = await db.from('members')
     .select('id, role, active').eq('user_id', who.user.id).maybeSingle();
+  if (callerErr) return reply({ ok: false, error: 'Não foi possível confirmar o seu perfil: ' + callerErr.message }, 500);
   if (!caller || caller.active !== true || caller.role !== 'administrador') {
-    return reply({ ok: false, error: 'Apenas os Administradores podem enviar convites.' }, 403);
+    return reply({ ok: false, error: 'Apenas os Administradores podem enviar convites (a sua conta não está ligada a uma ficha de Administrador ativa).' }, 403);
   }
 
   // 2. Para quem é o convite?
@@ -63,8 +83,9 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { /* corpo vazio */ }
   if (!body.memberId) return reply({ ok: false, error: 'Pessoa não indicada.' }, 400);
 
-  const { data: target } = await admin.from('members')
+  const { data: target, error: targetErr } = await db.from('members')
     .select('id, name, email, role, active, user_id, invited_at').eq('id', body.memberId).maybeSingle();
+  if (targetErr) return reply({ ok: false, error: 'Não foi possível ler a ficha: ' + targetErr.message }, 500);
   if (!target) return reply({ ok: false, error: 'Pessoa não encontrada.' }, 404);
   if (!target.active || target.role === 'sem_acesso') {
     return reply({ ok: false, error: 'A pessoa está inativa ou com o perfil «Sem acesso».' }, 400);
@@ -76,10 +97,10 @@ Deno.serve(async (req) => {
     // Reenvio: só se a conta ainda não foi usada (convite por aceitar).
     const { data: pend } = await admin.auth.admin.getUserById(target.user_id);
     if (pend?.user?.last_sign_in_at) {
-      await admin.from('members').update({ invited_at: null }).eq('id', target.id);
+      await db.from('members').update({ invited_at: null }).eq('id', target.id);
       return reply({ ok: false, error: 'Esta pessoa já aceitou o convite e entrou na app.' }, 409);
     }
-    await admin.from('members').update({ user_id: null, invited_at: null }).eq('id', target.id);
+    await db.from('members').update({ user_id: null, invited_at: null }).eq('id', target.id);
     if (pend?.user) await admin.auth.admin.deleteUser(target.user_id);
   }
 
@@ -107,14 +128,14 @@ Deno.serve(async (req) => {
     } else if (msg.includes('rate limit')) {
       return reply({ ok: false, error: 'Limite de envio de e-mails atingido. Tente daqui a uma hora.' }, 429);
     } else {
-      return reply({ ok: false, error: 'Não foi possível enviar o convite: ' + invErr.message }, 400);
+      return reply({ ok: false, error: 'Não foi possível enviar o convite: ' + invErr.message + (invErr.status ? ' (' + invErr.status + ')' : '') }, 400);
     }
   }
 
   // 4. Ligar a conta à ficha e registar a data do convite.
   const patch: Record<string, unknown> = { user_id: userId };
   patch.invited_at = status === 'invited' ? new Date().toISOString() : null;
-  const { error: upErr } = await admin.from('members').update(patch).eq('id', target.id).is('user_id', null);
+  const { error: upErr } = await db.from('members').update(patch).eq('id', target.id).is('user_id', null);
   if (upErr) return reply({ ok: false, error: 'Convite enviado, mas falhou a ligação à ficha: ' + upErr.message }, 500);
 
   // O registo de auditoria é escrito pela app, com a sessão do Administrador.
