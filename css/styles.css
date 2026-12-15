@@ -3072,3 +3072,103 @@ body.login-gate-open { overflow: hidden; }
 .user-menu-item { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-radius: 8px; padding: 9px 10px; font: inherit; font-size: 13.5px; color: var(--text); cursor: pointer; text-align: left; }
 .user-menu-item:hover, .user-menu-item:focus-visible { background: var(--surface-alt); outline: none; }
 .user-menu-item.danger { color: var(--danger, #b91c1c); }
+
+/* ===================== Manual de utilização na app (v2.11.0) ===================== */
+@font-face { font-family: 'MI Saira'; src: url('../manuais/fonts/saira-wght.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'MI Serif'; src: url('../manuais/fonts/instrument-serif-italic.woff2') format('woff2'); font-style: italic; font-display: swap; }
+.mn-root { display: flex; flex-direction: column; gap: 14px; }
+.mn-hero { position: relative; overflow: hidden; display: flex; align-items: center; gap: 22px; flex-wrap: wrap; padding: 22px 26px; border-radius: var(--radius); color: #e7fbf3;
+  background: linear-gradient(120deg, rgba(6,18,31,.96) 0%, rgba(6,18,31,.86) 45%, rgba(10,62,72,.72) 100%), url('../assets/fundo-login-16x9.jpg') center/cover; box-shadow: var(--shadow); }
+.mn-hero-logo { height: 84px; width: auto; max-width: 100%; }
+.mn-hero-text { display: flex; flex-direction: column; gap: 2px; margin-left: auto; text-align: right; }
+.mn-hero-kicker { font: 600 11px/1.2 'MI Saira', var(--font); letter-spacing: .14em; text-transform: uppercase; color: #a0ecca; }
+.mn-hero-title { font: 700 26px/1.15 'MI Saira', var(--font); color: #fff; }
+.mn-hero-sub { font: italic 18px/1.2 'MI Serif', Georgia, serif; color: #a0ecca; }
+.mn-toolbar { display: grid; grid-template-columns: auto minmax(200px, 1fr) auto; gap: 10px 14px; align-items: center; }
+.mn-search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 0 10px; background: var(--surface); color: var(--text-light); }
+.mn-search:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.mn-search input { border: 0; outline: 0; background: transparent; color: var(--text); padding: 8px 0; width: 100%; font: inherit; font-size: 14px; }
+.mn-toolbar-actions { display: flex; gap: 6px; }
+.mn-search-status { grid-column: 1 / -1; font-size: 12.5px; color: var(--text-muted); min-height: 0; }
+.mn-search-status:empty { display: none; }
+.mn-downloads { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+.mn-dl { display: inline-flex; align-items: center; gap: 6px; }
+.mn-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 18px; align-items: start; }
+.mn-toc { position: sticky; top: calc(var(--mn-offset, 0px) + 12px); max-height: calc(100vh - var(--mn-offset, 0px) - 28px); overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 10px; }
+.mn-toc-title { font: 700 12px/1 'MI Saira', var(--font); text-transform: uppercase; letter-spacing: .12em; color: var(--text-light); padding: 2px 8px 8px; }
+.mn-toc-part { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--primary); padding: 10px 8px 4px; }
+.mn-toc-item { display: flex; gap: 8px; align-items: baseline; padding: 6px 8px; border-radius: 6px; color: var(--text-muted); text-decoration: none; font-size: 13px; line-height: 1.3; }
+.mn-toc-item:hover { background: var(--row-hover); color: var(--text); }
+.mn-toc-item.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+.mn-toc-item.mn-toc-dim { opacity: .35; }
+.mn-toc-n { font: italic 15px/1 'MI Serif', Georgia, serif; color: var(--primary); min-width: 16px; }
+.mn-content { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mn-part { font: 700 12px/1 'MI Saira', var(--font); text-transform: uppercase; letter-spacing: .16em; color: var(--text-light); margin: 10px 2px 0; display: flex; align-items: center; gap: 10px; }
+.mn-part::after { content: ''; flex: 1; height: 1px; background: var(--border-strong); }
+.mn-chapter { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); overflow: hidden; scroll-margin-top: calc(var(--mn-offset, 0px) + 12px); }
+.mn-chapter > summary { list-style: none; cursor: pointer; display: flex; gap: 16px; align-items: center; padding: 16px 18px; border-left: 4px solid var(--primary); }
+.mn-chapter > summary::-webkit-details-marker, .mn-section > summary::-webkit-details-marker { display: none; }
+.mn-chapter > summary:hover { background: var(--row-hover); }
+.mn-ch-n { flex: 0 0 auto; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: #06121f; color: #a0ecca; font: italic 26px/1 'MI Serif', Georgia, serif; }
+.mn-ch-titles { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.mn-ch-title { font: 700 18px/1.2 'MI Saira', var(--font); color: var(--text); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mn-ch-lead { font-size: 13.5px; color: var(--text-muted); line-height: 1.45; }
+.mn-chapter > summary > .mn-ico, .mn-section > summary > .mn-ico { flex: 0 0 auto; color: var(--text-light); transition: transform .15s; }
+.mn-chapter:not([open]) > summary > .mn-ico, .mn-section:not([open]) > summary > .mn-ico { transform: rotate(-90deg); }
+.mn-chapter-body { padding: 0 18px 14px 18px; display: flex; flex-direction: column; gap: 6px; }
+.mn-section { border-top: 1px solid var(--border-subtle); scroll-margin-top: calc(var(--mn-offset, 0px) + 12px); }
+.mn-section > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 12px 2px 8px; font: 650 15px/1.3 'MI Saira', var(--font); color: var(--text-strong); }
+.mn-section > summary > span:first-child { flex: 1; }
+.mn-section-body { padding: 0 2px 10px; font-size: 14px; line-height: 1.6; color: var(--text-muted); }
+.mn-section-body p { margin: 0 0 10px; }
+.mn-section-body strong { color: var(--text-strong); }
+.mn-section-body a { color: var(--accent); word-break: break-all; }
+.mn-aud { font: 600 10.5px/1 var(--font); padding: 4px 8px; border-radius: 999px; letter-spacing: .02em; white-space: nowrap; }
+.mn-aud-gestao { background: #ede9fe; color: #5b21b6; }
+.mn-aud-admin { background: #e2e8f0; color: #0f172a; }
+.mn-ui { display: inline-block; padding: 0 7px; border-radius: 6px; background: var(--primary-soft); color: var(--primary); font-weight: 600; font-size: .92em; line-height: 1.6; white-space: nowrap; }
+.mn-kbd { display: inline-block; padding: 0 6px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 5px; background: var(--surface-alt); color: var(--text); font: 600 .85em/1.55 ui-monospace, Consolas, monospace; }
+.mn-steps { counter-reset: mnstep; list-style: none; margin: 4px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mn-steps li { counter-increment: mnstep; display: flex; gap: 12px; align-items: flex-start; }
+.mn-steps li::before { content: counter(mnstep); flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: #fff; font: 700 13px/1 'MI Saira', var(--font); margin-top: 1px; }
+.mn-list { margin: 4px 0 12px; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
+.mn-list li { position: relative; padding-left: 18px; }
+.mn-list li::before { content: ''; position: absolute; left: 3px; top: .62em; width: 7px; height: 7px; border-radius: 2px; background: var(--primary); transform: rotate(45deg); }
+.mn-faq li { padding: 10px 12px 10px 30px; background: var(--surface-alt); border-radius: 8px; }
+.mn-faq li::before { left: 13px; top: 1.15em; }
+.mn-callout { display: flex; gap: 10px; align-items: flex-start; padding: 11px 14px; border-radius: 8px; margin: 6px 0 12px; border: 1px solid; font-size: 13.5px; line-height: 1.55; }
+.mn-callout .mn-ico { flex: 0 0 auto; margin-top: 1px; }
+.mn-tip { background: var(--banner-success-bg); border-color: var(--banner-success-border); color: var(--banner-success-text); }
+.mn-note { background: var(--banner-info-bg); border-color: var(--banner-info-border); color: var(--banner-info-text); }
+.mn-warn { background: var(--banner-warn-bg); border-color: var(--banner-warn-border); color: var(--banner-warn-text); }
+.mn-callout strong { color: inherit; }
+.mn-fig { margin: 8px 0 14px; }
+.mn-fig img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--border); box-shadow: var(--shadow); cursor: zoom-in; background: var(--surface-alt); }
+.mn-fig-sm img { max-width: 460px; }
+.mn-fig figcaption { font-size: 12px; color: var(--text-light); margin-top: 6px; font-style: italic; }
+.mn-table-wrap { overflow-x: auto; margin: 6px 0 12px; border: 1px solid var(--border); border-radius: 8px; }
+.mn-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mn-table th { text-align: left; background: #06121f; color: #a0ecca; font: 600 12px/1.3 'MI Saira', var(--font); letter-spacing: .03em; padding: 9px 12px; }
+.mn-table td { padding: 8px 12px; border-top: 1px solid var(--border); vertical-align: top; line-height: 1.45; }
+.mn-table tbody tr:nth-child(even) td { background: var(--surface-alt); }
+.mn-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin: 6px 0 12px; }
+.mn-card { display: flex; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-alt); }
+.mn-card-ico { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: #06121f; color: #a0ecca; }
+.mn-card strong { display: block; font: 650 14px/1.3 'MI Saira', var(--font); color: var(--text-strong); margin-bottom: 2px; }
+.mn-card span { font-size: 12.5px; line-height: 1.45; color: var(--text-muted); }
+mark.mn-hit { background: #fde68a; color: #111827; border-radius: 3px; padding: 0 1px; }
+.mn-empty { padding: 18px; text-align: center; color: var(--text-muted); background: var(--surface); border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+.mn-foot { font-size: 11.5px; color: var(--text-light); text-align: right; margin: 0; }
+.mn-zoom { position: fixed; inset: 0; z-index: 3000; background: rgba(6,18,31,.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; cursor: zoom-out; }
+.mn-zoom img { max-width: 100%; max-height: calc(100vh - 80px); border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.mn-zoom-hint { color: #a0ecca; font-size: 12px; }
+:root[data-theme="dark"] .mn-aud-gestao { background: #3b2a6b; color: #ddd6fe; }
+:root[data-theme="dark"] .mn-aud-admin { background: #334155; color: #e2e8f0; }
+:root[data-theme="dark"] mark.mn-hit { background: #b45309; color: #fff; }
+@media (max-width: 900px) {
+  .mn-layout { grid-template-columns: 1fr; }
+  .mn-toc { position: static; max-height: none; display: flex; flex-wrap: wrap; gap: 4px; }
+  .mn-toc-title, .mn-toc-part { width: 100%; }
+  .mn-toolbar { grid-template-columns: 1fr; }
+  .mn-hero-text { margin-left: 0; text-align: left; }
+}

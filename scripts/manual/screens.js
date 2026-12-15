@@ -1,0 +1,150 @@
+/*
+ * Gera as capturas de ecrã dos manuais com dados FICTÍCIOS (Modo Local).
+ * Uso: node scripts/manual/screens.js [url-base]   (por omissão http://localhost:8765/)
+ * Resultado: manuais/img/*.jpg
+ */
+'use strict';
+const path = require('path');
+const fs = require('fs');
+const { chromium } = require('playwright');
+const { seedDemo } = require('./demo-data');
+
+const BASE = process.argv[2] || 'http://localhost:8765/';
+const OUT = path.resolve(__dirname, '../../manuais/img');
+const YEAR = 2026;
+const MONTH = 12;
+
+async function main() {
+  fs.mkdirSync(OUT, { recursive: true });
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5, locale: 'pt-PT', timezoneId: 'Europe/Lisbon' });
+  await ctx.addInitScript(() => {
+    try { sessionStorage.setItem('gpmi_local_bypass_v1', '1'); } catch (e) {}
+    // Data fixa para as capturas
+    const fixed = new Date('2026-12-15T10:00:00Z').getTime();
+    const RealDate = Date;
+    class FakeDate extends RealDate {
+      constructor(...a) { if (a.length === 0) { super(fixed); } else { super(...a); } }
+      static now() { return fixed; }
+    }
+    window.Date = FakeDate;
+  });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => console.log('ERRO na página:', e.message));
+  await page.goto(BASE + 'index.html');
+  await page.waitForTimeout(800);
+  const info = await page.evaluate(seedDemo, { year: YEAR, month: MONTH });
+  console.log('Dados fictícios:', info);
+  await page.reload();
+  await page.waitForTimeout(900);
+  // Simula uma sessão Cloud para o cabeçalho mostrar o utilizador como na utilização real.
+  await page.evaluate(() => {
+    const st = window.App.Store.getState();
+    const me = window.App.Store.getCurrentUser();
+    me.userId = 'demo-user';
+    st.mode = 'cloud';
+    st.cloudUser = { id: 'demo-user', email: me.email };
+    st.settings.lastBackupAt = new Date().toISOString();
+    window.App.Store.isCloudProfileLinked = () => true;
+    window.App.Router.refresh();
+  });
+  await page.waitForTimeout(500);
+
+  async function go(route, setup) {
+    await page.evaluate(r => window.App.Router.navigate(r), route);
+    await page.waitForTimeout(500);
+    if (setup) { await setup(); await page.waitForTimeout(450); }
+  }
+  async function clean() {
+    await page.mouse.move(1430, 890);
+    await page.evaluate(() => {
+      document.querySelectorAll('#toast-container > *').forEach(t => t.remove());
+      const tip = document.getElementById('app-tooltip'); if (tip) tip.style.display = 'none';
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    });
+    await page.waitForTimeout(150);
+  }
+  async function shot(name, opts) {
+    opts = opts || {};
+    if (!opts.keep) await clean();
+    const file = path.join(OUT, name + '.jpg');
+    if (opts.selector) {
+      const el = await page.$(opts.selector);
+      if (!el) { console.log('Sem elemento para', name, opts.selector); return; }
+      await el.screenshot({ path: file, type: 'jpeg', quality: 82 });
+    } else {
+      await page.screenshot({ path: file, type: 'jpeg', quality: 82, clip: opts.clip });
+    }
+    console.log('OK', name);
+  }
+  async function clickText(sel, text) {
+    const loc = page.locator(sel, { hasText: text }).first();
+    if (await loc.count()) await loc.click();
+    await page.waitForTimeout(400);
+  }
+
+  // Ecrã de entrada (sem sessão)
+  {
+    const p2 = await ctx.newPage();
+    await p2.addInitScript(() => { try { sessionStorage.removeItem('gpmi_local_bypass_v1'); } catch (e) {} });
+    await p2.goto(BASE + 'index.html');
+    await p2.waitForTimeout(1200);
+    await p2.screenshot({ path: path.join(OUT, 'entrar.jpg'), type: 'jpeg', quality: 82, clip: { x: 420, y: 200, width: 600, height: 500 } });
+    console.log('OK entrar');
+    await p2.close();
+  }
+
+  await go('calendarios', () => clickText('.segmented-btn', 'Mensal'));
+  await shot('ecra-principal');
+  await shot('calendario-mensal', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await go('calendarios', () => clickText('.segmented-btn', 'Diário'));
+  await shot('calendario-diario', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await go('calendarios', () => clickText('.segmented-btn', 'Mensal (Resumo)'));
+  await shot('calendario-resumo', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await go('calendarios', () => clickText('.segmented-btn', 'Anual'));
+  await shot('calendario-anual', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+
+  // Barra lateral e menu de conta
+  await shot('barra-lateral', { clip: { x: 0, y: 0, width: 256, height: 900 } });
+
+  // Menu de conta
+  await page.click('#current-user-pill').catch(() => {});
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { const t = document.getElementById('app-tooltip'); if (t) t.style.display = 'none'; document.querySelectorAll('#toast-container > *').forEach(t => t.remove()); });
+  await shot('menu-conta', { clip: { x: 860, y: 0, width: 580, height: 290 }, keep: true });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+
+  // Nova ausência
+  await go('calendarios');
+  await page.click('#btn-new-absence').catch(() => {});
+  await page.waitForTimeout(600);
+  await shot('nova-ausencia', { selector: '.modal-card' });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+
+  await go('servico');
+  await shot('servico', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await go('servico', () => clickText('[data-sv-tab]', 'Cobertura'));
+  await shot('servico-cobertura', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await go('aprovacoes');
+  await shot('aprovacoes', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await go('analises');
+  await shot('analises', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await go('internos');
+  await shot('internos', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await go('internos', () => clickText('.segmented-btn', 'Mapa Temporal'));
+  await shot('internos-mapa', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await go('equipa');
+  await shot('equipa', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await go('definicoes', () => clickText('.segmented-btn', 'Regras de Cobertura'));
+  await shot('definicoes-cobertura', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+
+  // Ficha de pessoa
+  await go('equipa');
+  const editBtn = page.locator('[data-edit-member]').first();
+  if (await editBtn.count()) { await editBtn.click(); await page.waitForTimeout(600); await shot('ficha-pessoa', { selector: '.modal-card' }); await page.keyboard.press('Escape'); }
+
+  await browser.close();
+}
+main().catch(e => { console.error(e); process.exit(1); });

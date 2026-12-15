@@ -1,0 +1,863 @@
+/*
+ * Conteúdo dos manuais (fonte única).
+ * Daqui são gerados: o manual navegável dentro da app (Acerca › Manual) e os
+ * dois PDF (scripts/manual/build-pdf.js). Para alterar um manual, altere aqui
+ * e volte a gerar os PDF.
+ *
+ * Marcação nos textos:
+ *   **negrito**      [[Botão ou separador]]      {{Ctrl+K}} (tecla)
+ * Blocos: p, steps, list, tip, note, warn, fig, table, cards.
+ * Público (aud): 'todos' | 'gestao' (Administradores, Coordenadores e Gestores) | 'admin'.
+ */
+(function (global) {
+  'use strict';
+
+  var App = global.App = global.App || {};
+
+  var IMG = 'manuais/img/';
+  var URL_WEB = 'https://lspinhia.github.io/Gestao-Pessoas-MI/';
+
+  var ROLES_TABLE = {
+    t: 'table',
+    cls: 'roles',
+    head: ['Perfil', 'O que vê', 'O que pode fazer'],
+    rows: [
+      ['**Administrador**', 'Todo o Serviço.', 'Tudo: pessoas, ausências, aprovações, regras, áreas, enfermarias, feriados, perfis e convites.'],
+      ['**Coordenador de Área**', 'A sua área inteira; nas outras áreas, apenas quem está ausente (sem motivo nem dados pessoais).', 'Gere pessoas, colocações, ausências, aprovações, estágios, avaliações e regras de cobertura da sua área.'],
+      ['**Gestor de Sector**', 'A sua enfermaria (exceto coordenadores).', 'Aprova e gere ausências, estágios e avaliações da enfermaria; os seus próprios pedidos são decididos pelo Coordenador.'],
+      ['**Membro Plus**', 'Todas as pessoas e calendários da sua enfermaria.', 'Submete os seus pedidos e edita-os enquanto estão pendentes.'],
+      ['**Membro Clássico**', 'Os seus registos e os totais agregados da enfermaria.', 'Submete os seus pedidos (perfil por omissão dos novos Internos).'],
+      ['**Consulta**', 'Calendários, presenças, internos, alunos e análises da sua enfermaria.', 'Apenas leitura.'],
+      ['**Sem Acesso**', 'Nada.', 'Não entra na app (perfil por omissão dos Alunos).']
+    ]
+  };
+
+  // ==========================================================================
+  // GUIA RÁPIDO
+  // ==========================================================================
+  var resumido = {
+    id: 'resumido',
+    title: 'Guia Rápido',
+    subtitle: 'O essencial para começar a usar a app',
+    file: 'Manual-Resumido-Gestao-Pessoas-MI.pdf',
+    chapters: [
+      {
+        id: 'r-bemvindo', n: '1', title: 'Bem-vindo', aud: 'todos',
+        lead: 'A Gestão de Pessoas MI reúne num só lugar as presenças, ausências, aprovações e o acompanhamento formativo de todo o Serviço de Medicina Interna.',
+        sections: [
+          {
+            id: 'r-o-que-e', title: 'Para que serve',
+            blocks: [
+              { t: 'cards', items: [
+                { icon: 'calendar', title: 'Planear', x: 'Calendários anual, mensal, semanal e diário, com quem está presente e ausente em cada enfermaria.' },
+                { icon: 'check', title: 'Pedir e aprovar', x: 'Pedidos de férias e outras ausências, com aprovação e aviso automático de falta de cobertura.' },
+                { icon: 'users', title: 'Acompanhar', x: 'Internos, estágios, avaliações e alunos, com mapas temporais e alertas de conflito.' },
+                { icon: 'chart', title: 'Analisar', x: 'Indicadores por área, enfermaria, categoria e pessoa, com exportação para PDF e Excel.' }
+              ] },
+              { t: 'p', x: 'O Serviço organiza-se em **quatro áreas** (A, B, C e D), cada uma com as suas enfermarias e a sua Coordenação, e na **Direção do Serviço**. Cada pessoa vê apenas aquilo que o seu perfil permite.' }
+            ]
+          },
+          {
+            id: 'r-onde', title: 'Onde se usa',
+            blocks: [
+              { t: 'list', items: [
+                '**No browser:** abra ' + URL_WEB + ' (Chrome, Edge, Firefox ou Safari, no computador ou no telemóvel). Pode instalá-la como aplicação com o botão [[Instalar App]], quando o browser o oferece.',
+                '**No Windows:** existe também uma aplicação para Windows (instalador ou versão portátil), disponível em [[Acerca]].'
+              ] },
+              { t: 'tip', x: 'Os dados são os mesmos em todo o lado: o que regista no computador do Serviço aparece de imediato no seu telemóvel.' }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'r-entrar', n: '2', title: 'Entrar na app', aud: 'todos',
+        lead: 'Só pode entrar com o e-mail profissional que a Direção ou o Coordenador da sua área registou na app.',
+        sections: [
+          {
+            id: 'r-primeira-vez', title: 'Primeira vez',
+            blocks: [
+              { t: 'fig', src: 'entrar.jpg', cap: 'Ecrã de entrada.', w: 'sm' },
+              { t: 'p', x: '**Se recebeu um convite por e-mail:**' },
+              { t: 'steps', items: [
+                'Abra o e-mail «Convite: Gestão de Pessoas MI» e carregue no link.',
+                'Escolha a sua palavra-passe (pelo menos 6 caracteres) e confirme.',
+                'Fica de imediato dentro da app, já com o seu perfil, área e enfermaria.'
+              ] },
+              { t: 'p', x: '**Se não recebeu convite:**' },
+              { t: 'steps', items: [
+                'Abra a app e carregue em [[Criar conta (primeira vez)]].',
+                'Escreva o seu e-mail profissional e escolha uma palavra-passe.',
+                'Confirme a conta no link que recebe por e-mail e depois carregue em [[Entrar]].'
+              ] },
+              { t: 'warn', x: 'Se a app disser que o e-mail não está registado, peça ao Coordenador da sua área que o acrescente na sua ficha.' }
+            ]
+          },
+          {
+            id: 'r-conta', title: 'A sua conta',
+            blocks: [
+              { t: 'fig', src: 'menu-conta.jpg', cap: 'Menu de conta, aberto ao clicar no nome.', w: 'sm' },
+              { t: 'p', x: 'Clique no seu **nome ou símbolo**, no topo do ecrã, para abrir o menu de conta:' },
+              { t: 'list', items: [
+                '[[Mudar palavra-passe]]: pede a palavra-passe atual e a nova, duas vezes.',
+                '[[Entrar com outra conta]]: termina a sessão e abre logo o ecrã de entrada.',
+                '[[Terminar sessão]]: sai da app (pede confirmação).'
+              ] },
+              { t: 'tip', x: 'Esqueceu-se da palavra-passe? No ecrã de entrada carregue em [[Entrar]], escreva o seu e-mail e escolha [[Esqueci-me da palavra-passe]]. Recebe um link para definir uma nova.' }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'r-ecra', n: '3', title: 'Conhecer o ecrã', aud: 'todos',
+        lead: 'Tudo parte de três zonas: a barra lateral, o cabeçalho e a área de trabalho.',
+        sections: [
+          {
+            id: 'r-zonas', title: 'As três zonas',
+            blocks: [
+              { t: 'fig', src: 'ecra-principal.jpg', cap: 'Ecrã principal (dados fictícios).' },
+              { t: 'list', items: [
+                '**Barra lateral (à esquerda):** os separadores da app. Só aparecem os que o seu perfil pode usar. O número laranja em [[Aprovações]] indica pedidos à espera.',
+                '**Cabeçalho (em cima):** [[Pesquisar]] ({{Ctrl+K}}) para saltar para qualquer pessoa ou vista; o botão da lua/sol para o modo escuro ou claro; o seu nome e perfil (menu de conta); e [[Nova Ausência]].',
+                '**Área de trabalho:** o conteúdo do separador escolhido, com os seus filtros no topo.'
+              ] }
+            ]
+          },
+          {
+            id: 'r-filtros', title: 'Filtros por área',
+            blocks: [
+              { t: 'p', x: 'Na maioria das vistas há uma fila de botões [[Todas]], [[Área A]] a [[Área D]] e [[Coordenação/Direção]]. Escolha uma área para ver só essa área; [[Por enfermaria]] desdobra-a nas suas enfermarias.' },
+              { t: 'tip', x: 'Clique no nome de qualquer pessoa para ver a lista das suas ausências. Passe o cursor sobre uma ausência para ver o resumo (datas, duração, estado).' }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'r-ausencia', n: '4', title: 'Pedir uma ausência', aud: 'todos',
+        lead: 'Férias, folgas, formação ou qualquer outra ausência: o pedido demora menos de um minuto.',
+        sections: [
+          {
+            id: 'r-pedir', title: 'Passo a passo',
+            blocks: [
+              { t: 'fig', src: 'nova-ausencia.jpg', cap: 'Janela de nova ausência, com a duração e o saldo de férias calculados.', w: 'sm' },
+              { t: 'steps', items: [
+                'Carregue em [[Nova Ausência]] (ou no **+** de um dia no calendário).',
+                'Escolha as datas de início e de fim.',
+                'Escolha a razão (Férias, Folgas, Baixa/Atestado, Descanso compensatório, Estágio, Licença ou Outro) e o período: dia completo, manhã ou tarde.',
+                'Confira a duração e o saldo de férias que a app calcula logo abaixo.',
+                'Carregue em [[Guardar]]. O pedido fica **Pendente** até ser decidido.'
+              ] },
+              { t: 'note', x: 'Só contam os **dias úteis**: fins de semana e feriados (nacionais, municipal de Lisboa e outros configurados) são excluídos automaticamente. Só as Férias descontam no plafond anual.' }
+            ]
+          },
+          {
+            id: 'r-estado', title: 'Acompanhar o pedido',
+            blocks: [
+              { t: 'list', items: [
+                '**Pendente** (ícone de ampulheta): aguarda decisão. Pode editá-lo ou cancelá-lo em [[Aprovações]] › [[Os Meus Pedidos de Ausência]].',
+                '**Aprovada:** passa a contar nos calendários e na cobertura.',
+                '**Rejeitada:** não conta; a decisão pode trazer uma nota de quem decidiu.'
+              ] }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'r-calendarios', n: '5', title: 'Consultar os calendários', aud: 'todos',
+        lead: 'Seis vistas para responder a perguntas diferentes sobre quem está e quem não está.',
+        sections: [
+          {
+            id: 'r-vistas', title: 'As seis vistas',
+            blocks: [
+              { t: 'table', head: ['Vista', 'Para que serve'], rows: [
+                ['[[Anual]]', 'O ano inteiro de relance: mapa de 12 meses e linha temporal por pessoa.'],
+                ['[[Mensal]]', 'Grelha do mês, com presentes/ausentes por dia e feriados.'],
+                ['[[Mensal (Resumo)]]', 'Matriz pessoas × dias e totais por categoria, com alertas de cobertura.'],
+                ['[[Semanal]]', 'Pessoas × dias da semana, agrupadas por enfermaria ou categoria.'],
+                ['[[Diário]]', 'Quem está presente e quem está ausente num dia (incluindo meios-dias).'],
+                ['[[Lista]]', 'Tabela pesquisável de ausências, exportável para Excel, PDF e Outlook (.ics).']
+              ] },
+              { t: 'tip', x: 'Todas as vistas exportam para PDF: antes de gerar escolhe o papel (A4 ou A3), a orientação e o que incluir.' }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'r-gestao', n: '6', title: 'Para quem gere', aud: 'gestao',
+        lead: 'Administradores, Coordenadores de Área e Gestores de Sector têm tarefas próprias, resumidas aqui.',
+        sections: [
+          {
+            id: 'r-aprovar', title: 'Aprovar pedidos',
+            blocks: [
+              { t: 'fig', src: 'aprovacoes.jpg', cap: 'Pedidos pendentes, com o impacto na cobertura já calculado.' },
+              { t: 'steps', items: [
+                'Abra [[Aprovações]] (o número laranja indica quantos pedidos esperam).',
+                'Em cada pedido vê o período, os dias úteis, o saldo de férias e se a cobertura mínima fica em risco.',
+                'Carregue em [[Aprovar]] ou [[Rejeitar]] (pode juntar uma nota). [[Detalhes]] abre o pedido completo.'
+              ] }
+            ]
+          },
+          {
+            id: 'r-pessoas', title: 'Acrescentar pessoas e convidar',
+            blocks: [
+              { t: 'steps', items: [
+                'Em [[Equipa]], carregue em [[Adicionar Membro]].',
+                'Preencha nome, e-mail, enfermaria, categoria e perfil de acesso.',
+                'Com a Cloud ligada, os Administradores podem enviar logo o convite por e-mail; a conta fica ligada à ficha.'
+              ] },
+              { t: 'note', x: 'O ponto ao lado do nome mostra o estado da conta: verde (ativa), laranja (convite por aceitar), cinzento (sem conta).' }
+            ]
+          },
+          {
+            id: 'r-outras', title: 'Outras ferramentas',
+            blocks: [
+              { t: 'list', items: [
+                '[[Serviço]]: ausências aprovadas e cobertura de todas as áreas, para planear em conjunto.',
+                '[[Análises]]: taxa de presença, absentismo, férias por pessoa e dias críticos.',
+                '[[Internos]] e [[Alunos]]: estágios, avaliações e mapas temporais.',
+                '[[Definições & Cloud]]: regras de cobertura mínima da sua área (Coordenadores) e regras gerais (Administradores).'
+              ] }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'r-perfis', n: '7', title: 'Perfis de acesso', aud: 'todos',
+        lead: 'O perfil, atribuído pela Coordenação ou pela Direção, decide o que cada pessoa vê e pode fazer. A regra é aplicada na própria base de dados.',
+        sections: [
+          { id: 'r-tabela-perfis', title: 'Resumo dos perfis', blocks: [ROLES_TABLE] }
+        ]
+      },
+      {
+        id: 'r-ajuda', n: '8', title: 'Privacidade e ajuda', aud: 'todos',
+        lead: 'Os dados servem exclusivamente para a gestão interna do Serviço.',
+        sections: [
+          {
+            id: 'r-boas-praticas', title: 'Boas práticas',
+            blocks: [
+              { t: 'list', items: [
+                'Não partilhe a sua palavra-passe; em computadores partilhados, use [[Terminar sessão]] no fim.',
+                'Registe as ausências com antecedência, para que a cobertura possa ser planeada.',
+                'Em [[Acerca]] encontra este guia, o **Manual Detalhado**, a informação de privacidade (RGPD) e as transferências para Windows.'
+              ] },
+              { t: 'tip', title: 'Precisa de ajuda?', x: 'Fale com o Coordenador da sua área ou com os Administradores da app. Para dúvidas sobre dados pessoais pode contactar o Encarregado de Proteção de Dados da ULS Santa Maria.' }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+
+  // ==========================================================================
+  // MANUAL DETALHADO
+  // ==========================================================================
+  var detalhado = {
+    id: 'detalhado',
+    title: 'Manual Detalhado',
+    subtitle: 'Guia completo de todas as funcionalidades',
+    file: 'Manual-Detalhado-Gestao-Pessoas-MI.pdf',
+    chapters: [
+      // ---------------------------------------------------------------- 1
+      {
+        id: 'd-apresentacao', n: '1', part: 'Começar', title: 'Apresentação', aud: 'todos',
+        lead: 'A Gestão de Pessoas MI é a aplicação de gestão de pessoas do Serviço de Medicina Interna da ULS Santa Maria.',
+        sections: [
+          {
+            id: 'd-finalidade', title: 'Finalidade',
+            blocks: [
+              { t: 'p', x: 'A app centraliza o planeamento de presenças e ausências, os pedidos e as aprovações, a colocação de cada pessoa nas enfermarias ao longo do tempo, a cobertura mínima por enfermaria, o acompanhamento formativo de Internos (IFE e IFG) e de Alunos, e as análises de gestão. Substitui folhas de cálculo dispersas por uma única fonte, partilhada e sempre atualizada.' },
+              { t: 'cards', items: [
+                { icon: 'calendar', title: 'Calendários', x: 'Seis vistas complementares, do ano inteiro ao dia.' },
+                { icon: 'check', title: 'Aprovações', x: 'Pedidos com simulação automática do impacto na cobertura.' },
+                { icon: 'grid', title: 'Serviço', x: 'Visão conjunta das quatro áreas e da cobertura.' },
+                { icon: 'chart', title: 'Análises', x: 'Presença, absentismo, férias e dias críticos.' },
+                { icon: 'cap', title: 'Internos e Alunos', x: 'Estágios, avaliações e mapas temporais.' },
+                { icon: 'users', title: 'Equipa', x: 'Fichas, colocações, perfis, convites e importação.' }
+              ] }
+            ]
+          },
+          {
+            id: 'd-organizacao', title: 'Organização do Serviço',
+            blocks: [
+              { t: 'p', x: 'A app reflete a organização do Serviço em quatro áreas assistenciais, cada uma com as suas enfermarias e a sua Coordenação, sob a Direção do Serviço.' },
+              { t: 'table', cls: 'areas', head: ['Área', 'Enfermarias', 'Coordenação'], rows: [
+                ['**Área A**', 'Med. 3-B, Med. 3-C', 'Coordenação A'],
+                ['**Área B**', 'Med. 1-A, Med. 1-B, Med. 1-C', 'Coordenação B'],
+                ['**Área C**', 'Med. 1-D, Med. 2-A, Med. 2-C, UCIMI', 'Coordenação C'],
+                ['**Área D**', 'Med. 2-B, Med. 2-D, Med. 2-F', 'Coordenação D']
+              ] },
+              { t: 'note', x: 'Os Administradores podem criar novas áreas e enfermarias, ou desativá-las, em [[Definições & Cloud]] › [[Áreas e Enfermarias]] (ver capítulo 12).' }
+            ]
+          },
+          {
+            id: 'd-plataformas', title: 'Plataformas',
+            blocks: [
+              { t: 'list', items: [
+                '**Aplicação web:** ' + URL_WEB + ', em qualquer browser atual, no computador, tablet ou telemóvel. Quando o browser o permite, o botão [[Instalar App]] instala-a como janela autónoma (PWA).',
+                '**Aplicação Windows:** em [[Acerca]], escolha o **Instalador** (cria atalhos e atualiza-se) ou a versão **Portátil** (um único ficheiro, sem instalação). A app avisa quando há uma versão nova.',
+                '**Modo Cloud e Modo Local:** em utilização normal a app trabalha em **Modo Cloud**, com os dados na base de dados do Serviço, partilhados e protegidos. O **Modo Local** guarda dados apenas no próprio dispositivo e serve para testes ou demonstrações.'
+              ] },
+              { t: 'warn', x: 'Na primeira execução da app Windows, o SmartScreen pode avisar «editor desconhecido». Carregue em «Mais informações» e depois em «Executar mesmo assim».' }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 2
+      {
+        id: 'd-acesso', n: '2', part: 'Começar', title: 'Acesso e conta', aud: 'todos',
+        lead: 'Cada pessoa entra com o seu e-mail profissional e a sua palavra-passe. Só é possível criar conta com um e-mail previamente registado na app.',
+        sections: [
+          {
+            id: 'd-convite', title: 'Entrar através de convite',
+            blocks: [
+              { t: 'p', x: 'É a forma recomendada. O Administrador cria a ficha da pessoa, com perfil, área e enfermaria, e envia o convite por e-mail.' },
+              { t: 'steps', items: [
+                'Abra o e-mail de convite e carregue no link (válido durante um período limitado; se expirar, peça o reenvio).',
+                'Defina a sua palavra-passe (mínimo de 6 caracteres) e confirme-a.',
+                'A conta fica ligada à sua ficha e entra de imediato na app, já com as permissões certas.'
+              ] }
+            ]
+          },
+          {
+            id: 'd-criar-conta', title: 'Criar conta sem convite',
+            blocks: [
+              { t: 'fig', src: 'entrar.jpg', cap: 'Ecrã de entrada da app.', w: 'sm' },
+              { t: 'steps', items: [
+                'Confirme com o Coordenador da sua área que o seu e-mail profissional está registado na sua ficha.',
+                'Abra a app e carregue em [[Criar conta (primeira vez)]].',
+                'Escreva o e-mail e escolha a palavra-passe.',
+                'Abra o e-mail de confirmação e carregue no link.',
+                'Volte à app e carregue em [[Entrar]].'
+              ] }
+            ]
+          },
+          {
+            id: 'd-palavra-passe', title: 'Palavra-passe',
+            blocks: [
+              { t: 'list', items: [
+                '**Mudar:** clique no seu nome, no topo do ecrã, e escolha [[Mudar palavra-passe]]. A app pede a palavra-passe atual e a nova, duas vezes; a nova tem de ser diferente da atual.',
+                '**Esqueceu-se:** no ecrã de entrada carregue em [[Entrar]], escreva o e-mail e escolha [[Esqueci-me da palavra-passe]]. Abra o link recebido e defina uma nova palavra-passe.'
+              ] }
+            ]
+          },
+          {
+            id: 'd-menu-conta', title: 'Menu de conta e sessão',
+            blocks: [
+              { t: 'fig', src: 'menu-conta.jpg', cap: 'O menu de conta abre-se ao clicar no nome ou no símbolo do utilizador.', w: 'sm' },
+              { t: 'p', x: 'O seu nome e o seu perfil estão sempre visíveis no cabeçalho. Ao clicar no nome ou no símbolo abre-se uma pequena caixa com o nome, o e-mail e três opções: [[Mudar palavra-passe]], [[Entrar com outra conta]] (útil em computadores partilhados do Serviço) e [[Terminar sessão]]. A caixa também se usa com o teclado: setas para escolher, {{Enter}} para confirmar e {{Esc}} para fechar.' },
+              { t: 'tip', x: 'Em computadores partilhados, termine sempre a sessão no fim do turno.' }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 3
+      {
+        id: 'd-interface', n: '3', part: 'Começar', title: 'A interface', aud: 'todos',
+        lead: 'Todas as vistas partilham a mesma estrutura e os mesmos gestos, para que o que se aprende numa sirva nas outras.',
+        sections: [
+          {
+            id: 'd-estrutura', title: 'Estrutura do ecrã',
+            blocks: [
+              { t: 'fig', src: 'ecra-principal.jpg', cap: 'Ecrã principal, na vista Calendários › Mensal (dados fictícios).' },
+              { t: 'list', items: [
+                '**Barra lateral:** [[Calendários]], [[Serviço]], [[Aprovações]], [[Análises]], [[Internos]], [[Alunos]], [[Equipa]], [[Definições & Cloud]] e [[Acerca]]. Cada pessoa vê apenas os separadores do seu perfil. Em baixo, o cartão **Modo de dados** indica se está ligado à Cloud e com que e-mail.',
+                '**Cabeçalho:** título da vista, [[Pesquisar]], botão de modo claro/escuro, o seu nome e perfil (menu de conta) e [[Nova Ausência]].',
+                '**Área de trabalho:** sub-vistas, filtros e conteúdo.'
+              ] }
+            ]
+          },
+          {
+            id: 'd-pesquisa', title: 'Pesquisa rápida',
+            blocks: [
+              { t: 'p', x: 'Carregue em [[Pesquisar]] ou em {{Ctrl+K}} (no Mac, {{⌘+K}}) e escreva parte de um nome, de uma vista ou de uma data. A app propõe pessoas (abre a lista das suas ausências), vistas e sub-vistas. Use as setas e {{Enter}} para escolher.' }
+            ]
+          },
+          {
+            id: 'd-filtros', title: 'Filtros e preferências',
+            blocks: [
+              { t: 'list', items: [
+                '**Botões de área:** [[Todas]], [[Área A]] a [[Área D]] e [[Coordenação/Direção]] filtram Calendários, Equipa, Internos, Alunos, Aprovações e Análises. [[Por enfermaria]] desdobra a área escolhida nas suas enfermarias.',
+                '**Filtros de seleção múltipla:** nas listas de categorias, pessoas, razões, sectores e estados pode escolher uma ou várias opções.',
+                '**Limpar:** [[Remover filtros]] repõe tudo; cada filtro ativo aparece como etiqueta que se retira individualmente.',
+                '**Memória:** a vista, o agrupamento, os grupos recolhidos e os filtros de área ficam memorizados neste dispositivo.',
+                '**Nomes clicáveis:** em qualquer vista, clicar no nome de uma pessoa abre a [[Lista]] das suas ausências.',
+                '**Resumos ao passar o cursor:** sobre uma ausência surge a pessoa, as datas, a duração, o turno e o estado.'
+              ] }
+            ]
+          },
+          {
+            id: 'd-aparencia', title: 'Aparência',
+            blocks: [
+              { t: 'p', x: 'O botão da lua/sol alterna entre modo claro e escuro. Em [[Definições & Cloud]] › [[Aparência]] pode ainda escolher uma de 7 paletas de cores e uma de 6 fontes. Estas escolhas são pessoais e ficam neste dispositivo.' }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 4
+      {
+        id: 'd-ausencias', n: '4', part: 'Trabalho diário', title: 'Ausências e pedidos', aud: 'todos',
+        lead: 'Cada ausência tem uma pessoa, um intervalo de datas, uma razão, um período e um estado. A app calcula o resto.',
+        sections: [
+          {
+            id: 'd-registar', title: 'Registar uma ausência',
+            blocks: [
+              { t: 'fig', src: 'nova-ausencia.jpg', cap: 'Nova ausência: duração, saldo de férias e alertas de cobertura calculados em tempo real.', w: 'sm' },
+              { t: 'steps', items: [
+                'Carregue em [[Nova Ausência]] no cabeçalho, ou no **+** de um dia num calendário (a data fica preenchida).',
+                'Quem gere escolhe a **Pessoa**; os restantes perfis registam apenas para si.',
+                'Indique a **Data Início** e a **Data Fim**.',
+                'Escolha a **Razão** e o **Período** (Dia completo, Manhã ou Tarde).',
+                'Quem gere pode deixar o **Estado** como Aprovada ou Pendente.',
+                'Acrescente **Observações**, se úteis, e carregue em [[Guardar]].'
+              ] }
+            ]
+          },
+          {
+            id: 'd-razoes', title: 'Razões e contagem de dias',
+            blocks: [
+              { t: 'table', head: ['Razão', 'Desconta nas férias?', 'Notas'], rows: [
+                ['Férias', 'Sim', 'Conta para o plafond anual de cada pessoa.'],
+                ['Folgas', 'Não', ''],
+                ['Baixa/Atestado', 'Não', 'Entra no indicador de absentismo; noutras áreas surge apenas como «Ausência».'],
+                ['Descanso compensatório', 'Não', ''],
+                ['Estágio', 'Não', 'Criado automaticamente pelos estágios externos dos Internos.'],
+                ['Licença', 'Não', 'Noutras áreas surge apenas como «Ausência».'],
+                ['Outro', 'Não', 'Use as Observações para precisar.']
+              ] },
+              { t: 'p', x: 'A duração conta **dias úteis**: excluem-se sábados, domingos, feriados nacionais, o feriado municipal de Lisboa (13 de junho) e os feriados configurados pelos Administradores. Manhã e Tarde contam meio dia. A janela mostra a duração e, para Férias, o saldo disponível antes e depois do pedido.' }
+            ]
+          },
+          {
+            id: 'd-estados', title: 'Estados e quem decide',
+            blocks: [
+              { t: 'table', head: ['Quem regista', 'Estado inicial', 'Quem decide'], rows: [
+                ['Membro Clássico ou Membro Plus', 'Pendente', 'Gestor de Sector, Coordenador da área ou Administrador'],
+                ['Gestor de Sector (para outra pessoa da enfermaria)', 'Aprovada (ou Pendente, se preferir)', '—'],
+                ['Gestor de Sector (para si)', 'Pendente', 'Coordenador da área ou Administrador'],
+                ['Coordenador ou Administrador', 'Aprovada (ou Pendente, se preferir)', '—']
+              ] },
+              { t: 'list', items: [
+                '**Editar e cancelar:** os membros editam ou cancelam os seus pedidos enquanto estão pendentes, em [[Aprovações]] › [[Os Meus Pedidos de Ausência]]. Se um membro alterar um pedido, este volta a Pendente.',
+                '**Saldo de férias:** em [[Os Meus Pedidos de Ausência]] vê o plafond do ano, os dias gozados e os disponíveis.',
+                '**Permanência temporária:** quem tem datas de permanência só conta nos mapas e na cobertura durante esse período.'
+              ] },
+              { t: 'note', x: 'Antes de guardar, a app simula o impacto e mostra um **Alerta de Cobertura Mínima** se alguma enfermaria ou categoria ficar abaixo do mínimo definido.' }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 5
+      {
+        id: 'd-calendarios', n: '5', part: 'Trabalho diário', title: 'Calendários', aud: 'todos',
+        lead: 'Seis vistas complementares, todas com os mesmos filtros e exportações.',
+        sections: [
+          {
+            id: 'd-cal-anual', title: '1. Anual',
+            blocks: [
+              { t: 'fig', src: 'calendario-anual.jpg', cap: 'Vista Anual: mapa de 12 meses.' },
+              { t: 'p', x: 'Duas abas: **Mapa Anual (12 Meses)**, um mapa de calor com a intensidade de ausências em cada dia, e **Linha Temporal por Pessoa**, com uma linha por pessoa ao longo do ano. Clicar no nome de um mês abre esse mês na vista Mensal; clicar numa pessoa abre a sua Lista.' }
+            ]
+          },
+          {
+            id: 'd-cal-mensal', title: '2. Mensal',
+            blocks: [
+              { t: 'p', x: 'Grelha de segunda a domingo, com fins de semana e feriados assinalados. Em cada dia: o número de presentes sobre o total (a vermelho, com ⚠, quando há alerta de cobertura) e as primeiras ausências; [[+ N mais...]] abre o detalhe do dia. Clique num dia para a vista Diário, numa ausência para a editar, ou no **+** para registar.' }
+            ]
+          },
+          {
+            id: 'd-cal-resumo', title: '3. Mensal (Resumo)',
+            blocks: [
+              { t: 'fig', src: 'calendario-resumo.jpg', cap: 'Mensal (Resumo): matriz nominal agrupada.' },
+              { t: 'list', items: [
+                '**Matriz Mensal Nominal:** pessoas × dias, agrupadas em dois níveis (Sector › Categoria, ou Categoria › Sector). Recolha ou expanda todos os grupos, só os sectores ou só as categorias.',
+                '**Matriz Mensal Agregada:** números por categoria e total, em FTE, com alertas de cobertura mínima.',
+                'Cada aba exporta para CSV, XLSX e PDF.'
+              ] }
+            ]
+          },
+          {
+            id: 'd-cal-semanal', title: '4. Semanal',
+            blocks: [
+              { t: 'p', x: 'Grelha pessoas × dias da semana, com o mesmo agrupamento recolhível em dois níveis e um rodapé com os presentes por categoria em cada dia.' }
+            ]
+          },
+          {
+            id: 'd-cal-diario', title: '5. Diário',
+            blocks: [
+              { t: 'fig', src: 'calendario-diario.jpg', cap: 'Vista Diário: presentes e ausentes do dia.' },
+              { t: 'p', x: 'Duas caixas, **Presentes** e **Ausentes** (incluindo meios-dias de Manhã e Tarde), agrupadas até três níveis à escolha (Área, Sector, Categoria), cada nível recolhível. Inclui uma matriz Sector × Categoria com o resumo do dia.' }
+            ]
+          },
+          {
+            id: 'd-cal-lista', title: '6. Lista',
+            blocks: [
+              { t: 'p', x: 'Tabela pesquisável de todas as ausências que os filtros deixam ver, com escolha explícita do âmbito («Todos os anos» ou o ano selecionado). Exporta para CSV, XLSX, PDF e **.ICS**, um ficheiro que o Outlook ou o Google Calendar importam.' }
+            ]
+          },
+          {
+            id: 'd-avisos', title: 'Avisos Próximos e exportação',
+            blocks: [
+              { t: 'list', items: [
+                '**Avisos Próximos:** painel recolhível no topo dos Calendários, com os pedidos por aprovar, os alertas de cobertura dos próximos 14 dias e as avaliações agendadas para os próximos 30 dias. [[Ocultar]] esconde-o.',
+                '**Exportar PDF:** antes de gerar abre-se uma janela para escolher o papel (A4 ou A3), a orientação, o tamanho do texto e as secções a incluir. As escolhas ficam memorizadas.'
+              ] }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 6
+      {
+        id: 'd-servico', n: '6', part: 'Trabalho diário', title: 'Serviço', aud: 'gestao',
+        lead: 'A vista Serviço mostra as quatro áreas lado a lado, para planear a cobertura em conjunto. Disponível para Administradores e Coordenadores de Área.',
+        sections: [
+          {
+            id: 'd-sv-geral', title: 'Visão Geral',
+            blocks: [
+              { t: 'fig', src: 'servico.jpg', cap: 'Serviço › Visão Geral: um cartão por área.' },
+              { t: 'p', x: 'Escolha o intervalo (De/Até, ou [[Hoje]], [[Próximos 7 dias]], [[Próximos 30 dias]]). Cada cartão mostra a área, o número de pessoas, os ausentes no primeiro dia e a tabela das ausências aprovadas (as primeiras cinco; [[Mostrar todas]] abre as restantes). O cartão **Direção e Coordenações** surge primeiro, para quem lhe tem acesso.' },
+              { t: 'note', x: '**Privacidade:** a vista mostra apenas ausências aprovadas. Baixas e licenças surgem sempre como «Ausência»; nas áreas que não coordena, todas as ausências surgem como «Ausência», sem motivo.' }
+            ]
+          },
+          {
+            id: 'd-sv-cobertura', title: 'Cobertura por Área',
+            blocks: [
+              { t: 'fig', src: 'servico-cobertura.jpg', cap: 'Cobertura por Área: presentes por dia útil, com alerta abaixo do mínimo.' },
+              { t: 'p', x: 'Para cada área e enfermaria, o número de presentes em cada dia útil, separado por Especialistas, IFE e IFG, a vermelho quando abaixo do mínimo. Ao passar o cursor sobre um número surgem os nomes de quem está presente (a verde) e ausente (a vermelho).' }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 7
+      {
+        id: 'd-aprovacoes', n: '7', part: 'Trabalho diário', title: 'Aprovações e auditoria', aud: 'todos',
+        lead: 'O separador Aprovações tem duas faces: para quem gere, a fila de decisões; para os membros, os seus próprios pedidos.',
+        sections: [
+          {
+            id: 'd-ap-decidir', title: 'Decidir pedidos', aud: 'gestao',
+            blocks: [
+              { t: 'fig', src: 'aprovacoes.jpg', cap: 'Pedidos Pendentes para Aprovação.' },
+              { t: 'steps', items: [
+                'Abra [[Aprovações]]. O número na barra lateral indica os pedidos à espera no seu âmbito.',
+                'Leia cada cartão: pessoa, enfermaria, razão, período, dias úteis, saldo de férias e nota.',
+                'Verifique a linha de cobertura: «Sem quebra de cobertura mínima prevista» ou a lista dos dias em risco.',
+                'Carregue em [[Aprovar]] ou [[Rejeitar]]; [[Detalhes]] abre o pedido completo.'
+              ] },
+              { t: 'p', x: '**Decisões Recentes** lista o que foi decidido, por quem e quando.' }
+            ]
+          },
+          {
+            id: 'd-ap-meus', title: 'Os meus pedidos', aud: 'todos',
+            blocks: [
+              { t: 'p', x: 'Para Membros Clássicos e Plus, o separador mostra **Os Meus Pedidos de Ausência**, com o saldo de férias do ano e cada pedido com o seu estado. [[Novo Pedido]] abre a janela de ausência; [[Editar / Cancelar]] está disponível enquanto o pedido estiver pendente.' }
+            ]
+          },
+          {
+            id: 'd-ap-auditoria', title: 'Registo de auditoria', aud: 'gestao',
+            blocks: [
+              { t: 'p', x: 'Todas as criações, edições, remoções e decisões ficam no **Registo de Auditoria**, com data, autor e descrição. O autor é registado pela própria base de dados e não pode ser alterado. Cada Coordenador vê também o que os Administradores alteraram na sua área. Exportável para CSV.' }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 8
+      {
+        id: 'd-equipa', n: '8', part: 'Gestão', title: 'Equipa', aud: 'gestao',
+        lead: 'As fichas das pessoas, as colocações por período, os perfis e as contas de acesso.',
+        sections: [
+          {
+            id: 'd-eq-lista', title: 'Lista da equipa',
+            blocks: [
+              { t: 'fig', src: 'equipa.jpg', cap: 'Equipa: lista com pesquisa, ordenação e estado da conta.' },
+              { t: 'list', items: [
+                '**Pesquisa** por nome (sem distinguir acentos nem maiúsculas), n.º mecanográfico ou n.º de aluno.',
+                '**Ordenação:** clique no título de qualquer coluna.',
+                '**Tipo de lista:** [[Membros da Equipa]] ou [[Utilizadores fora da equipa]].',
+                '**Estado da conta:** ponto verde (ativa), laranja (convite por aceitar) ou cinzento (sem conta).',
+                '**Saldos de férias** de cada pessoa, no ano escolhido.'
+              ] }
+            ]
+          },
+          {
+            id: 'd-eq-ficha', title: 'Ficha da pessoa',
+            blocks: [
+              { t: 'fig', src: 'ficha-pessoa.jpg', cap: 'Ficha de um membro da equipa.', w: 'sm' },
+              { t: 'p', x: '[[Adicionar Membro]] cria uma ficha; [[Editar]] abre uma existente. Campos principais:' },
+              { t: 'list', items: [
+                '**Identificação:** título (opcional; em branco por omissão), nome, e-mail profissional (usado para entrar na app).',
+                '**Enquadramento:** enfermaria, categoria (Especialista, IFE, IFG, Aluno, Outro), especialidade da Ordem dos Médicos.',
+                '**Números:** n.º mecanográfico e n.º da OM (médicos); faculdade, ano curricular e n.º de aluno (alunos).',
+                '**Acesso:** perfil e plafond anual de férias (em dias úteis).',
+                '**Permanência:** datas de início e fim, só para colocações temporárias.',
+                '**Estado:** Membro ativo ou inativo (os inativos deixam de contar, mas o histórico mantém-se).'
+              ] },
+              { t: 'note', x: 'Os Coordenadores só colocam pessoas em enfermarias da sua área e não atribuem o perfil de Administrador. Ninguém altera o seu próprio perfil.' }
+            ]
+          },
+          {
+            id: 'd-eq-colocacoes', title: 'Colocações por período',
+            blocks: [
+              { t: 'p', x: 'Cada pessoa tem um histórico de colocações (enfermaria e datas), editável na ficha. Quando alguém muda de enfermaria ou de área, os calendários, as análises e as exportações contam-no na enfermaria onde estava em cada dia, e o Coordenador da área anterior continua a ver o período em que a pessoa lá esteve.' }
+            ]
+          },
+          {
+            id: 'd-eq-contas', title: 'Convites e contas', aud: 'admin',
+            blocks: [
+              { t: 'steps', items: [
+                'Na ficha, preencha o e-mail e os dados de acesso.',
+                'Assinale «Enviar convite por e-mail ao guardar», ou use [[Guardar e enviar convite]].',
+                'A pessoa recebe o e-mail, define a palavra-passe e a conta fica ligada à ficha.',
+                'Se o convite expirar ou se perder, [[Reenviar convite]] na secção **Conta de acesso**.'
+              ] },
+              { t: 'p', x: '[[Convidar sem conta]] permite enviar de uma vez convites a todas as pessoas que ainda não têm conta, pela app ou preparando um e-mail.' }
+            ]
+          },
+          {
+            id: 'd-eq-fora', title: 'Utilizadores fora da equipa e âmbitos', aud: 'admin',
+            blocks: [
+              { t: 'p', x: 'Algumas pessoas precisam de acesso sem pertencerem à equipa clínica (por exemplo, o Secretariado). Na ficha, escolha **Utilizador fora da equipa**: indica-se a função (texto livre), o perfil e os **âmbitos de acesso**.' },
+              { t: 'list', items: [
+                '**Âmbitos:** uma ou várias áreas, uma ou várias enfermarias e/ou a Direção e Coordenações. O perfil aplica-se em cada âmbito.',
+                'Estes utilizadores **não aparecem** em listas, calendários, contagens, cobertura nem análises, e não registam ausências.',
+                'Também um membro da equipa pode receber âmbitos adicionais, além da sua enfermaria.',
+                'Só os Administradores alteram o tipo de utilizador, a função e os âmbitos.'
+              ] }
+            ]
+          },
+          {
+            id: 'd-eq-xlsx', title: 'Importação e exportação',
+            blocks: [
+              { t: 'steps', items: [
+                'Carregue em [[Modelo XLSX]] para descarregar o ficheiro Excel modelo, com listas e instruções.',
+                'Preencha uma linha por pessoa.',
+                'Carregue em [[Importar XLSX]]. Pessoas com o mesmo e-mail ou nome são atualizadas, sem duplicar.'
+              ] },
+              { t: 'p', x: 'A equipa exporta-se para CSV, XLSX formatado ou PDF, com escolha de Sector, Categoria, Função, Especialidade e Estado.' }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 9
+      {
+        id: 'd-internos', n: '9', part: 'Gestão', title: 'Internos (IFE e IFG)', aud: 'gestao',
+        lead: 'O acompanhamento formativo dos Internos de Formação Específica e Geral, sincronizado com a Equipa e os Calendários.',
+        sections: [
+          {
+            id: 'd-in-lista', title: 'Lista de Internos',
+            blocks: [
+              { t: 'fig', src: 'internos.jpg', cap: 'Internos › Lista de Internos.' },
+              { t: 'p', x: 'Para cada interno: início do internato, ano, n.º mecanográfico, n.º da OM, Orientador de Formação (um Especialista), especialidade, serviço ou hospital de origem e notas de formação. Novos internos recebem o perfil Membro Clássico.' }
+            ]
+          },
+          {
+            id: 'd-in-estagios', title: 'Estágios & Rotações',
+            blocks: [
+              { t: 'list', items: [
+                '**Estágio Externo:** cria e mantém automaticamente uma ausência «Estágio» nos Calendários, para que o interno não conte como presente durante a rotação.',
+                '**Estágio Interno:** fica apenas no registo formativo.',
+                'Exportável para calendário (.ics).'
+              ] }
+            ]
+          },
+          {
+            id: 'd-in-avaliacoes', title: 'Avaliações',
+            blocks: [
+              { t: 'p', x: 'Agende e classifique avaliações. Para agendar bastam a data e, nos IFE de Medicina Interna, o ano do internato; a classificação (1,0 a 20,0), a designação, o estágio associado, até três elementos do júri e as observações podem ser preenchidos depois.' },
+              { t: 'list', items: [
+                '**Tipos:** IFE de Medicina Interna têm «Avaliação Anual» e «Avaliação de Estágio Externo» (1.º a 5.º ano); restantes IFE e IFG têm «Avaliação de Estágio».',
+                '**Alertas de conflito:** a app avisa quando já existe outra avaliação na mesma data e destaca, a vermelho, um elemento do júri com outra avaliação no mesmo dia.'
+              ] }
+            ]
+          },
+          {
+            id: 'd-in-mapa', title: 'Mapa Temporal (Gantt)',
+            blocks: [
+              { t: 'fig', src: 'internos-mapa.jpg', cap: 'Mapa Temporal dos internos.' },
+              { t: 'p', x: 'Visão anual, mês a mês, com a permanência de cada interno e os estágios (externos e internos, com as cores da legenda), filtrável por área e enfermaria, e totais mensais de IFE e IFG.' }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 10
+      {
+        id: 'd-alunos', n: '10', part: 'Gestão', title: 'Alunos', aud: 'gestao',
+        lead: 'Os estudantes de Medicina em estágio no Serviço.',
+        sections: [
+          {
+            id: 'd-al-tudo', title: 'Lista, avaliações e mapa',
+            blocks: [
+              { t: 'list', items: [
+                '**Lista de Alunos:** faculdade (FMUL por omissão), ano curricular (6.º ano por omissão), n.º de aluno, tutor (Especialista ou IFE) e período de permanência.',
+                '**Avaliações:** classificação de 0,0 a 20,0, com alertas cruzados de data e júri com as avaliações dos internos.',
+                '**Mapa Temporal:** permanências ao longo do ano.',
+                'Exportação para CSV, XLSX, PDF e .ics. Os alunos recebem o perfil Sem Acesso.'
+              ] }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 11
+      {
+        id: 'd-analises', n: '11', part: 'Gestão', title: 'Análises', aud: 'todos',
+        lead: 'Indicadores para qualquer intervalo de datas, cruzados por área, enfermaria, categoria, pessoa e razão. Cada perfil vê apenas o seu âmbito.',
+        sections: [
+          {
+            id: 'd-an-abas', title: 'As sete abas',
+            blocks: [
+              { t: 'fig', src: 'analises.jpg', cap: 'Análises › Resumo.' },
+              { t: 'table', head: ['Aba', 'Conteúdo'], rows: [
+                ['[[Resumo]]', 'Indicadores principais e destaques do período.'],
+                ['[[Evolução]]', 'Taxa de presença mensal, ausências por dia da semana e quadro mensal.'],
+                ['[[Áreas e Sectores]]', 'Comparação entre áreas e enfermarias.'],
+                ['[[Categorias]]', 'Especialistas, IFE, IFG e outras categorias.'],
+                ['[[Absentismo e Episódios]]', 'Absentismo por doença e número de episódios.'],
+                ['[[Pessoas e Férias]]', 'Ausências e saldo de férias por pessoa.'],
+                ['[[Cobertura]]', 'Dias críticos abaixo do mínimo.']
+              ] }
+            ]
+          },
+          {
+            id: 'd-an-definicoes', title: 'Definições dos indicadores',
+            blocks: [
+              { t: 'list', items: [
+                '**Taxa de presença** = 1 − (dias úteis de ausência ÷ capacidade em dias úteis).',
+                '**Absentismo por doença** = dias úteis de Baixa/Atestado ÷ capacidade em dias úteis.',
+                '**Episódio** = um registo de ausência com pelo menos um dia útil no período.',
+                '**Capacidade** = soma, por pessoa, dos dias úteis em que estava colocada no âmbito analisado.'
+              ] },
+              { t: 'p', x: 'Cada aba exporta o seu CSV. O PDF permite escolher as secções; o XLSX completo tem cinco folhas (Resumo, Por Razão, Por Sector, Por Pessoa e Férias, Dias Críticos).' }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 12
+      {
+        id: 'd-definicoes', n: '12', part: 'Gestão', title: 'Definições & Cloud', aud: 'gestao',
+        lead: 'Cinco sub-separadores. Os Administradores configuram as regras gerais; cada Coordenador, as regras de cobertura da sua área.',
+        sections: [
+          {
+            id: 'd-def-cobertura', title: 'Regras de Cobertura',
+            blocks: [
+              { t: 'fig', src: 'definicoes-cobertura.jpg', cap: 'Regras de Cobertura: mínimos por enfermaria e categoria.' },
+              { t: 'p', x: 'Matriz editável Enfermaria × Categoria (Esp., IFE, IFG, Outro) e **Mín. Total**. Quando os presentes de um dia ficam abaixo do mínimo, surgem alertas nos calendários, nas aprovações e na vista Serviço. Os Alunos não entram nas contagens de cobertura. A Direção e as Coordenações têm uma única regra conjunta (mínimo de presentes), definida pelos Administradores.' }
+            ]
+          },
+          {
+            id: 'd-def-areas', title: 'Áreas e Enfermarias', aud: 'admin',
+            blocks: [
+              { t: 'p', x: 'Criar uma área (código, nome, cor e, se quiser, a respetiva Coordenação), alterar o nome e a cor, acrescentar enfermarias ou remover uma área. Uma área só se remove quando nenhuma enfermaria sua tem pessoas ativas; as enfermarias ficam inativas, o histórico mantém-se e a área pode ser reativada.' }
+            ]
+          },
+          {
+            id: 'd-def-feriados', title: 'Feriados', aud: 'admin',
+            blocks: [
+              { t: 'p', x: 'Os feriados nacionais e o municipal de Lisboa são calculados automaticamente para cada ano. Acrescente feriados pontuais (só num ano) ou recorrentes (todos os anos); entram de imediato na contagem de dias úteis.' }
+            ]
+          },
+          {
+            id: 'd-def-copias', title: 'Cloud e Cópias de Segurança', aud: 'gestao',
+            blocks: [
+              { t: 'list', items: [
+                '**Cópia semanal automática:** de 7 em 7 dias, ao abrir a app, Administradores e Coordenadores recebem uma cópia JSON. Na app Windows fica em Documentos\\Gestão de Pessoas\\Backups (12 mais recentes); na web vai para a pasta de Transferências.',
+                '**Aviso aos Administradores:** se a última cópia completa do Serviço tiver mais de 7 dias, surge um aviso com o botão [[Fazer cópia agora]].',
+                '**Exportar/Importar Backup JSON:** cópia manual completa (pessoas, ausências, estágios, avaliações, regras e feriados).'
+              ] },
+              { t: 'warn', x: 'As cópias contêm dados pessoais. Guarde-as apenas em locais seguros do Serviço.' }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 13
+      {
+        id: 'd-perfis', n: '13', part: 'Referência', title: 'Perfis e permissões', aud: 'todos',
+        lead: 'O perfil decide o que cada pessoa vê e pode fazer. As regras são aplicadas na própria base de dados, e não apenas no ecrã.',
+        sections: [
+          { id: 'd-perfis-tabela', title: 'Os sete perfis', blocks: [ROLES_TABLE] },
+          {
+            id: 'd-perfis-regras', title: 'Regras gerais',
+            blocks: [
+              { t: 'list', items: [
+                '**Administradores:** inicialmente o Diretor do Serviço e o responsável pela app; só um Administrador atribui o perfil de Administrador.',
+                '**Direção e Coordenações:** a informação destes grupos só é visível a quem lhes pertence (para consulta). Cada Coordenador edita apenas a sua área, salvo se for também Administrador.',
+                '**Outras áreas:** Coordenadores consultam, na vista Serviço, quem está ausente noutras áreas, sem motivo nem dados pessoais.',
+                '**Âmbitos adicionais:** atribuídos por um Administrador (ver capítulo 8).'
+              ] }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 14
+      {
+        id: 'd-privacidade', n: '14', part: 'Referência', title: 'Privacidade e segurança', aud: 'todos',
+        lead: 'Os dados são tratados exclusivamente para a gestão interna de pessoas do Serviço, de acordo com o RGPD.',
+        sections: [
+          {
+            id: 'd-rgpd', title: 'Proteção de dados',
+            blocks: [
+              { t: 'list', items: [
+                '**Dados tratados:** identificação e contacto profissional, enquadramento (área, enfermaria, histórico de colocações, categoria, especialidade, perfil, permanência), ausências e férias, estágios, avaliações formativas e registo de alterações.',
+                '**Onde ficam:** numa base de dados (Supabase/PostgreSQL) com ligação cifrada, reservada a utilizadores autenticados do Serviço. O código da app não contém dados da equipa.',
+                '**Quem acede:** cada pessoa acede apenas ao que o seu perfil permite, regra aplicada na base de dados (Row-Level Security).',
+                '**Conservação:** enquanto a pessoa integrar o Serviço ou durante o período necessário ao registo formativo.',
+                '**Direitos:** acesso, retificação ou eliminação, a pedir ao Coordenador da área ou à Direção do Serviço; para questões de proteção de dados, o Encarregado de Proteção de Dados (EPD/DPO) da ULS Santa Maria.'
+              ] },
+              { t: 'tip', x: 'O texto completo da informação de privacidade está em [[Acerca]] › [[Resumo & Sobre]].' }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 15
+      {
+        id: 'd-faq', n: '15', part: 'Referência', title: 'Perguntas frequentes', aud: 'todos',
+        lead: 'Respostas rápidas às dúvidas mais comuns.',
+        sections: [
+          {
+            id: 'd-faq-lista', title: 'Dúvidas comuns',
+            blocks: [
+              { t: 'list', cls: 'faq', items: [
+                '**«O meu e-mail não está registado.»** Peça ao Coordenador da sua área que confirme o e-mail na sua ficha, ou ao Administrador que lhe envie um convite.',
+                '**«Não recebi o e-mail de convite ou de confirmação.»** Veja a pasta de lixo eletrónico/spam. Se não estiver lá, peça o reenvio.',
+                '**«O link do convite já não funciona.»** Os links expiram. Peça [[Reenviar convite]] ao Administrador.',
+                '**«Não vejo o separador Aprovações (ou Internos, ou Serviço).»** O seu perfil não o inclui. Fale com o Coordenador da sua área.',
+                '**«Não consigo editar um pedido.»** Só se editam pedidos pendentes. Depois de decidido, peça a alteração a quem gere a enfermaria.',
+                '**«A duração do pedido parece errada.»** A app conta apenas dias úteis e desconta fins de semana e feriados; meios-dias contam 0,5.',
+                '**«Aparece um alerta de cobertura.»** Algum dia fica abaixo do mínimo definido para a enfermaria. O pedido pode ser submetido na mesma; quem decide verá o alerta.',
+                '**«A app Windows diz que há uma versão nova.»** Carregue no link do aviso e instale por cima; os dados não se perdem, porque estão na Cloud.',
+                '**«Vejo dados antigos.»** Recarregue a página ({{F5}}). Na app web instalada, feche e volte a abrir.'
+              ] }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- 16
+      {
+        id: 'd-glossario', n: '16', part: 'Referência', title: 'Glossário', aud: 'todos',
+        lead: 'Termos usados na app e neste manual.',
+        sections: [
+          {
+            id: 'd-glossario-lista', title: 'Termos',
+            blocks: [
+              { t: 'table', cls: 'glossary', head: ['Termo', 'Significado'], rows: [
+                ['Área', 'Agrupamento de enfermarias com uma Coordenação própria (A, B, C, D).'],
+                ['Âmbito', 'Área, enfermaria ou grupo (Direção e Coordenações) a que um utilizador tem acesso.'],
+                ['Capacidade', 'Dias úteis em que as pessoas estavam colocadas no âmbito analisado.'],
+                ['Cobertura mínima', 'Número mínimo de presentes por enfermaria e categoria, em cada dia útil.'],
+                ['Colocação', 'Enfermaria em que uma pessoa está num dado período.'],
+                ['Dia útil', 'Dia de semana que não é feriado.'],
+                ['FTE', 'Equivalente a tempo completo; um meio-dia conta 0,5.'],
+                ['IFE / IFG', 'Interno de Formação Específica / Interno de Formação Geral.'],
+                ['Modo Cloud / Local', 'Dados partilhados na base de dados do Serviço / dados apenas neste dispositivo.'],
+                ['Plafond de férias', 'Dias úteis de férias atribuídos a cada pessoa num ano.'],
+                ['Utilizador fora da equipa', 'Pessoa com conta e perfil que não integra a equipa clínica (p. ex., Secretariado).']
+              ] }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+
+  App.ManualContent = {
+    imgBase: IMG,
+    manuals: { resumido: resumido, detalhado: detalhado },
+    order: ['resumido', 'detalhado']
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

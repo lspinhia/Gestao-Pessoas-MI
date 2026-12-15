@@ -1,0 +1,5 @@
+Tipos de letra usados nos manuais (SIL Open Font License 1.1, https://openfontlicense.org):
+- Saira — Copyright 2020 The Saira Project Authors (https://github.com/Omnibus-Type/Saira)
+- Instrument Serif — Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif)
+- Inter — Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+Subconjunto latino obtido do projecto Fontsource (https://fontsource.org).

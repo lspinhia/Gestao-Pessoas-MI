@@ -71,6 +71,8 @@ function createAppSandbox(initialStorage) {
   load('js/area-filter.js');
   load('js/views/calendars.js');
   load('js/views/management.js');
+  load('js/manual-content.js');
+  load('js/manual.js');
 
   sandbox.App.Cloud = {
     isConfigured: function () { return false; },
@@ -1182,8 +1184,30 @@ async function testAreaFilterHistoryAndServiceView() {
   const about = String(App.Views.About.render());
   assert(!/Área C do Serviço/.test(about), 'Privacy notice must describe the whole Service');
   assert(/Vista do Serviço/.test(about), 'Privacy notice must explain the Service view');
-  const manual = fs.readFileSync(path.join(rootDir, 'js/manual.js'), 'utf8');
-  assert(/Administrador: acesso total/.test(manual) && /Colocações por período/.test(manual), 'Manual describes Administrador and placements');
+  // Manuais (v2.11.0): fonte única, imagens e PDF presentes, ids únicos, manual navegável na app.
+  const MC = App.ManualContent;
+  assert(MC && MC.manuals.resumido && MC.manuals.detalhado, 'Both manuals exist');
+  const ids = new Set();
+  MC.order.forEach(function (k) {
+    const m = MC.manuals[k];
+    assert(fs.existsSync(path.join(rootDir, 'manuais', m.file)), 'PDF exists: ' + m.file);
+    m.chapters.forEach(function (ch) {
+      assert(!ids.has(ch.id), 'Unique chapter id ' + ch.id); ids.add(ch.id);
+      ch.sections.forEach(function (sec) {
+        assert(!ids.has(sec.id), 'Unique section id ' + sec.id); ids.add(sec.id);
+        sec.blocks.forEach(function (b) {
+          if (b.t === 'fig') assert(fs.existsSync(path.join(rootDir, 'manuais/img', b.src)), 'Manual image exists: ' + b.src);
+        });
+      });
+    });
+  });
+  const det = JSON.stringify(MC.manuals.detalhado);
+  assert(/Colocações por período/.test(det) && /Administrador/.test(det) && /Terminar sessão/.test(det), 'Detailed manual covers placements, roles and account menu');
+  const mHtml = App.Manual.renderHtml();
+  assert(mHtml.includes('id="mn-search"') && mHtml.includes('data-mn-download="resumido"') && mHtml.includes('data-mn-download="detalhado"') && mHtml.includes('<details class="mn-chapter"'), 'In-app manual is searchable, collapsible and offers both PDFs');
+  assert(!/<script/i.test(mHtml), 'Manual HTML has no scripts');
+  const sync = fs.readFileSync(path.join(rootDir, 'desktop/sync-web.js'), 'utf8');
+  assert(sync.includes("'manuais'"), 'Desktop build copies the manuals');
   const mig = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.3.1_vista_servico.sql'), 'utf8');
   const schema = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
   assert(/private\.member_in_area\(a\.member_id, v_area/.test(mig) && /'rules'/.test(mig), 'Migration hides other-area reasons and returns rules');

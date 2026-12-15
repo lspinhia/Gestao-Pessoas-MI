@@ -996,10 +996,7 @@
       '      <button type="button" class="segmented-btn' + (aboutSubTab === 'resumo' ? ' active' : '') + '" data-about-tab="resumo">Resumo &amp; Sobre</button>' +
       '      <button type="button" class="segmented-btn' + (aboutSubTab === 'manual' ? ' active' : '') + '" data-about-tab="manual">Manual de Utilização</button>' +
       '    </div>' +
-      '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-      (aboutSubTab === 'resumo' ? '<button type="button" class="btn btn-secondary btn-sm" id="btn-open-manual">Abrir Manual</button>' : '') +
-      '      <button type="button" class="btn btn-primary btn-sm" id="btn-download-manual-pdf">Descarregar Manual (PDF)</button>' +
-      '    </div>' +
+      (aboutSubTab === 'resumo' ? '    <div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-primary btn-sm" id="btn-open-manual">Abrir Manual</button></div>' : '') +
       '  </div>' +
       '</div>'
     );
@@ -1114,26 +1111,9 @@
       });
     }
 
-    container.querySelectorAll('#btn-download-manual-pdf').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        try {
-          App.Manual.exportManualPDF();
-          App.UI.toast('Manual de utilização em PDF descarregado.', 'success');
-        } catch (err) {
-          App.UI.toast('Erro ao gerar Manual PDF: ' + err.message, 'error');
-        }
-      });
-    });
-
-    container.querySelectorAll('[data-manual-jump]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var targetId = btn.getAttribute('data-manual-jump');
-        var el = targetId ? document.getElementById(targetId) : null;
-        if (el && el.scrollIntoView) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      });
-    });
+    if (aboutSubTab === 'manual' && App.Manual && App.Manual.bind) {
+      App.Manual.bind(container, rerender);
+    }
 
     var checkUpdBtn = container.querySelector('#btn-check-updates');
     if (checkUpdBtn && App.UI && typeof App.UI.checkForUpdates === 'function') {

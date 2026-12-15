@@ -32,7 +32,7 @@ Aplicação web e desktop autónoma (HTML5 + CSS3 + JavaScript vanilla, sem buil
 ## Desenvolvimento, Testes e Empacotamento
 
 - **Testes automáticos:** `node scripts/test.js` (ou `npm --prefix desktop test`)
-- **Regenerar Manual PDF:** `node scripts/generate-manual-pdf.js` (ou `npm --prefix desktop run manual:pdf`)
+- **Regenerar os manuais PDF:** `node scripts/manual/screens.js` (capturas com dados fictícios) e `node scripts/manual/build-pdf.js` (gera `manuais/*.pdf` a partir de `js/manual-content.js`), com a app servida em `http://localhost:8765/`
 - **Gerar executáveis Windows:** `npm --prefix desktop run build:win` (arquiva versões anteriores automaticamente antes de compilar)
 
 ---

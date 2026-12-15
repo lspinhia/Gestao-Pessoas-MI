@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <title>Manual — Gestão de Pessoas MI</title>
+  <link rel="stylesheet" href="print.css">
+</head>
+<body>
+  <!-- Documento de impressão dos manuais. Usado por scripts/manual/build-pdf.js;
+       parâmetros: ?m=resumido|detalhado&part=cover|body&v=versão&d=data&pages=JSON -->
+  <main id="doc"></main>
+  <script src="../js/manual-content.js"></script>
+  <script src="../js/manual.js"></script>
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var kind = q.get('m') || 'resumido';
+      var part = q.get('part') || 'body';
+      var pages = {};
+      try { pages = JSON.parse(q.get('pages') || '{}'); } catch (e) {}
+      var doc = App.Manual.renderPrintDocument(kind, {
+        pages: pages, version: q.get('v') || '', date: q.get('d') || '', imgBase: 'img/',
+        chapterBreak: kind === 'detalhado'
+      });
+      document.body.className = 'kind-' + kind + ' part-' + part;
+      document.getElementById('doc').innerHTML = part === 'cover' ? doc.cover : doc.body;
+    })();
+  </script>
+</body>
+</html>

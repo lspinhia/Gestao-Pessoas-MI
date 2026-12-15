@@ -1,6 +1,6 @@
 {
   "name": "gestao-de-pessoas-mi-desktop",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "description": "Gestão de Pessoas MI — Aplicação Desktop Windows",
   "author": "Luís Filipe Pereira dos Santos Pinheiro",
   "main": "main.js",
@@ -10,7 +10,7 @@
     "checksums": "node generate-checksums.js",
     "sync-web": "node sync-web.js",
     "test": "node ../scripts/test.js",
-    "manual:pdf": "node ../scripts/generate-manual-pdf.js",
+    "manual:pdf": "node ../scripts/manual/build-pdf.js",
     "start": "node sync-web.js && electron .",
     "build:win:installer": "node archive-previous-dist.js && node sync-web.js && electron-builder --win nsis && node generate-checksums.js",
     "build:win:portable": "node archive-previous-dist.js && node sync-web.js && electron-builder --win portable && node generate-checksums.js",

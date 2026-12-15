@@ -25,7 +25,7 @@ fs.mkdirSync(appDir, { recursive: true });
 
 fs.copyFileSync(path.join(rootDir, 'index.html'), path.join(appDir, 'index.html'));
 
-for (const dir of ['css', 'js', 'vendor', 'icons', 'assets']) {
+for (const dir of ['css', 'js', 'vendor', 'icons', 'assets', 'manuais']) {
   copyDirSync(path.join(rootDir, dir), path.join(appDir, dir));
 }
 
