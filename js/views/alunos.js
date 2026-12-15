@@ -8,6 +8,7 @@
     subTab: 'lista', // 'lista' | 'avaliacoes' | 'mapa'
     ganttYear: D.parseISO(D.todayISO()).getFullYear(),
     ganttSector: 'ALL',
+    areaFilter: App.AreaFilter.create(),
     listSort: { key: 'name', dir: 'asc' },
     ganttCollapsed: {},
     evalCollapsed: {},
@@ -32,7 +33,9 @@
     if (visible.length === 1) {
       return '<option value="' + App.escapeHtml(visible[0].id) + '" selected>' + App.escapeHtml(visible[0].label) + '</option>';
     }
-    return '<option value="ALL">Todos os Sectores</option>' + visible.map(function (s) {
+    return '<option value="ALL">Todos os Sectores</option>' + visible.filter(function (s) {
+      return App.AreaFilter.allows(ui.areaFilter, s.id);
+    }).map(function (s) {
       return '<option value="' + App.escapeHtml(s.id) + '"' + (selectedVal === s.id ? ' selected' : '') + '>' + App.escapeHtml(s.label) + '</option>';
     }).join('');
   }
@@ -81,6 +84,7 @@
     var sortDir = (ui.listSort && ui.listSort.dir) === 'desc' ? 'desc' : 'asc';
     return App.Store.getStudents().filter(function (m) {
       if (flt.sector !== 'ALL' && m.sector !== flt.sector) return false;
+      if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       var sc = (m.medicalSchool || App.CONFIG.DEFAULT_MEDICAL_SCHOOL).trim();
       if (flt.school !== 'ALL' && sc !== flt.school) return false;
       var cy = (m.curricularYear || App.CONFIG.DEFAULT_STUDENT_YEAR).trim();
@@ -118,6 +122,7 @@
       var m = App.Store.getMemberById(ev.memberId);
       if (!m) return false;
       if (effSec !== 'ALL' && m.sector !== effSec) return false;
+      if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (flt.memberId !== 'ALL' && ev.memberId !== flt.memberId) return false;
       if (flt.year !== 'ALL' && (!ev.evaluationDate || ev.evaluationDate.slice(0, 4) !== flt.year)) return false;
       if (flt.status && flt.status !== 'ALL') {
@@ -145,7 +150,7 @@
   function renderKPIs() {
     var today = D.todayISO();
     var in30Days = D.addDaysISO(today, 30);
-    var allStudents = App.Store.getStudents().filter(function (m) { return m.active !== false; });
+    var allStudents = App.Store.getStudents().filter(function (m) { return m.active !== false && App.AreaFilter.allows(ui.areaFilter, m.sector); });
     var fmulCount = allStudents.filter(function (m) {
       return ((m.medicalSchool || App.CONFIG.DEFAULT_MEDICAL_SCHOOL).trim()) === 'FMUL';
     }).length;
@@ -472,7 +477,7 @@
       ui.ganttSector = 'ALL';
     }
     var ganttSectors = visibleSectors.filter(function (s) {
-      return !isCoordSector(s.id) || hasCoordStudent;
+      return App.AreaFilter.allows(ui.areaFilter, s.id) && !isCoordSector(s.id) || hasCoordStudent;
     });
     var effGanttSector = visibleSectors.length === 1 ? visibleSectors[0].id : ui.ganttSector;
     var sectorButtons = visibleSectors.length > 1
@@ -485,6 +490,7 @@
     var students = App.Store.getStudents().filter(function (m) {
       if (m.active === false) return false;
       if (effGanttSector !== 'ALL' && m.sector !== effGanttSector) return false;
+      if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       return App.Store.isMemberActiveInRange(m, yearStart, yearEnd);
     }).sort(function (a, b) {
       var sCmp = a.sector.localeCompare(b.sector, 'pt');
@@ -620,7 +626,9 @@
       );
     }
 
-    return '<div class="stack-md">' + renderKPIs() + tabBar + alertHtml + body + '</div>';
+    var areaHtml = App.AreaFilter.render(ui.areaFilter, 'stu');
+    if (areaHtml) areaHtml = '<div class="toolbar-card no-print">' + areaHtml + '</div>';
+    return '<div class="stack-md">' + areaHtml + renderKPIs() + tabBar + alertHtml + body + '</div>';
   }
 
   var lastRerender = null;
@@ -635,6 +643,7 @@
 
   function bind(container, rerender) {
     lastRerender = rerender;
+    App.AreaFilter.bind(container, ui.areaFilter, 'stu', rerender);
     var dismissBtn = container.querySelector('#sev-alert-dismiss');
     if (dismissBtn) {
       dismissBtn.addEventListener('click', function () {

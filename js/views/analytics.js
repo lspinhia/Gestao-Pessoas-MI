@@ -6,6 +6,7 @@
 
   var now = D.parseISO(D.todayISO());
   var ui = {
+    areaFilter: App.AreaFilter.create(),
     periodMode: 'year', // 'year' | 'quarter' | 'month' | 'custom'
     year: now.getFullYear(),
     quarter: Math.floor(now.getMonth() / 3) + 1,
@@ -48,6 +49,27 @@
     return ui.filters.sector || 'ALL';
   }
 
+  // Análises restritas à área/enfermarias escolhidas nos botões de área.
+  function computeFiltered(startIso, endIso, opts) {
+    var f = Object.assign({}, opts.filters || {});
+    var active = App.AreaFilter.isActive(ui.areaFilter);
+    if (active) {
+      var ids = App.AreaFilter.allowedSectors(ui.areaFilter).map(function (x) { return x.id; });
+      if (f.sector && f.sector !== 'ALL') ids = ids.filter(function (id) { return id === f.sector; });
+      delete f.sector;
+      f.sectors = ids;
+    }
+    var data = App.Store.computeAnalytics(startIso, endIso, Object.assign({}, opts, { filters: f }));
+    if (active && data && Array.isArray(data.bySector)) {
+      data.bySector = data.bySector.filter(function (x) { return App.AreaFilter.allows(ui.areaFilter, x.sector); });
+    }
+    return data;
+  }
+
+  function areaSummaryPrefix() {
+    return App.AreaFilter.isActive(ui.areaFilter) ? 'Área: ' + App.AreaFilter.summary(ui.areaFilter) + ' | ' : '';
+  }
+
   function renderToolbar(range) {
     var yearOpts = '';
     for (var y = now.getFullYear() - 2; y <= now.getFullYear() + 2; y++) {
@@ -73,7 +95,9 @@
     var effSec = getEffectiveSectorFilter();
     var sectorOpts = visibleSectors.length === 1
       ? '<option value="' + App.escapeHtml(visibleSectors[0].id) + '" selected>' + App.escapeHtml(visibleSectors[0].label) + '</option>'
-      : '<option value="ALL">Todos os Sectores</option>' + visibleSectors.map(function (s) {
+      : '<option value="ALL">Todos os Sectores</option>' + visibleSectors.filter(function (s) {
+          return App.AreaFilter.allows(ui.areaFilter, s.id);
+        }).map(function (s) {
           return '<option value="' + App.escapeHtml(s.id) + '"' + (effSec === s.id ? ' selected' : '') + '>' + App.escapeHtml(s.label) + '</option>';
         }).join('');
     var catOpts = '<option value="ALL">Todas as Categorias</option>' + App.CONFIG.CATEGORIES.map(function (c) {
@@ -90,7 +114,9 @@
       { id: 'pessoa', label: 'Por Pessoa & Férias' }
     ];
 
+    var areaHtml = App.AreaFilter.render(ui.areaFilter, 'an');
     return (
+      (areaHtml ? '<div class="toolbar-card no-print">' + areaHtml + '</div>' : '') +
       '<div class="toolbar-card no-print">' +
       '  <div class="toolbar-row">' +
       '    <div class="filters-row">' +
@@ -283,7 +309,7 @@
 
   function render() {
     var range = getDateRange();
-    var data = App.Store.computeAnalytics(range.start, range.end, {
+    var data = computeFiltered(range.start, range.end, {
       includePending: ui.filters.includePending,
       filters: {
         sector: getEffectiveSectorFilter(),
@@ -302,6 +328,11 @@
   }
 
   function bind(container, rerender) {
+    App.AreaFilter.bind(container, ui.areaFilter, 'an', function () {
+      var effNow = getEffectiveSectorFilter();
+      if (effNow !== 'ALL' && !App.AreaFilter.allows(ui.areaFilter, effNow)) ui.filters.sector = 'ALL';
+      rerender();
+    });
     var modeSel = container.querySelector('#an-period-mode');
     var yearSel = container.querySelector('#an-year');
     var qSel = container.querySelector('#an-quarter');
@@ -343,7 +374,7 @@
     if (exportBtn) {
       exportBtn.addEventListener('click', function () {
         var range = getDateRange();
-        var data = App.Store.computeAnalytics(range.start, range.end, {
+        var data = computeFiltered(range.start, range.end, {
           includePending: ui.filters.includePending,
           filters: { sector: getEffectiveSectorFilter(), category: ui.filters.category, reason: ui.filters.reason }
         });
@@ -382,11 +413,11 @@
         try {
           var range = getDateRange();
           var effXlsxSec = getEffectiveSectorFilter();
-          var data = App.Store.computeAnalytics(range.start, range.end, {
+          var data = computeFiltered(range.start, range.end, {
             includePending: ui.filters.includePending,
             filters: { sector: effXlsxSec, category: ui.filters.category, reason: ui.filters.reason }
           });
-          var fTxt = 'Sector: ' + (effXlsxSec === 'ALL' ? 'Todos' : effXlsxSec) + ' | Categoria: ' + (ui.filters.category === 'ALL' ? 'Todas' : ui.filters.category);
+          var fTxt = areaSummaryPrefix() + 'Sector: ' + (effXlsxSec === 'ALL' ? 'Todos' : effXlsxSec) + ' | Categoria: ' + (ui.filters.category === 'ALL' ? 'Todas' : ui.filters.category);
           await App.XlsxExport.exportAnalyticsXLSX(data, fTxt);
           App.UI.toast('Análise exportada para XLSX.', 'success');
         } catch (err) {
@@ -401,11 +432,11 @@
         try {
           var range = getDateRange();
           var effPdfSec = getEffectiveSectorFilter();
-          var data = App.Store.computeAnalytics(range.start, range.end, {
+          var data = computeFiltered(range.start, range.end, {
             includePending: ui.filters.includePending,
             filters: { sector: effPdfSec, category: ui.filters.category, reason: ui.filters.reason }
           });
-          var fTxt = 'Sector: ' + (effPdfSec === 'ALL' ? 'Todos' : effPdfSec) + ' | Categoria: ' + (ui.filters.category === 'ALL' ? 'Todas' : ui.filters.category) + ' | ' + (ui.filters.includePending ? 'Inclui pendentes' : 'Apenas aprovadas');
+          var fTxt = areaSummaryPrefix() + 'Sector: ' + (effPdfSec === 'ALL' ? 'Todos' : effPdfSec) + ' | Categoria: ' + (ui.filters.category === 'ALL' ? 'Todas' : ui.filters.category) + ' | ' + (ui.filters.includePending ? 'Inclui pendentes' : 'Apenas aprovadas');
           App.PdfExport.exportAnalyticsPDF(data, fTxt);
           App.UI.toast('PDF de análises gerado com sucesso.', 'success');
         } catch (err) {

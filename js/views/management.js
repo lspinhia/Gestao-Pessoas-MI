@@ -7,8 +7,11 @@
   var holidaysYear = D.parseISO(D.todayISO()).getFullYear();
   var aboutSubTab = 'resumo'; // 'resumo' | 'manual'
 
+  var teamAreaFilter = App.AreaFilter.create();
+  var teamSort = { by: 'name', dir: 'asc' };
   var teamFilters = {
-    area: 'ALL', // 'ALL' | 'A'..'D' | 'DIR' (Coordenação/Direção)
+    areaFilter: teamAreaFilter,
+    search: '',
     sector: 'ALL',
     category: 'ALL',
     role: 'ALL',
@@ -16,10 +19,45 @@
     status: 'ALL' // 'ALL' | 'active' | 'inactive'
   };
 
-  function teamAreaKey(sectorId) { return App.getSectorGroupKey(sectorId); }
+  function normalizeSearch(txt) {
+    return String(txt || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  }
 
-  function getTeamAreaButtons() {
-    return App.getAreaGroupButtons(App.Store.Permissions.getVisibleSectors());
+  function teamSortValue(m, key, year) {
+    switch (key) {
+      case 'sector': return App.getSectorMeta(m.sector).label || '';
+      case 'category': return m.category || '';
+      case 'ident': return m.mecanografico || m.studentNumber || m.omNumber || '';
+      case 'specialty': return m.specialty || App.CONFIG.DEFAULT_SPECIALTY || '';
+      case 'stay': return m.stayStartDate || m.stayEndDate || '';
+      case 'role': {
+        var order = Object.keys(App.CONFIG.ROLES);
+        return order.indexOf(m.role);
+      }
+      case 'vacation': return App.Store.getMemberVacationBalance(m.id, year).usedDays;
+      case 'status': return m.active === false ? 1 : 0;
+      default: return App.formatMemberName(m);
+    }
+  }
+
+  function teamTh(key, label, tip, isNum) {
+    var arrow = teamSort.by === key ? (teamSort.dir === 'asc' ? ' ▲' : ' ▼') : '';
+    var inner = tip
+      ? '<span class="tip-label" data-tooltip="' + App.escapeHtml(tip) + '">' + App.escapeHtml(label) + '</span>' + arrow
+      : App.escapeHtml(label) + arrow;
+    return '<th class="sortable' + (teamSort.by === key ? ' sorted' : '') + (isNum ? ' num' : '') + '" data-team-sort="' + key + '" title="Ordenar por ' + App.escapeHtml(label) + '">' + inner + '</th>';
+  }
+
+  function sortTeamMembers(list) {
+    var year = D.parseISO(D.todayISO()).getFullYear();
+    var dir = teamSort.dir === 'desc' ? -1 : 1;
+    return list.slice().sort(function (a, b) {
+      var va = teamSortValue(a, teamSort.by, year);
+      var vb = teamSortValue(b, teamSort.by, year);
+      var cmp = (typeof va === 'number' && typeof vb === 'number') ? va - vb : String(va).localeCompare(String(vb), 'pt', { sensitivity: 'base' });
+      if (cmp === 0) cmp = App.formatMemberName(a).localeCompare(App.formatMemberName(b), 'pt', { sensitivity: 'base' });
+      return cmp * dir;
+    });
   }
 
   function getFilteredTeamMembers(flt) {
@@ -29,7 +67,12 @@
     return App.Store.getState().members.filter(function (m) {
       if (!App.Store.Permissions.canViewMember(m)) return false;
       if (effSec && effSec !== 'ALL' && m.sector !== effSec) return false;
-      if (flt.area && flt.area !== 'ALL' && teamAreaKey(m.sector) !== flt.area) return false;
+      if (flt.areaFilter && !App.AreaFilter.allows(flt.areaFilter, m.sector)) return false;
+      if (flt.search) {
+        var q = normalizeSearch(flt.search);
+        var hay = normalizeSearch(App.formatMemberName(m) + ' ' + (m.email || '') + ' ' + (m.mecanografico || ''));
+        if (hay.indexOf(q) < 0) return false;
+      }
       if (flt.category && flt.category !== 'ALL' && m.category !== flt.category) return false;
       if (flt.role && flt.role !== 'ALL' && m.role !== flt.role) return false;
       var spec = m.specialty || App.CONFIG.DEFAULT_SPECIALTY;
@@ -44,9 +87,8 @@
     flt = flt || teamFilters;
     var visibleSectors = App.Store.Permissions.getVisibleSectors();
     var effSec = visibleSectors.length === 1 ? visibleSectors[0].id : (flt.sector || 'ALL');
-    var areaLabel = flt.area === 'DIR' ? 'Coordenação/Direção' : (flt.area && flt.area !== 'ALL' ? App.getAreaMeta(flt.area).name : 'Todas');
     var parts = [
-      'Área: ' + areaLabel,
+      'Área: ' + (flt.areaFilter ? App.AreaFilter.summary(flt.areaFilter) : 'Todas as áreas'),
       'Sector: ' + (effSec === 'ALL' ? 'Todos' : effSec),
       'Categoria: ' + (flt.category === 'ALL' ? 'Todas' : flt.category),
       'Função: ' + (flt.role === 'ALL' ? 'Todas' : ((App.CONFIG.ROLES[flt.role] && App.CONFIG.ROLES[flt.role].label) || flt.role)),
@@ -54,6 +96,13 @@
       'Estado: ' + (flt.status === 'ALL' ? 'Todos' : (flt.status === 'active' ? 'Ativos' : 'Inativos'))
     ];
     return parts.join('  |  ');
+  }
+
+  var approvalsAreaFilter = App.AreaFilter.create();
+
+  function approvalMemberAllowed(memberId) {
+    var m = App.Store.getMemberById(memberId);
+    return !m || App.AreaFilter.allows(approvalsAreaFilter, m.sector);
   }
 
   function renderApprovals() {
@@ -110,7 +159,7 @@
 
     // Coordenador ou Gestor de Sector
     var pending = state.absences.filter(function (a) {
-      return App.Store.Permissions.canApproveAbsence(a);
+      return App.Store.Permissions.canApproveAbsence(a) && approvalMemberAllowed(a.memberId);
     }).sort(function (a, b) { return a.startDate.localeCompare(b.startDate); });
 
     var pendingCards = pending.map(function (a) {
@@ -158,7 +207,8 @@
       if (a.status === 'pendente') return false;
       var m = App.Store.getMemberById(a.memberId);
       if (!m || !App.Store.Permissions.canViewAbsence(a)) return false;
-      if (user.role === 'gestor_sector' && m.role === 'coordenador') return false;
+      if (user.role === 'gestor_sector' && App.isLeadershipRole(m.role)) return false;
+      if (!App.AreaFilter.allows(approvalsAreaFilter, m.sector)) return false;
       return true;
     }).slice(0, 12).map(function (a) {
       var m = App.Store.getMemberById(a.memberId);
@@ -176,8 +226,10 @@
     }).join('');
 
     var auditSectionHtml = '';
-    if (user.role === 'coordenador' || user.role === 'gestor_sector') {
-      var auditLogs = (App.Store.getVisibleAuditLogs ? App.Store.getVisibleAuditLogs() : []).slice(0, 30);
+    if (user.role === 'administrador' || user.role === 'coordenador' || user.role === 'gestor_sector') {
+      var auditLogs = (App.Store.getVisibleAuditLogs ? App.Store.getVisibleAuditLogs() : []).filter(function (entry) {
+        return !App.AreaFilter.isActive(approvalsAreaFilter) || App.AreaFilter.allows(approvalsAreaFilter, entry.sector);
+      }).slice(0, 30);
       var auditRows = auditLogs.map(function (entry) {
         var dt = entry.createdAt ? entry.createdAt.slice(0, 16).replace('T', ' ') : '';
         var actionLabels = { criar: 'Criar', editar: 'Editar', eliminar: 'Eliminar', aprovar: 'Aprovar', rejeitar: 'Rejeitar' };
@@ -207,8 +259,10 @@
       );
     }
 
+    var approvalsAreaHtml = App.AreaFilter.render(approvalsAreaFilter, 'apr');
     return (
       '<div class="stack-md">' +
+      (approvalsAreaHtml ? '<div class="toolbar-card no-print">' + approvalsAreaHtml + '</div>' : '') +
       '  <div class="card-header" style="margin-bottom:0;"><h3 class="card-title">Pedidos Pendentes para Aprovação (' + pending.length + ')</h3></div>' +
       (pendingCards || '<div class="banner banner-success"><div>Não existem pedidos pendentes no seu âmbito de aprovação.</div></div>') +
       '  <div class="card"><div class="card-header"><h3 class="card-title">Decisões Recentes</h3></div>' +
@@ -226,7 +280,7 @@
     var canManage = App.Store.Permissions.canManageTeam();
     var state = App.Store.getState();
     var year = D.parseISO(D.todayISO()).getFullYear();
-    var members = getFilteredTeamMembers(teamFilters);
+    var members = sortTeamMembers(getFilteredTeamMembers(teamFilters));
 
     var scopeBanner = '';
     if (user.role === 'membro') {
@@ -262,16 +316,7 @@
       );
     }
 
-    var teamAreaButtons = getTeamAreaButtons();
-    if (teamFilters.area !== 'ALL' && !teamAreaButtons.some(function (a) { return a.id === teamFilters.area; })) teamFilters.area = 'ALL';
-    var effTeamSec = visibleSectors.length === 1 ? visibleSectors[0].id : teamFilters.sector;
-    var sectorOpts = visibleSectors.length === 1
-      ? '<option value="' + App.escapeHtml(visibleSectors[0].id) + '" selected>' + App.escapeHtml(visibleSectors[0].label) + '</option>'
-      : '<option value="ALL">Todos os Sectores</option>' + visibleSectors.filter(function (s) {
-          return !teamFilters.area || teamFilters.area === 'ALL' || teamAreaKey(s.id) === teamFilters.area;
-        }).map(function (s) {
-          return '<option value="' + App.escapeHtml(s.id) + '"' + (effTeamSec === s.id ? ' selected' : '') + '>' + App.escapeHtml(s.label) + '</option>';
-        }).join('');
+    var teamAreaHtml = App.AreaFilter.render(teamAreaFilter, 'team');
 
     var catOpts = '<option value="ALL">Todas as Categorias</option>' + App.CONFIG.CATEGORIES.map(function (c) {
       return '<option value="' + App.escapeHtml(c.id) + '"' + (teamFilters.category === c.id ? ' selected' : '') + '>' + App.escapeHtml(c.label) + '</option>';
@@ -359,24 +404,27 @@
       (canManage ? '<button type="button" class="btn btn-primary btn-sm" id="btn-add-member">+ Adicionar Membro</button>' : '') +
       '      </div>' +
       '    </div>' +
-      (teamAreaButtons.length > 1
-        ? '    <div class="segmented team-area-seg no-print" role="group" aria-label="Filtrar por área" style="margin-bottom:10px;">' +
-          '<button type="button" class="segmented-btn' + (teamFilters.area === 'ALL' ? ' active' : '') + '" data-team-area="ALL">Todas</button>' +
-          teamAreaButtons.map(function (a) {
-            return '<button type="button" class="segmented-btn' + (teamFilters.area === a.id ? ' active' : '') + '" data-team-area="' + App.escapeHtml(a.id) + '">' +
-              '<span class="team-area-dot" style="background:' + App.escapeHtml(a.color) + ';"></span>' + App.escapeHtml(a.label) + '</button>';
-          }).join('') +
-          '</div>'
-        : '') +
+      (teamAreaHtml ? '    <div style="margin-bottom:10px;">' + teamAreaHtml + '</div>' : '') +
       '    <div class="filters-row no-print" style="margin-bottom:12px;">' +
-      '      <select class="input-select" id="team-sector-flt" aria-label="Filtrar por sector">' + sectorOpts + '</select>' +
+      '      <input type="search" class="input" id="team-search" placeholder="Pesquisar nome, e-mail ou n.º mecanográfico" aria-label="Pesquisar pessoa" value="' + App.escapeHtml(teamFilters.search || '') + '" style="min-width:260px;">' +
       '      <select class="input-select" id="team-cat-flt" aria-label="Filtrar por categoria">' + catOpts + '</select>' +
       '      <select class="input-select" id="team-role-flt" aria-label="Filtrar por função">' + roleOpts + '</select>' +
       '      <select class="input-select" id="team-spec-flt" aria-label="Filtrar por especialidade">' + specOpts + '</select>' +
       '      <select class="input-select" id="team-status-flt" aria-label="Filtrar por estado">' + statusOpts + '</select>' +
       '      <button type="button" class="btn btn-ghost btn-sm" id="team-flt-reset">Limpar</button>' +
       '    </div>' +
-      '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Nome / Email</th><th><span class="tip-label" data-tooltip="Enfermaria actual (e respectiva área). O histórico de colocações está na ficha de cada pessoa.">Enfermaria</span></th><th><span class="tip-label" data-tooltip="Categoria profissional utilizada nos mapas de cobertura mínima.">Categoria</span></th><th><span class="tip-label" data-tooltip="Médicos: Nº Mecanográfico e Nº OM. Alunos: Faculdade de Origem (predefinição FMUL) e Nº de Aluno.">Identificação</span></th><th><span class="tip-label" data-tooltip="Especialidade clínica ou área funcional do elemento.">Especialidade</span></th><th><span class="tip-label" data-tooltip="Datas de colocação na equipa. Elementos permanentes não têm limite de datas.">Permanência</span></th><th><span class="tip-label" data-tooltip="Nível de permissões: Administrador, Coordenador de Área, Gestor de Sector, Membro Plus, Membro Clássico, Consulta ou Sem Acesso.">Perfil de Acesso</span></th><th class="num"><span class="tip-label" data-tooltip="Dias úteis de férias aprovados vs. plafond anual configurado para o elemento.">Férias (' + year + ')</span></th><th>Estado</th>' + (canManage ? '<th>Ações</th>' : '') + '</tr></thead><tbody>' +
+      '    <div class="table-wrap"><table class="data-table"><thead><tr>' +
+      teamTh('name', 'Nome / Email', '') +
+      teamTh('sector', 'Enfermaria', 'Enfermaria actual (e respectiva área). O histórico de colocações está na ficha de cada pessoa.') +
+      teamTh('category', 'Categoria', 'Categoria profissional utilizada nos mapas de cobertura mínima.') +
+      teamTh('ident', 'Identificação', 'Médicos: Nº Mecanográfico e Nº OM. Alunos: Faculdade de Origem (predefinição FMUL) e Nº de Aluno.') +
+      teamTh('specialty', 'Especialidade', 'Especialidade clínica ou área funcional do elemento.') +
+      teamTh('stay', 'Permanência', 'Datas de colocação na equipa. Elementos permanentes não têm limite de datas.') +
+      teamTh('role', 'Perfil de Acesso', 'Nível de permissões: Administrador, Coordenador de Área, Gestor de Sector, Membro Plus, Membro Clássico, Consulta ou Sem Acesso.') +
+      teamTh('vacation', 'Férias (' + year + ')', 'Dias úteis de férias aprovados vs. plafond anual configurado para o elemento.', true) +
+      teamTh('status', 'Estado', '') +
+      (canManage ? '<th>Ações</th>' : '') +
+      '</tr></thead><tbody>' +
       (rows || '<tr><td colspan="' + (canManage ? 10 : 9) + '" class="empty-state">Sem membros para os filtros selecionados.</td></tr>') +
       '    </tbody></table></div>' +
       '  </div>' +
@@ -833,7 +881,10 @@
     }
   }
 
-  function bindApprovals(container) {
+  function bindApprovals(container, rerender) {
+    App.AreaFilter.bind(container, approvalsAreaFilter, 'apr', function () {
+      if (typeof rerender === 'function') rerender();
+    });
     var newBtn = container.querySelector('#btn-member-new-abs');
     if (newBtn) newBtn.addEventListener('click', function () { App.Modals.openAbsenceModal({}); });
 
@@ -903,22 +954,36 @@
     var fltStatus = container.querySelector('#team-status-flt');
     var fltReset = container.querySelector('#team-flt-reset');
 
-    Array.prototype.forEach.call(container.querySelectorAll('[data-team-area]'), function (btn) {
-      btn.addEventListener('click', function () {
-        teamFilters.area = btn.getAttribute('data-team-area');
-        if (teamFilters.sector !== 'ALL' && teamFilters.area !== 'ALL' && teamAreaKey(teamFilters.sector) !== teamFilters.area) {
-          teamFilters.sector = 'ALL';
-        }
+    App.AreaFilter.bind(container, teamAreaFilter, 'team', rerender);
+    container.querySelectorAll('[data-team-sort]').forEach(function (th) {
+      th.addEventListener('click', function () {
+        var col = th.getAttribute('data-team-sort');
+        if (teamSort.by === col) teamSort.dir = teamSort.dir === 'asc' ? 'desc' : 'asc';
+        else { teamSort.by = col; teamSort.dir = 'asc'; }
         rerender();
       });
     });
+    var teamSearch = container.querySelector('#team-search');
+    if (teamSearch) {
+      var searchTimer = null;
+      teamSearch.addEventListener('input', function () {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(function () {
+          teamFilters.search = teamSearch.value;
+          rerender();
+          var again = document.getElementById('team-search');
+          if (again) { again.focus(); var n = again.value.length; try { again.setSelectionRange(n, n); } catch (e) {} }
+        }, 250);
+      });
+    }
     if (fltSec) fltSec.addEventListener('change', function () { teamFilters.sector = fltSec.value; rerender(); });
     if (fltCat) fltCat.addEventListener('change', function () { teamFilters.category = fltCat.value; rerender(); });
     if (fltRole) fltRole.addEventListener('change', function () { teamFilters.role = fltRole.value; rerender(); });
     if (fltSpec) fltSpec.addEventListener('change', function () { teamFilters.specialty = fltSpec.value; rerender(); });
     if (fltStatus) fltStatus.addEventListener('change', function () { teamFilters.status = fltStatus.value; rerender(); });
     if (fltReset) fltReset.addEventListener('click', function () {
-      teamFilters = { area: 'ALL', sector: 'ALL', category: 'ALL', role: 'ALL', specialty: 'ALL', status: 'ALL' };
+      App.AreaFilter.reset(teamAreaFilter);
+      teamFilters = { areaFilter: teamAreaFilter, search: '', sector: 'ALL', category: 'ALL', role: 'ALL', specialty: 'ALL', status: 'ALL' };
       rerender();
     });
 

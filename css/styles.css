@@ -2824,7 +2824,8 @@ a.btn {
 /* Vista «Serviço» */
 .servico-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   gap: 16px;
   margin-top: 16px;
 }
@@ -2847,8 +2848,25 @@ a.btn {
   border-radius: 50%;
 }
 
-.servico-area-wide {
-  grid-column: 1 / -1;
+/* Direção e Coordenações à esquerda (altura de dois cartões); áreas em 2×2 à direita */
+@media (min-width: 1280px) {
+  .servico-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .servico-area-wide {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: stretch;
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1279px) {
+  .servico-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .servico-area-wide {
+    grid-column: 1 / -1;
+  }
 }
 
 .servico-area-badge-square {
@@ -2872,4 +2890,8 @@ a.btn {
   background: rgba(148, 163, 184, 0.24);
   color: #e2e8f0;
   border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.area-filter-pills {
+  margin-top: 10px;
 }

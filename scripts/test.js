@@ -68,6 +68,7 @@ function createAppSandbox(initialStorage) {
   load('js/pdf-export.js');
   load('js/xlsx-export.js');
   load('js/ics-export.js');
+  load('js/area-filter.js');
   load('js/views/calendars.js');
   load('js/views/management.js');
 

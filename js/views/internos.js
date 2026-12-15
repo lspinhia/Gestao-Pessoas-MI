@@ -8,6 +8,7 @@
     subTab: 'lista', // 'lista' | 'estagios' | 'avaliacoes' | 'mapa'
     ganttYear: D.parseISO(D.todayISO()).getFullYear(),
     ganttSector: 'ALL',
+    areaFilter: App.AreaFilter.create(),
     listSort: { key: 'name', dir: 'asc' },
     ganttCollapsed: {},
     evalCollapsed: {},
@@ -40,7 +41,9 @@
     if (visible.length === 1) {
       return '<option value="' + App.escapeHtml(visible[0].id) + '" selected>' + App.escapeHtml(visible[0].label) + '</option>';
     }
-    return '<option value="ALL">Todos os Sectores</option>' + visible.map(function (s) {
+    return '<option value="ALL">Todos os Sectores</option>' + visible.filter(function (s) {
+      return App.AreaFilter.allows(ui.areaFilter, s.id);
+    }).map(function (s) {
       return '<option value="' + App.escapeHtml(s.id) + '"' + (selectedVal === s.id ? ' selected' : '') + '>' + App.escapeHtml(s.label) + '</option>';
     }).join('');
   }
@@ -88,6 +91,7 @@
     var sortDir = (ui.listSort && ui.listSort.dir) === 'desc' ? 'desc' : 'asc';
     return App.Store.getInterns().filter(function (m) {
       if (flt.sector !== 'ALL' && m.sector !== flt.sector) return false;
+      if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (flt.category !== 'ALL' && m.category !== flt.category) return false;
       if (flt.startYear !== 'ALL') {
         var sy = m.internStartDate ? m.internStartDate.slice(0, 4) : '';
@@ -135,6 +139,7 @@
       var m = App.Store.getMemberById(r.memberId);
       if (!m) return false;
       if (effSec !== 'ALL' && m.sector !== effSec) return false;
+      if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (flt.memberId !== 'ALL' && r.memberId !== flt.memberId) return false;
       if (flt.rotationType !== 'ALL' && r.rotationType !== flt.rotationType) return false;
       if (flt.year !== 'ALL') {
@@ -155,6 +160,7 @@
       var m = App.Store.getMemberById(ev.memberId);
       if (!m) return false;
       if (effSec !== 'ALL' && m.sector !== effSec) return false;
+      if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (flt.memberId !== 'ALL' && ev.memberId !== flt.memberId) return false;
       if (flt.evaluationType !== 'ALL' && ev.evaluationType !== flt.evaluationType) return false;
       if (flt.residencyYear !== 'ALL' && (ev.residencyYear || '') !== flt.residencyYear) return false;
@@ -183,7 +189,7 @@
   function renderKPIs() {
     var today = D.todayISO();
     var in30Days = D.addDaysISO(today, 30);
-    var allInterns = App.Store.getInterns().filter(function (m) { return m.active !== false; });
+    var allInterns = App.Store.getInterns().filter(function (m) { return m.active !== false && App.AreaFilter.allows(ui.areaFilter, m.sector); });
     var ifeCount = allInterns.filter(function (m) { return m.category === 'Interno Formação Específica'; }).length;
     var ifgCount = allInterns.filter(function (m) { return m.category === 'Interno Formação Geral'; }).length;
 
@@ -198,6 +204,8 @@
     var presentTodayCount = activeToday.filter(function (m) { return !absentTodayIds[m.id]; }).length;
 
     var extToday = getVisibleRotations().filter(function (r) {
+      var rm = App.Store.getMemberById(r.memberId);
+      if (rm && !App.AreaFilter.allows(ui.areaFilter, rm.sector)) return false;
       return r.rotationType === 'externo' && r.startDate <= today && r.endDate >= today;
     }).length;
 
@@ -578,7 +586,7 @@
       ui.ganttSector = 'ALL';
     }
     var ganttSectors = visibleSectors.filter(function (s) {
-      return !isCoordSector(s.id) || hasCoordIntern;
+      return App.AreaFilter.allows(ui.areaFilter, s.id) && !isCoordSector(s.id) || hasCoordIntern;
     });
     var effGanttSector = visibleSectors.length === 1 ? visibleSectors[0].id : ui.ganttSector;
     var sectorButtons = visibleSectors.length > 1
@@ -591,6 +599,7 @@
     var interns = App.Store.getInterns().filter(function (m) {
       if (m.active === false) return false;
       if (effGanttSector !== 'ALL' && m.sector !== effGanttSector) return false;
+      if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (ui.filters.category !== 'ALL' && m.category !== ui.filters.category) return false;
       return App.Store.isMemberActiveInRange(m, yearStart, yearEnd);
     }).sort(function (a, b) {
@@ -747,7 +756,9 @@
       );
     }
 
-    return '<div class="stack-md">' + renderKPIs() + tabBar + alertHtml + body + '</div>';
+    var areaHtml = App.AreaFilter.render(ui.areaFilter, 'int');
+    if (areaHtml) areaHtml = '<div class="toolbar-card no-print">' + areaHtml + '</div>';
+    return '<div class="stack-md">' + areaHtml + renderKPIs() + tabBar + alertHtml + body + '</div>';
   }
 
   var lastRerender = null;
@@ -762,6 +773,7 @@
 
   function bind(container, rerender) {
     lastRerender = rerender;
+    App.AreaFilter.bind(container, ui.areaFilter, 'int', rerender);
     var dismissBtn = container.querySelector('#ev-alert-dismiss');
     if (dismissBtn) {
       dismissBtn.addEventListener('click', function () {
