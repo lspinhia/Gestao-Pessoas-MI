@@ -927,6 +927,60 @@
     });
   }
 
+  // Mudar a palavra-passe com a sessão iniciada (menu da conta; v2.10.0).
+  // Pede a palavra-passe actual para confirmar que é a própria pessoa.
+  function openChangePasswordModal() {
+    var st = App.Store.getState();
+    var email = st.cloudUser && st.cloudUser.email;
+    if (st.mode !== 'cloud' || !email) {
+      App.UI.toast('Para mudar a palavra-passe, inicie primeiro sessão na Cloud.', 'warning');
+      return;
+    }
+    var bodyHtml = (
+      '<p style="margin:0;font-size:13px;">Conta: <strong>' + App.escapeHtml(email) + '</strong></p>' +
+      '<div class="form-grid">' +
+      '  <div class="form-field full"><label for="cp-current">Palavra-passe actual</label><input type="password" id="cp-current" class="input" autocomplete="current-password"></div>' +
+      '  <div class="form-field full"><label for="cp-new">Nova palavra-passe</label><input type="password" id="cp-new" class="input" placeholder="Mínimo 6 caracteres" autocomplete="new-password"></div>' +
+      '  <div class="form-field full"><label for="cp-new2">Repetir nova palavra-passe</label><input type="password" id="cp-new2" class="input" autocomplete="new-password"></div>' +
+      '</div>' +
+      '<p style="margin:0;font-size:12px;color:var(--text-light);">Não se lembra da actual? Termine a sessão e, no ecrã de entrada, use «Esqueci-me da palavra-passe».</p>'
+    );
+    var footerHtml = '<div></div><div style="display:flex;gap:8px;"><button type="button" class="btn btn-secondary" id="cp-cancel">Cancelar</button><button type="button" class="btn btn-primary" id="cp-save">Mudar palavra-passe</button></div>';
+    openModalHtml('Mudar Palavra-passe', bodyHtml, footerHtml);
+    var root = getRoot();
+    var saveBtn = root.querySelector('#cp-save');
+    var busy = false;
+    root.querySelector('#cp-cancel').addEventListener('click', closeModal);
+    var cur = root.querySelector('#cp-current');
+    if (cur) cur.focus();
+    saveBtn.addEventListener('click', async function () {
+      if (busy) return;
+      var current = root.querySelector('#cp-current').value;
+      var p1 = root.querySelector('#cp-new').value;
+      var p2 = root.querySelector('#cp-new2').value;
+      if (!current) { App.UI.toast('Escreva a palavra-passe actual.', 'warning'); return; }
+      if (!p1 || p1.length < 6) { App.UI.toast('A nova palavra-passe deve ter pelo menos 6 caracteres.', 'warning'); return; }
+      if (p1 !== p2) { App.UI.toast('As duas palavras-passe novas não coincidem.', 'warning'); return; }
+      if (p1 === current) { App.UI.toast('A nova palavra-passe tem de ser diferente da actual.', 'warning'); return; }
+      busy = true;
+      saveBtn.disabled = true;
+      try {
+        try {
+          await App.Cloud.signIn(email, current);
+        } catch (errCur) {
+          throw new Error('A palavra-passe actual não está correcta.');
+        }
+        await App.Cloud.updatePassword(p1);
+        closeModal();
+        App.UI.toast('Palavra-passe alterada com sucesso.', 'success');
+      } catch (err) {
+        App.UI.toast('Não foi possível mudar a palavra-passe: ' + (App.Cloud.translateAuthError ? App.Cloud.translateAuthError(err) : err.message), 'error');
+        busy = false;
+        if (saveBtn.isConnected) saveBtn.disabled = false;
+      }
+    });
+  }
+
   function openAuthModal(initialMode) {
     var mode = initialMode === 'signup' ? 'signup' : 'login';
     function renderBody() {
@@ -2068,6 +2122,7 @@
     openEvaluationModal: openEvaluationModal,
     openStudentEvaluationModal: openStudentEvaluationModal,
     openAuthModal: openAuthModal,
+    openChangePasswordModal: openChangePasswordModal,
     openPasswordRecoveryModal: openPasswordRecoveryModal,
     openTeamExportModal: openTeamExportModal,
     openTeamImportModal: openTeamImportModal

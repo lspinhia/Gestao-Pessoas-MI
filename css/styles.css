@@ -3060,3 +3060,15 @@ body.login-gate-open { overflow: hidden; }
 .acc-linked { color: #16a34a; }
 .acc-invited { color: #d97706; }
 .acc-none { color: #94a3b8; }
+
+/* Menu da conta (v2.10.0) */
+.user-pill[role="button"] { cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.user-pill[role="button"]:hover, .user-pill[aria-expanded="true"] { border-color: var(--primary); }
+.user-pill[role="button"]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.user-pill-caret { color: var(--text-muted); margin-left: -2px; }
+.user-menu { position: absolute; z-index: 1200; min-width: 240px; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgba(15, 23, 42, .18); padding: 6px; }
+.user-menu-head { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; font-size: 13px; }
+.user-menu-head small { color: var(--text-muted); font-size: 12px; }
+.user-menu-item { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-radius: 8px; padding: 9px 10px; font: inherit; font-size: 13.5px; color: var(--text); cursor: pointer; text-align: left; }
+.user-menu-item:hover, .user-menu-item:focus-visible { background: var(--surface-alt); outline: none; }
+.user-menu-item.danger { color: var(--danger, #b91c1c); }

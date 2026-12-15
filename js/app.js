@@ -693,11 +693,17 @@
     var displayName = App.formatMemberName(user);
     var roleCls = roleMeta.badgeClass || 'badge-role';
     var initials = (user.name || 'U').split(' ').filter(Boolean).slice(0, 2).map(function (p) { return p[0]; }).join('').toUpperCase();
-    document.getElementById('current-user-pill').innerHTML = (
+    var pillEl = document.getElementById('current-user-pill');
+    pillEl.innerHTML = (
       '<span class="user-avatar">' + App.escapeHtml(initials) + '</span>' +
       '<span><strong>' + App.escapeHtml(displayName) + '</strong></span>' +
-      '<span class="badge ' + App.escapeHtml(roleCls) + '">' + App.escapeHtml(roleMeta.label) + '</span>'
+      '<span class="badge ' + App.escapeHtml(roleCls) + '">' + App.escapeHtml(roleMeta.label) + '</span>' +
+      '<svg class="user-pill-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>'
     );
+    pillEl.setAttribute('role', 'button');
+    pillEl.setAttribute('tabindex', '0');
+    pillEl.setAttribute('aria-haspopup', 'menu');
+    pillEl.setAttribute('title', 'Conta: terminar sessão, mudar palavra-passe ou entrar com outra conta');
 
     // Botão Nova Ausência
     var btnNew = document.getElementById('btn-new-absence');
@@ -911,7 +917,112 @@
     updateLoginGate();
   }
 
+  // ---------------------------------------------------------------------------
+  // Menu da conta (clicar no nome ou no símbolo do utilizador, no topo; v2.10.0)
+  // ---------------------------------------------------------------------------
+  var userMenuEl = null;
+
+  function closeUserMenu() {
+    if (!userMenuEl) return;
+    userMenuEl.remove();
+    userMenuEl = null;
+    var pill = document.getElementById('current-user-pill');
+    if (pill) pill.setAttribute('aria-expanded', 'false');
+  }
+
+  async function endCloudSession(message) {
+    try { await App.Cloud.signOut(); } catch (e) { /* ignorar */ }
+    try { global.sessionStorage.removeItem(LOCAL_BYPASS_KEY); } catch (e) { /* ignorar */ }
+    App.Store.deactivateCloud();
+    updateLoginGate();
+    if (message) toast(message, 'info');
+  }
+
+  function openUserMenu() {
+    var pill = document.getElementById('current-user-pill');
+    if (!pill) return;
+    closeUserMenu();
+    var state = App.Store.getState();
+    var user = App.Store.getCurrentUser();
+    var isCloud = state.mode === 'cloud' && !!state.cloudUser;
+    var email = isCloud ? (state.cloudUser.email || '') : '';
+    var items = isCloud
+      ? [
+        { act: 'password', label: 'Mudar palavra-passe', icon: '<rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path>' },
+        { act: 'switch', label: 'Entrar com outra conta', icon: '<path d="M16 3h5v5"></path><path d="M21 3l-7 7"></path><path d="M8 21H3v-5"></path><path d="M3 21l7-7"></path>' },
+        { act: 'logout', label: 'Terminar sessão', danger: true, icon: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line>' }
+      ]
+      : (App.Cloud.isConfigured()
+        ? [{ act: 'login', label: 'Entrar na Cloud', icon: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path><polyline points="10 17 15 12 10 7"></polyline><line x1="15" y1="12" x2="3" y2="12"></line>' }]
+        : []);
+    userMenuEl = document.createElement('div');
+    userMenuEl.className = 'user-menu';
+    userMenuEl.setAttribute('role', 'menu');
+    userMenuEl.innerHTML =
+      '<div class="user-menu-head"><strong>' + App.escapeHtml(App.formatMemberName(user)) + '</strong>' +
+      '<small>' + App.escapeHtml(email || (isCloud ? '' : 'Modo local (dados só neste dispositivo)')) + '</small></div>' +
+      items.map(function (it) {
+        return '<button type="button" role="menuitem" class="user-menu-item' + (it.danger ? ' danger' : '') + '" data-user-act="' + it.act + '">' +
+          '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + it.icon + '</svg>' +
+          '<span>' + App.escapeHtml(it.label) + '</span></button>';
+      }).join('');
+    document.body.appendChild(userMenuEl);
+    var r = pill.getBoundingClientRect();
+    var w = userMenuEl.offsetWidth;
+    userMenuEl.style.top = (r.bottom + global.scrollY + 6) + 'px';
+    userMenuEl.style.left = Math.max(8, Math.min(r.right - w, global.innerWidth - w - 8) + global.scrollX) + 'px';
+    pill.setAttribute('aria-expanded', 'true');
+    var first = userMenuEl.querySelector('[data-user-act]');
+    if (first) first.focus();
+    userMenuEl.addEventListener('click', async function (ev) {
+      var btn = ev.target.closest('[data-user-act]');
+      if (!btn) return;
+      var act = btn.getAttribute('data-user-act');
+      closeUserMenu();
+      if (act === 'password') {
+        App.Modals.openChangePasswordModal();
+      } else if (act === 'logout') {
+        var ok = await App.Modals.openConfirmModal({
+          title: 'Terminar sessão',
+          message: 'Pretende terminar a sessão neste dispositivo?',
+          confirmLabel: 'Terminar sessão'
+        });
+        if (ok) await endCloudSession('Sessão terminada.');
+      } else if (act === 'switch') {
+        await endCloudSession('Sessão anterior terminada. Entre com a outra conta.');
+        App.Modals.openAuthModal('login');
+      } else if (act === 'login') {
+        App.Modals.openAuthModal('login');
+      }
+    });
+    userMenuEl.addEventListener('keydown', function (ev) {
+      var list = Array.prototype.slice.call(userMenuEl.querySelectorAll('[data-user-act]'));
+      var i = list.indexOf(document.activeElement);
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); (list[i + 1] || list[0]).focus(); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); (list[i - 1] || list[list.length - 1]).focus(); }
+      else if (ev.key === 'Escape') { closeUserMenu(); pill.focus(); }
+    });
+  }
+
+  function bindUserMenu() {
+    var pill = document.getElementById('current-user-pill');
+    if (!pill) return;
+    pill.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (userMenuEl) closeUserMenu(); else openUserMenu();
+    });
+    pill.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'ArrowDown') { ev.preventDefault(); openUserMenu(); }
+    });
+    document.addEventListener('click', function (ev) {
+      if (userMenuEl && !userMenuEl.contains(ev.target)) closeUserMenu();
+    });
+    global.addEventListener('resize', closeUserMenu);
+    global.addEventListener('scroll', closeUserMenu, true);
+  }
+
   function bindGlobalEvents() {
+    bindUserMenu();
     document.querySelectorAll('#sidebar-nav .nav-item').forEach(function (btn) {
       btn.addEventListener('click', function () {
         App.Router.navigate(btn.getAttribute('data-route'));
