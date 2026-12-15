@@ -3044,3 +3044,19 @@ body.login-gate-open { overflow: hidden; }
 .sv-abs-table { font-size: 0.82rem; }
 .sv-abs-table th, .sv-abs-table td { padding: 6px 8px; }
 .sv-abs-table td.sv-dates, .sv-abs-table th:last-child { white-space: nowrap; }
+
+/* Utilizadores fora da equipa e âmbitos de acesso (v2.9.0) */
+.nonteam-only { display: none; }
+.is-nonteam .nonteam-only { display: revert; }
+.is-nonteam .form-field.nonteam-only { display: flex; }
+.is-nonteam .team-only { display: none !important; }
+.scope-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 14px; }
+.scope-grid .scope-dir { grid-column: 1 / -1; }
+.scope-area { border: 1px solid var(--border, #e2e8f0); border-radius: 8px; padding: 6px 8px; }
+.scope-wards { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 0 20px; font-size: 13px; }
+.scope-wards .checkbox-label input:disabled + * { opacity: .5; }
+.badge-nonteam { background: #ede9fe; color: #5b21b6; }
+.acc-dot { font-size: 11px; margin-left: 4px; vertical-align: middle; }
+.acc-linked { color: #16a34a; }
+.acc-invited { color: #d97706; }
+.acc-none { color: #94a3b8; }

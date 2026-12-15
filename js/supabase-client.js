@@ -8,6 +8,7 @@
   var realtimeChannel = null;
   var recoveryHandler = null;
   var recoveryPending = false;
+  var recoveryKind = 'recovery'; // 'recovery' (repor palavra-passe) ou 'invite' (convite de um Administrador)
 
   // Deteta, antes de o cliente Supabase processar o URL, se a página foi aberta
   // a partir do link "definir nova palavra-passe" enviado por email.
@@ -15,6 +16,9 @@
     var initialHash = String((global.location && global.location.hash) || '');
     if (/(^|[#&])type=recovery(&|$)/.test(initialHash)) {
       recoveryPending = true;
+    } else if (/(^|[#&])type=invite(&|$)/.test(initialHash)) {
+      recoveryPending = true;
+      recoveryKind = 'invite';
     }
   } catch (e) { /* ignorar */ }
 
@@ -96,6 +100,10 @@
     return {
       id: row.id,
       userId: row.user_id || null,
+      invitedAt: row.invited_at || null,
+      teamMember: row.team_member !== false,
+      jobTitle: row.job_title || '',
+      accessScopes: Array.isArray(row.access_scopes) ? row.access_scopes.slice() : [],
       title: row.title || '',
       name: row.name,
       email: row.email || '',
@@ -144,6 +152,9 @@
       tutor_id: m.tutorId || null,
       origin_service: m.originService || '',
       training_notes: m.trainingNotes || '',
+      team_member: m.teamMember !== false,
+      job_title: m.teamMember === false ? String(m.jobTitle || '').trim() : '',
+      access_scopes: Array.isArray(m.accessScopes) ? m.accessScopes.slice() : [],
       active: m.active !== false
     };
   }
@@ -434,6 +445,41 @@
       }
     } catch (e) { /* ignorar */ }
     return true;
+  }
+
+  function getRecoveryKind() {
+    return recoveryKind;
+  }
+
+  // Convite por e-mail feito por um Administrador (Edge Function «convidar-utilizador»; v2.9.0).
+  // A chave de serviço fica só no Supabase; aqui envia-se apenas a sessão de quem convida.
+  async function inviteMember(memberId, resend) {
+    var sb = getClient();
+    if (!sb) throw new Error('Supabase não configurado.');
+    var res;
+    try {
+      res = await sb.functions.invoke('convidar-utilizador', {
+        body: { memberId: memberId, resend: !!resend, redirectTo: getAuthRedirectUrl() }
+      });
+    } catch (err) {
+      throw new Error('Não foi possível contactar o serviço de convites: ' + (err && err.message ? err.message : err));
+    }
+    var payload = res && res.data;
+    if (res && res.error) {
+      var ctx = res.error.context;
+      if (ctx && typeof ctx.json === 'function') {
+        try { payload = await ctx.json(); } catch (e) { /* ignorar */ }
+      }
+      if (!payload || !payload.error) {
+        var status = ctx && ctx.status;
+        if (status === 404 || /not found|failed to send a request/i.test(String(res.error.message || ''))) {
+          throw new Error('O serviço de convites ainda não está instalado no Supabase (função «convidar-utilizador»).');
+        }
+        throw new Error(String(res.error.message || 'Erro ao enviar o convite.'));
+      }
+    }
+    if (!payload || payload.ok !== true) throw new Error((payload && payload.error) || 'Erro ao enviar o convite.');
+    return payload;
   }
 
   async function signOut() {
@@ -796,6 +842,8 @@
     updatePassword: updatePassword,
     setRecoveryHandler: setRecoveryHandler,
     consumeRecoveryRedirect: consumeRecoveryRedirect,
+    getRecoveryKind: getRecoveryKind,
+    inviteMember: inviteMember,
     signOut: signOut,
     claimProfile: claimProfile,
     fetchAllData: fetchAllData,

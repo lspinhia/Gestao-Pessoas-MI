@@ -16,7 +16,8 @@
     category: 'ALL',
     role: 'ALL',
     specialty: 'ALL',
-    status: 'ALL' // 'ALL' | 'active' | 'inactive'
+    status: 'ALL', // 'ALL' | 'active' | 'inactive'
+    kind: 'team' // 'team' (membros da equipa) | 'users' (utilizadores fora da equipa; v2.9.0)
   };
 
   function normalizeSearch(txt) {
@@ -60,12 +61,39 @@
     });
   }
 
+  // Âmbitos de acesso em texto (v2.9.0)
+  function scopesText(m) {
+    return (m.accessScopes || []).map(function (sc) {
+      if (sc === 'dir') return 'Direção e Coord.';
+      if (sc.indexOf('area:') === 0) return (App.getAreaMeta(sc.slice(5)).name || sc.slice(5));
+      if (sc.indexOf('sector:') === 0) return App.getSectorMeta(sc.slice(7)).label;
+      return sc;
+    }).join(', ');
+  }
+
+  function scopesLabel(m) {
+    if (m.role === 'administrador') return '<small>Todo o Serviço</small>';
+    var t = scopesText(m);
+    return t ? '<small>' + App.escapeHtml(t) + '</small>' : '<small style="color:var(--danger);">Sem âmbito</small>';
+  }
+
+  // Estado da conta (só para Administradores com Cloud)
+  function accountBadge(m) {
+    if (!App.Store.Permissions.isAdmin() || App.Store.getState().mode !== 'cloud' || !App.Store.getAccountStatus) return '';
+    var st = App.Store.getAccountStatus(m);
+    if (st === 'linked') return ' <span class="acc-dot acc-linked" data-tooltip="Conta ativa">●</span>';
+    if (st === 'invited') return ' <span class="acc-dot acc-invited" data-tooltip="Convite enviado, por aceitar">●</span>';
+    return ' <span class="acc-dot acc-none" data-tooltip="Sem conta">○</span>';
+  }
+
   function getFilteredTeamMembers(flt) {
     flt = flt || teamFilters;
     var visibleSectors = App.Store.Permissions.getVisibleSectors();
     var effSec = visibleSectors.length === 1 ? visibleSectors[0].id : (flt.sector || 'ALL');
+    var wantUsers = flt.kind === 'users';
     return App.Store.getState().members.filter(function (m) {
       if (!App.Store.Permissions.canViewMember(m)) return false;
+      if ((m.teamMember === false) !== wantUsers) return false;
       if (!App.Flt.match(effSec, m.sector)) return false;
       if (flt.areaFilter && !App.AreaFilter.allows(flt.areaFilter, m.sector)) return false;
       if (flt.search) {
@@ -279,6 +307,10 @@
     var canManage = App.Store.Permissions.canManageTeam();
     var state = App.Store.getState();
     var year = D.parseISO(D.todayISO()).getFullYear();
+    var showKindToggle = App.Store.Permissions.isAdmin() || state.members.some(function (m) {
+      return m.teamMember === false && App.Store.Permissions.canViewMember(m);
+    });
+    if (!showKindToggle) teamFilters.kind = 'team';
     var members = sortTeamMembers(getFilteredTeamMembers(teamFilters));
 
     var scopeBanner = '';
@@ -290,6 +322,13 @@
       scopeBanner = '<div class="banner banner-info"><div><strong>Perfil Gestor de Sector:</strong> visualiza e gere os elementos do seu sector (<strong>' + App.escapeHtml(user.sector) + '</strong>), excluindo coordenadores.</div></div>';
     } else if (user.role === 'consulta') {
       scopeBanner = '<div class="banner banner-info"><div><strong>Perfil Consulta:</strong> acesso apenas de leitura ao seu sector (<strong>' + App.escapeHtml(user.sector) + '</strong>), excluindo coordenadores.</div></div>';
+    }
+    // Utilizadores fora da equipa ou com âmbitos adicionais: o âmbito real são as áreas/enfermarias atribuídas.
+    if (user.role !== 'administrador' && (user.teamMember === false || (user.accessScopes || []).length)) {
+      var roleLbl = (App.CONFIG.ROLES[user.role] || {}).label || user.role;
+      scopeBanner = '<div class="banner banner-info"><div><strong>Perfil ' + App.escapeHtml(roleLbl) + '</strong>' +
+        (user.teamMember === false ? ' (' + App.escapeHtml(user.jobTitle || 'fora da equipa') + ')' : '') +
+        ': âmbito de acesso — ' + App.escapeHtml((user.teamMember === false ? '' : user.sector + ', ') + (scopesText(user) || '—')) + '.</div></div>';
     }
 
     var visibleSectors = App.Store.Permissions.getVisibleSectors();
@@ -365,15 +404,17 @@
       }
       return (
         '<tr style="' + (m.active === false ? 'opacity:0.55;' : '') + '">' +
-        '<td>' + App.renderMemberLink(m) +
+        '<td>' + App.renderMemberLink(m) + accountBadge(m) +
         '<br><small style="color:var(--text-light);">' + App.escapeHtml(m.email || 'Sem email') + '</small></td>' +
-        '<td><span class="badge" style="background:' + sMeta.bg + ';color:' + sMeta.color + ';">' + App.escapeHtml(sMeta.label) + '</span></td>' +
-        '<td><span class="badge" style="background:' + cMeta.bg + ';color:' + cMeta.color + ';">' + App.escapeHtml(cMeta.label) + '</span></td>' +
+        (m.teamMember === false
+          ? '<td>' + scopesLabel(m) + '</td><td><span class="badge badge-nonteam">' + App.escapeHtml(m.jobTitle || 'Fora da equipa') + '</span></td>'
+          : '<td><span class="badge" style="background:' + sMeta.bg + ';color:' + sMeta.color + ';">' + App.escapeHtml(sMeta.label) + '</span>' + (m.accessScopes && m.accessScopes.length ? '<br><small style="color:var(--text-light);">+ ' + App.escapeHtml(scopesText(m)) + '</small>' : '') + '</td>' +
+            '<td><span class="badge" style="background:' + cMeta.bg + ';color:' + cMeta.color + ';">' + App.escapeHtml(cMeta.label) + '</span></td>') +
         '<td>' + idHtml + '</td>' +
-        '<td>' + App.escapeHtml(m.specialty || App.CONFIG.DEFAULT_SPECIALTY) + '</td>' +
-        '<td>' + App.escapeHtml(stayLabel) + '</td>' +
+        '<td>' + (m.teamMember === false ? '—' : App.escapeHtml(m.specialty || App.CONFIG.DEFAULT_SPECIALTY)) + '</td>' +
+        '<td>' + (m.teamMember === false ? '—' : App.escapeHtml(stayLabel)) + '</td>' +
         '<td><span class="badge ' + App.escapeHtml(roleCls) + '">' + App.escapeHtml(roleMeta.label) + '</span></td>' +
-        '<td class="num">' + D.formatNumberPT(vac.usedDays) + ' / ' + vac.quota + 'd<br><small style="color:var(--primary);">Disp.: ' + D.formatNumberPT(vac.remainingDays) + 'd</small></td>' +
+        (m.teamMember === false ? '<td class="num">—</td>' : '<td class="num">' + D.formatNumberPT(vac.usedDays) + ' / ' + vac.quota + 'd<br><small style="color:var(--primary);">Disp.: ' + D.formatNumberPT(vac.remainingDays) + 'd</small></td>') +
         '<td>' + (m.active === false ? '<span class="badge badge-status-rejeitada">Inativo</span>' : '<span class="badge badge-status-aprovada">Ativo</span>') + '</td>' +
         (canManage ? (
           '<td style="white-space:nowrap;">' +
@@ -393,7 +434,11 @@
       aggregateCardHtml +
       '  <div class="card">' +
       '    <div class="card-header">' +
-      '      <h3 class="card-title">Membros da Equipa (' + members.length + ')</h3>' +
+      (showKindToggle
+        ? '      <div class="segmented" id="team-kind" role="tablist" aria-label="Tipo de pessoas">' +
+          '<button type="button" class="segmented-btn' + (teamFilters.kind !== 'users' ? ' active' : '') + '" data-team-kind="team">Membros da Equipa' + (teamFilters.kind !== 'users' ? ' (' + members.length + ')' : '') + '</button>' +
+          '<button type="button" class="segmented-btn' + (teamFilters.kind === 'users' ? ' active' : '') + '" data-team-kind="users">Utilizadores fora da equipa' + (teamFilters.kind === 'users' ? ' (' + members.length + ')' : '') + '</button></div>'
+        : '      <h3 class="card-title">Membros da Equipa (' + members.length + ')</h3>') +
       '      <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">' +
       '        <button type="button" class="btn btn-secondary btn-sm" id="team-export-csv">Exportar CSV</button>' +
       '        <button type="button" class="btn btn-secondary btn-sm" id="team-export-xlsx">Exportar XLSX</button>' +
@@ -401,7 +446,7 @@
       (canManage ? '<button type="button" class="btn btn-secondary btn-sm" id="team-download-template" data-tooltip="Descarregar ficheiro Excel modelo em branco (com listas suspensas e instruções) para preencher e importar a equipa.">Modelo XLSX</button>' : '') +
       (canManage ? '<label class="btn btn-secondary btn-sm" style="cursor:pointer;" data-tooltip="Importar membros a partir do Modelo XLSX. Elementos com email ou nome já existentes são atualizados sem duplicar.">Importar XLSX<input type="file" id="team-import-xlsx" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none;"></label>' : '') +
       (canManage ? '<button type="button" class="btn btn-secondary btn-sm" id="team-invite" data-tooltip="Preparar um email para as pessoas que ainda não criaram conta na app.">Convidar sem conta</button>' : '') +
-      (canManage ? '<button type="button" class="btn btn-primary btn-sm" id="btn-add-member">+ Adicionar Membro</button>' : '') +
+      (canManage ? '<button type="button" class="btn btn-primary btn-sm" id="btn-add-member">' + (teamFilters.kind === 'users' && App.Store.Permissions.isAdmin() ? '+ Adicionar Utilizador' : '+ Adicionar Membro') + '</button>' : '') +
       '      </div>' +
       '    </div>' +
       (teamAreaHtml ? '    <div style="margin-bottom:10px;">' + teamAreaHtml + '</div>' : '') +
@@ -1222,7 +1267,7 @@
     if (fltStatus) fltStatus.addEventListener('change', function () { teamFilters.status = App.readFilter(fltStatus); rerender(); });
     if (fltReset) fltReset.addEventListener('click', function () {
       App.AreaFilter.reset(teamAreaFilter);
-      teamFilters = { areaFilter: teamAreaFilter, search: '', sector: 'ALL', category: 'ALL', role: 'ALL', specialty: 'ALL', status: 'ALL' };
+      teamFilters = { areaFilter: teamAreaFilter, search: '', sector: 'ALL', category: 'ALL', role: 'ALL', specialty: 'ALL', status: 'ALL', kind: teamFilters.kind || 'team' };
       rerender();
     });
 
@@ -1313,14 +1358,22 @@
     }
 
     var addBtn = container.querySelector('#btn-add-member');
-    if (addBtn) addBtn.addEventListener('click', function () { App.Modals.openMemberModal(null); });
+    if (addBtn) addBtn.addEventListener('click', function () {
+      App.Modals.openMemberModal(null, { nonTeam: teamFilters.kind === 'users' && App.Store.Permissions.isAdmin() });
+    });
+    container.querySelectorAll('[data-team-kind]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        teamFilters.kind = b.getAttribute('data-team-kind');
+        App.Router.refresh();
+      });
+    });
 
     var inviteBtn = container.querySelector('#team-invite');
     if (inviteBtn) {
       inviteBtn.addEventListener('click', function () {
-        var pending = App.Store.getActiveMembers().filter(function (m) {
+        var pending = App.Store.getState().members.filter(function (m) {
           var me = App.Store.getCurrentUser();
-          return m.email && !m.userId && m.role !== 'sem_acesso' && (!me || m.id !== me.id) &&
+          return m.active !== false && App.Store.Permissions.canViewMember(m) && m.email && !m.userId && m.role !== 'sem_acesso' && (!me || m.id !== me.id) &&
             App.Store.Permissions.canManageMember(m) && App.AreaFilter.allows(teamAreaFilter, m.sector);
         }).sort(function (a, b) { return App.formatMemberName(a).localeCompare(App.formatMemberName(b), 'pt'); });
         App.Modals.openInviteModal(pending);

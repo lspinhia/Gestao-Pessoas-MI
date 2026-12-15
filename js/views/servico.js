@@ -284,7 +284,7 @@
     if (loading) return '<div class="card"><p style="margin:0;">A carregar…</p></div>';
     if (loadError) return '<div class="card"><p style="margin:0;color:var(--danger);">' + App.escapeHtml(loadError) + '</p></div>';
     if (!lastData) return '';
-    var myArea = App.Store.Permissions.getMyArea();
+    var Perm = App.Store.Permissions;
     var regularIdx = 0;
     return '<div class="servico-grid">' + buildSummary(lastData).map(function (x) {
       var showAll = !!ui.expanded[x.meta.id];
@@ -312,10 +312,10 @@
         ? '<button type="button" class="more-toggle" data-sv-more="' + App.escapeHtml(x.meta.id) + '" aria-expanded="' + showAll + '">' +
           (showAll ? '▴ Mostrar só as primeiras ' + MAX_ROWS : '▾ Mostrar todas (mais ' + hidden + ')') + '</button>'
         : '';
-      return '<div class="card servico-area' + (x.meta.isGroup ? ' servico-area-wide' : '') + posCls + (x.meta.id === myArea ? ' servico-area-mine' : '') + '" style="border-top:4px solid ' + App.escapeHtml(x.meta.color) + ';">' +
+      return '<div class="card servico-area' + (x.meta.isGroup ? ' servico-area-wide' : '') + posCls + (Perm.hasArea(x.meta.id) ? ' servico-area-mine' : '') + '" style="border-top:4px solid ' + App.escapeHtml(x.meta.color) + ';">' +
         '<div class="card-header servico-area-header">' +
         (x.meta.badge ? '<img src="' + App.escapeHtml(x.meta.badge) + '" alt="" class="servico-area-badge' + (x.meta.isGroup ? ' servico-area-badge-square' : '') + '">' : '') +
-        '<div class="servico-area-title"><h3 class="card-title">' + App.escapeHtml(x.meta.name) + (x.meta.id === myArea ? ' <small>(a sua área)</small>' : '') + '</h3>' +
+        '<div class="servico-area-title"><h3 class="card-title">' + App.escapeHtml(x.meta.name) + (Perm.hasArea(x.meta.id) ? ' <small>(' + (Perm.getMyAreas().length > 1 ? 'uma das suas áreas' : 'a sua área') + ')</small>' : '') + '</h3>' +
         '<small>' + App.escapeHtml((App.CONFIG.SECTORS || []).filter(function (s) { return App.getSectorGroupKey(s.id) === x.meta.id; }).map(function (s) { return s.label; }).join(' · ')) + '</small></div>' +
         '<div class="servico-kpis"><span><strong>' + x.total + '</strong> pessoas</span><span><strong>' + x.absentToday + '</strong> ausentes em ' + D.formatDatePT(ui.start) + '</span></div>' +
         '</div>' +

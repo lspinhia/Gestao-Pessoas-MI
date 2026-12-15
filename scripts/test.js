@@ -1188,7 +1188,9 @@ async function testAreaFilterHistoryAndServiceView() {
   const schema = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
   assert(/private\.member_in_area\(a\.member_id, v_area/.test(mig) && /'rules'/.test(mig), 'Migration hides other-area reasons and returns rules');
   const fnOf = function (src) { return src.slice(src.indexOf('create or replace function public.get_service_overview'), src.indexOf('grant execute on function public.get_service_overview')); };
-  assert.strictEqual(fnOf(mig), fnOf(schema), 'Migration and schema.sql must define the same function');
+  // A versão mais recente da função está na actualização 2.9.0 (âmbitos de acesso e utilizadores fora da equipa).
+  const mig290 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.9.0_convites_e_ambitos.sql'), 'utf8');
+  assert.strictEqual(fnOf(mig290), fnOf(schema), 'Latest migration and schema.sql must define the same function');
 }
 
 async function testCreateAndRemoveAreas() {
@@ -1296,6 +1298,72 @@ async function testBackupWarningAndAdminAudit() {
   assert.strictEqual(S.getVisibleAuditLogs().length, 3, 'Administrator sees everything');
 }
 
+async function testNonTeamUsersAndScopes() {
+  const sampleData = {
+    members: [
+      { id: 'adm', name: 'Admin', email: 'adm@x.pt', sector: 'Direção', category: 'Especialista', role: 'administrador', active: true },
+      { id: 'sec', name: 'Secretária', email: 'sec@x.pt', sector: 'Med. 1-A', category: 'Outro', role: 'coordenador', active: true, teamMember: false, jobTitle: 'Secretariado', accessScopes: ['area:B', 'area:D'] },
+      { id: 'con', name: 'Auditor', email: 'con@x.pt', sector: 'Med. 1-D', category: 'Outro', role: 'consulta', active: true, teamMember: false, jobTitle: 'Auditoria', accessScopes: ['sector:Med. 1-D', 'sector:Med. 3-B'] },
+      { id: 'gesB', name: 'Gestor B', email: 'g@x.pt', sector: 'Med. 1-B', category: 'Especialista', role: 'gestor_sector', active: true, accessScopes: ['sector:Med. 2-B'] },
+      { id: 'pa', name: 'Pessoa A', email: 'pa@x.pt', sector: 'Med. 3-B', category: 'Especialista', role: 'membro', active: true },
+      { id: 'pb', name: 'Pessoa B', email: 'pb@x.pt', sector: 'Med. 1-B', category: 'Especialista', role: 'membro', active: true },
+      { id: 'pc', name: 'Pessoa C', email: 'pc@x.pt', sector: 'Med. 1-D', category: 'Especialista', role: 'membro', active: true },
+      { id: 'pd', name: 'Pessoa D', email: 'pd@x.pt', sector: 'Med. 2-B', category: 'Especialista', role: 'membro', active: true }
+    ],
+    absences: [
+      { id: 'a1', memberId: 'pa', startDate: '2026-05-04', endDate: '2026-05-04', reason: 'Férias', period: 'full', status: 'pendente' },
+      { id: 'a2', memberId: 'pb', startDate: '2026-05-04', endDate: '2026-05-04', reason: 'Férias', period: 'full', status: 'pendente' },
+      { id: 'a4', memberId: 'pd', startDate: '2026-05-04', endDate: '2026-05-04', reason: 'Férias', period: 'full', status: 'pendente' }
+    ],
+    internRotations: [], internEvaluations: [], coverageRules: [],
+    settings: { customHolidays: [], alertOnlyWorkingDays: true },
+    demoUserId: 'adm'
+  };
+  const { sandbox } = createAppSandbox({ gpmi_dados_v1: JSON.stringify(sampleData) });
+  const App = sandbox.App;
+  const S = App.Store;
+  S.init();
+  const ids = function (list) { return Array.from(list).map(function (m) { return m.id; }).sort(); };
+
+  // Administrador: os utilizadores fora da equipa não entram na lista da equipa nem nas contagens
+  assert.deepStrictEqual(ids(S.getActiveMembers()), ['adm', 'gesB', 'pa', 'pb', 'pc', 'pd'], 'Non-team users excluded from team lists');
+  await assert.rejects(S.saveAbsence({ memberId: 'sec', startDate: '2026-06-01', endDate: '2026-06-01', reason: 'Férias', period: 'full' }), /fora da equipa/);
+  // Utilizador fora da equipa sem âmbito (e sem ser administrador) é recusado
+  await assert.rejects(S.saveMember({ name: 'Sem âmbito', email: 'x@x.pt', sector: 'Med. 1-A', category: 'Outro', role: 'consulta', teamMember: false, accessScopes: [] }), /âmbito/);
+  const saved = await S.saveMember({ name: 'RH', email: 'rh@x.pt', sector: 'Med. 1-A', category: 'Especialista', role: 'consulta', teamMember: false, jobTitle: 'Recursos Humanos', accessScopes: ['area:C', 'area:XYZ', 'area:C'] });
+  assert.strictEqual(saved.category, 'Outro', 'Non-team user forced to category Outro');
+  assert.strictEqual(saved.vacationQuota, 0, 'Non-team user has no vacation quota');
+  assert.deepStrictEqual(Array.from(saved.accessScopes), ['area:C'], 'Scopes are validated and de-duplicated');
+
+  // Secretariado com perfil de Coordenador nas Áreas B e D
+  S.setDemoUser('sec');
+  assert.deepStrictEqual(Array.from(S.Permissions.getMyAreas()).sort(), ['B', 'D'], 'Secretary areas from scopes only');
+  assert.deepStrictEqual(ids(S.getActiveMembers()), ['gesB', 'pb', 'pd'], 'Secretary sees people of areas B and D only');
+  assert.strictEqual(S.Permissions.canApproveAbsence(sampleData.absences[1]), true, 'Secretary (coordinator) approves in area B');
+  assert.strictEqual(S.Permissions.canApproveAbsence(sampleData.absences[2]), true, 'Secretary (coordinator) approves in area D');
+  assert.strictEqual(S.Permissions.canApproveAbsence(sampleData.absences[0]), false, 'Secretary cannot approve in area A');
+  assert.ok(S.Permissions.getAssignableSectors().every(function (x) { return x.areaId === 'B' || x.areaId === 'D'; }), 'Assignable sectors limited to B and D');
+  await assert.rejects(S.saveMember({ id: 'pb', name: 'Pessoa B', email: 'pb@x.pt', sector: 'Med. 1-B', category: 'Especialista', role: 'membro', accessScopes: ['area:A'] }), /Administrador/);
+
+  // Consulta com duas enfermarias de áreas diferentes
+  S.setDemoUser('con');
+  assert.deepStrictEqual(ids(S.getActiveMembers()), ['pa', 'pc'], 'Consultation user sees its two wards');
+  assert.deepStrictEqual(Array.from(S.Permissions.getVisibleSectors()).map(function (x) { return x.id; }).sort(), ['Med. 1-D', 'Med. 3-B'], 'Visible wards = scopes');
+
+  // Membro da equipa com âmbito adicional
+  S.setDemoUser('gesB');
+  assert.deepStrictEqual(ids(S.getActiveMembers()), ['gesB', 'pb', 'pd'], 'Ward manager sees own ward plus extra ward');
+  assert.strictEqual(S.Permissions.canApproveAbsence(sampleData.absences[2]), true, 'Ward manager approves in the extra ward');
+
+  // Base de dados: migração 2.9.0 cria colunas, âmbitos e protecção dos campos de Administrador
+  const mig = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.9.0_convites_e_ambitos.sql'), 'utf8');
+  ['team_member', 'access_scopes', 'invited_at', 'private.my_has_sector', 'private.member_in_my_areas', 'protect_admin_member_fields'].forEach(function (k) {
+    assert.ok(mig.includes(k), 'Migration 2.9.0 includes ' + k);
+  });
+  const fn = fs.readFileSync(path.join(rootDir, 'supabase/functions/convidar-utilizador/index.ts'), 'utf8');
+  assert.ok(/role !== 'administrador'/.test(fn) && /inviteUserByEmail/.test(fn) && !/SERVICE_ROLE_KEY['"]?\s*[:=]\s*['"]ey/.test(fn), 'Invite function checks admin and never embeds keys');
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -1313,7 +1381,8 @@ const tests = [
   ['Service areas, area coordinators, administrators and placements by period', testServiceAreasAndAssignments],
   ['Area filters (memory), placement history in counts, Service view privacy and 2.3.0 texts', testAreaFilterHistoryAndServiceView],
   ['Create, remove and reactivate areas (Administrators)', testCreateAndRemoveAreas],
-  ['Service backup warning (Administrators) and admin changes in coordinators\' audit', testBackupWarningAndAdminAudit]
+  ['Service backup warning (Administrators) and admin changes in coordinators\' audit', testBackupWarningAndAdminAudit],
+  ['Invitations, users outside the team and multiple access scopes', testNonTeamUsersAndScopes]
 ];
 
 (async function runAll() {

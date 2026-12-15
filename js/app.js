@@ -714,7 +714,7 @@
     var areaBadgeImg = document.getElementById('sidebar-area-badge-img');
     if (areaBadge && areaBadgeImg) {
       // Símbolo do Serviço de MI sempre visível; emblema da área por baixo, quando a pessoa tem área.
-      var myAreaMeta = App.getAreaMeta(App.getSectorArea(user.sector));
+      var myAreaMeta = App.getAreaMeta(user.teamMember === false ? (App.Store.Permissions.getMyAreas()[0] || null) : App.getSectorArea(user.sector));
       var showBadge = hasAccess && !!myAreaMeta.badge;
       areaBadge.classList.toggle('hidden', !hasAccess);
       areaBadgeImg.classList.toggle('hidden', !showBadge);

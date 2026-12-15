@@ -398,13 +398,12 @@
     var member = App.Store.getMemberById(memberId);
     var list = App.Store.getMemberAssignments(memberId);
     var canEdit = Perm.canManageAssignments(member);
-    var myArea = Perm.getMyArea();
     var today = D.todayISO();
     var rows = list.length ? list.slice().reverse().map(function (a) {
       var sec = App.getSectorMeta(a.sectorId);
       var area = App.getAreaMeta(App.getSectorArea(a.sectorId));
       var isCurrent = a.startDate <= today && (!a.endDate || a.endDate >= today);
-      var editable = canEdit && (Perm.isAdmin() || App.getSectorArea(a.sectorId) === myArea);
+      var editable = canEdit && (Perm.isAdmin() || Perm.hasArea(App.getSectorArea(a.sectorId)));
       return '<tr' + (isCurrent ? ' class="assign-current"' : '') + '>' +
         '<td><span class="assign-area" style="background:' + App.escapeHtml(area.color || '#64748b') + ';" title="' + App.escapeHtml(area.name) + '">' + App.escapeHtml(area.id || 'Dir.') + '</span></td>' +
         '<td>' + App.escapeHtml(sec.label) + '</td>' +
@@ -526,7 +525,8 @@
     }).join('');
   }
 
-  function openMemberModal(memberId) {
+  function openMemberModal(memberId, opts) {
+    opts = opts || {};
     var existing = memberId ? App.Store.getMemberById(memberId) : null;
     var isNew = !existing;
     var Perm = App.Store.Permissions;
@@ -540,7 +540,7 @@
       name: '',
       email: '',
       sector: defaultSector,
-      category: 'Especialista',
+      category: opts.nonTeam ? 'Outro' : 'Especialista',
       specialty: App.CONFIG.DEFAULT_SPECIALTY,
       mecanografico: '',
       omNumber: '',
@@ -551,6 +551,9 @@
       vacationQuota: 22,
       stayStartDate: '',
       stayEndDate: '',
+      teamMember: !opts.nonTeam,
+      jobTitle: '',
+      accessScopes: [],
       active: true
     };
 
@@ -590,39 +593,142 @@
     var currentSchool = (m.medicalSchool && String(m.medicalSchool).trim()) ? m.medicalSchool : App.CONFIG.DEFAULT_MEDICAL_SCHOOL;
     var currentStudentYear = (m.curricularYear && String(m.curricularYear).trim()) ? m.curricularYear : App.CONFIG.DEFAULT_STUDENT_YEAR;
 
+    // Conta de acesso e convite por e-mail (Administradores, com Cloud; v2.9.0)
+    var canInvite = Perm.isAdmin() && App.Store.getState().mode === 'cloud';
+    var accStatus = isNew ? 'none' : App.Store.getAccountStatus(existing);
+    var accountSectionHtml = '';
+    if (canInvite) {
+      var accText = accStatus === 'linked'
+        ? '<span class="badge badge-success">Conta ativa</span> A pessoa já entra na app com o seu e-mail.'
+        : accStatus === 'invited'
+          ? '<span class="badge badge-warning">Convite por aceitar</span> Enviado em ' + App.escapeHtml(D.formatDatePT(String(existing.invitedAt).slice(0, 10))) + '.'
+          : '<span class="badge">Sem conta</span> A pessoa ainda não tem acesso à app.';
+      var accAction = '';
+      if (isNew) {
+        accAction = '<label class="checkbox-label" style="margin-top:6px;"><input type="checkbox" id="mem-invite" checked> Enviar convite por e-mail ao guardar</label>' +
+          '<small style="color:var(--text-light);display:block;">A pessoa recebe um e-mail para definir a sua palavra-passe; a conta fica logo ligada a esta ficha, com o perfil, a área e a enfermaria escolhidos acima.</small>';
+      } else if (accStatus === 'none') {
+        accAction = '<button type="button" class="btn btn-secondary btn-sm" id="mem-invite-btn" style="margin-top:6px;">Guardar e enviar convite</button>';
+      } else if (accStatus === 'invited') {
+        accAction = '<button type="button" class="btn btn-secondary btn-sm" id="mem-invite-btn" data-resend="1" style="margin-top:6px;">Reenviar convite</button>';
+      }
+      accountSectionHtml = '<div class="assign-section account-section"><h4 style="margin:0 0 6px;">Conta de acesso</h4><div style="font-size:13px;">' + accText + '</div>' + accAction + '</div>';
+    }
+
+    // Tipo de utilizador, função e âmbitos de acesso (só Administradores; v2.9.0)
+    var isAdminUser = Perm.isAdmin();
+    var isTeam = m.teamMember !== false;
+    var curScopes = Array.isArray(m.accessScopes) ? m.accessScopes : [];
+    var typeHtml = '';
+    var scopesHtml = '';
+    if (isAdminUser) {
+      typeHtml =
+        '  <div class="form-field full"><label>Tipo de utilizador</label><div class="segmented" id="mem-kind">' +
+        '<button type="button" class="segmented-btn' + (isTeam ? ' active' : '') + '" data-kind="team">Membro da equipa</button>' +
+        '<button type="button" class="segmented-btn' + (!isTeam ? ' active' : '') + '" data-kind="user">Utilizador fora da equipa</button></div>' +
+        '<small style="color:var(--text-light);">Um utilizador fora da equipa (p. ex. Secretariado) tem conta e perfil, mas não aparece nas listas, calendários, contagens, cobertura nem análises, e não regista ausências.</small></div>' +
+        '  <div class="form-field full nonteam-only"><label for="mem-job">Função</label><input type="text" id="mem-job" class="input" list="mem-job-list" value="' + App.escapeHtml(m.jobTitle || '') + '" placeholder="Ex.: Secretariado"></div>' +
+        '<datalist id="mem-job-list"><option value="Secretariado"><option value="Recursos Humanos"><option value="Direção Clínica"><option value="Auditoria"></datalist>';
+      var areasList = (App.CONFIG.AREAS || []).filter(function (a) { return a.active !== false; });
+      var boxes = '<label class="checkbox-label scope-dir"><input type="checkbox" class="mem-scope" value="dir"' + (curScopes.indexOf('dir') >= 0 ? ' checked' : '') + '> <strong>Direção e Coordenações</strong></label>';
+      areasList.forEach(function (a) {
+        var key = 'area:' + a.id;
+        var wards = App.CONFIG.SECTORS.filter(function (x) { return x.areaId === a.id && x.active !== false; });
+        boxes += '<div class="scope-area"><label class="checkbox-label"><input type="checkbox" class="mem-scope mem-scope-area" data-area="' + App.escapeHtml(a.id) + '" value="' + App.escapeHtml(key) + '"' + (curScopes.indexOf(key) >= 0 ? ' checked' : '') + '> <strong>' + App.escapeHtml(a.name) + '</strong> <small>(toda a área)</small></label>' +
+          '<div class="scope-wards">' + wards.map(function (w) {
+            var wk = 'sector:' + w.id;
+            return '<label class="checkbox-label"><input type="checkbox" class="mem-scope" data-in-area="' + App.escapeHtml(a.id) + '" value="' + App.escapeHtml(wk) + '"' + (curScopes.indexOf(wk) >= 0 ? ' checked' : '') + '> ' + App.escapeHtml(w.label) + '</label>';
+          }).join('') + '</div></div>';
+      });
+      scopesHtml = '<div class="assign-section scope-section"><h4 style="margin:0 0 4px;"><span class="nonteam-only">Âmbitos de acesso</span><span class="team-only">Âmbitos de acesso adicionais (opcional)</span></h4>' +
+        '<p style="margin:0 0 8px;font-size:12px;color:var(--text-light);">O perfil escolhido aplica-se em cada área ou enfermaria marcada. <span class="team-only">Para um membro da equipa, a sua enfermaria (e área) já está incluída; marque aqui apenas o que acrescenta.</span><span class="nonteam-only">Marque pelo menos um âmbito (excepto para Administradores, que vêem todo o Serviço).</span></p>' +
+        '<div class="scope-grid">' + boxes + '</div></div>';
+    }
+
     var bodyHtml = (
       '<form class="form-grid">' +
+      typeHtml +
       '  <div class="form-field"><label for="mem-title">Título</label><select id="mem-title" class="input-select">' + titleOpts + '</select></div>' +
       '  <div class="form-field"><label for="mem-name">Nome</label><input type="text" id="mem-name" class="input" value="' + App.escapeHtml(m.name) + '" placeholder="Ex.: Ana Silva"></div>' +
       '  <div class="form-field full"><label for="mem-email"><span class="tip-label" data-tooltip="Usado para associar automaticamente a conta quando o membro inicia sessão na Cloud.">Email (para login na Cloud)</span></label><input type="email" id="mem-email" class="input" value="' + App.escapeHtml(m.email || '') + '" placeholder="ana.silva@equipa.pt"></div>' +
-      '  <div class="form-field"><label for="mem-sector"><span class="tip-label" data-tooltip="Enfermaria actual. Mudar aqui regista a mudança a partir de hoje; para mudanças com datas (incluindo para outra área) use o Histórico de colocações abaixo.">Enfermaria (Sector)</span></label><select id="mem-sector" class="input-select">' + sectorOpts + '</select></div>' +
-      '  <div class="form-field"><label for="mem-category">Categoria</label><select id="mem-category" class="input-select">' + catOpts + '</select></div>' +
+      '  <div class="form-field team-only"><label for="mem-sector"><span class="tip-label" data-tooltip="Enfermaria actual. Mudar aqui regista a mudança a partir de hoje; para mudanças com datas (incluindo para outra área) use o Histórico de colocações abaixo.">Enfermaria (Sector)</span></label><select id="mem-sector" class="input-select">' + sectorOpts + '</select></div>' +
+      '  <div class="form-field team-only"><label for="mem-category">Categoria</label><select id="mem-category" class="input-select">' + catOpts + '</select></div>' +
       '  <div class="form-field" id="mem-mecanografico-wrap"><label for="mem-mecanografico">Nº Mecanográfico</label><input type="text" id="mem-mecanografico" class="input" value="' + App.escapeHtml(m.mecanografico || '') + '" placeholder="Ex.: 12345"></div>' +
       '  <div class="form-field" id="mem-om-wrap"><label for="mem-om-number">Nº OM</label><input type="text" id="mem-om-number" class="input" value="' + App.escapeHtml(m.omNumber || '') + '" placeholder="Ex.: 54321"></div>' +
       '  <div class="form-field" id="mem-school-wrap"><label for="mem-medical-school">Faculdade de Origem</label><input type="text" id="mem-medical-school" class="input" list="mem-school-list" value="' + App.escapeHtml(currentSchool) + '" placeholder="Ex.: FMUL"></div>' +
       '  <div class="form-field" id="mem-student-num-wrap"><label for="mem-student-number">Nº de Aluno</label><input type="text" id="mem-student-number" class="input" value="' + App.escapeHtml(m.studentNumber || '') + '" placeholder="Ex.: 20261234"></div>' +
       '  <div class="form-field full" id="mem-curricular-year-wrap"><label for="mem-curricular-year">Ano Curricular / UC</label><input type="text" id="mem-curricular-year" class="input" list="mem-student-year-list" value="' + App.escapeHtml(currentStudentYear) + '" placeholder="Ex.: 6.º Ano"></div>' +
-      '  <div class="form-field full"><label for="mem-specialty">Especialidade (Ordem dos Médicos)</label><select id="mem-specialty" class="input-select">' + specOpts + '</select></div>' +
+      '  <div class="form-field full team-only"><label for="mem-specialty">Especialidade (Ordem dos Médicos)</label><select id="mem-specialty" class="input-select">' + specOpts + '</select></div>' +
       '  <div class="form-field"><label for="mem-role"><span class="tip-label" data-tooltip="Define o âmbito de permissões: Administrador (todo o Serviço), Coordenador de Área (a sua área), Gestor de Sector (aprova na enfermaria), Membro Plus (vê a enfermaria), Membro Clássico (dados próprios + agregados), Consulta (leitura) ou Sem Acesso (bloqueado).">Perfil de Acesso</span></label><select id="mem-role" class="input-select">' + roleOpts + '</select></div>' +
-      '  <div class="form-field"><label for="mem-quota"><span class="tip-label" data-tooltip="Número máximo anual de dias úteis de férias atribuídos ao elemento (predefinição: 22; Alunos: 0).">Plafond Anual Férias (dias)</span></label><input type="number" id="mem-quota" class="input" min="0" max="60" value="' + Number(m.vacationQuota != null ? m.vacationQuota : 22) + '"></div>' +
-      '  <div class="form-field"><label for="mem-stay-start"><span class="tip-label" data-tooltip="Para colocações temporárias (ex.: internos em estágio). Deixar vazio se elemento permanente.">Permanência — Data Início</span></label><input type="date" id="mem-stay-start" class="input" value="' + App.escapeHtml(m.stayStartDate || '') + '"></div>' +
-      '  <div class="form-field"><label for="mem-stay-end"><span class="tip-label" data-tooltip="Último dia da colocação temporária na equipa. Deixar vazio se permanente.">Permanência — Data Fim</span></label><input type="date" id="mem-stay-end" class="input" value="' + App.escapeHtml(m.stayEndDate || '') + '"></div>' +
-      '  <div class="form-field full"><small style="color:var(--text-light);">Deixe as datas de permanência vazias para elementos permanentes; preencha apenas para colocações temporárias no sector.</small></div>' +
+      '  <div class="form-field team-only"><label for="mem-quota"><span class="tip-label" data-tooltip="Número máximo anual de dias úteis de férias atribuídos ao elemento (predefinição: 22; Alunos: 0).">Plafond Anual Férias (dias)</span></label><input type="number" id="mem-quota" class="input" min="0" max="60" value="' + Number(m.vacationQuota != null ? m.vacationQuota : 22) + '"></div>' +
+      '  <div class="form-field team-only"><label for="mem-stay-start"><span class="tip-label" data-tooltip="Para colocações temporárias (ex.: internos em estágio). Deixar vazio se elemento permanente.">Permanência — Data Início</span></label><input type="date" id="mem-stay-start" class="input" value="' + App.escapeHtml(m.stayStartDate || '') + '"></div>' +
+      '  <div class="form-field team-only"><label for="mem-stay-end"><span class="tip-label" data-tooltip="Último dia da colocação temporária na equipa. Deixar vazio se permanente.">Permanência — Data Fim</span></label><input type="date" id="mem-stay-end" class="input" value="' + App.escapeHtml(m.stayEndDate || '') + '"></div>' +
+      '  <div class="form-field full team-only"><small style="color:var(--text-light);">Deixe as datas de permanência vazias para elementos permanentes; preencha apenas para colocações temporárias no sector.</small></div>' +
       '  <div class="form-field full"><label class="checkbox-label"><input type="checkbox" id="mem-active"' + (m.active !== false ? ' checked' : '') + '> Membro ativo</label></div>' +
       '</form>' +
-      (isNew ? '' : '<div id="mem-assign-section" class="assign-section"></div>') +
+      scopesHtml +
+      accountSectionHtml +
+      (isNew ? '' : '<div id="mem-assign-section" class="assign-section team-only"></div>') +
       schoolDatalist + stuYearDatalist
     );
 
     var canDeleteMember = !isNew && Perm.canManageTeam() && !editingSelf && Perm.canManageMember(existing);
     var leftFooter = canDeleteMember
-      ? '<button type="button" class="btn btn-danger btn-sm" id="mem-delete">Remover Membro</button>'
+      ? '<button type="button" class="btn btn-danger btn-sm" id="mem-delete">Remover</button>'
       : '';
-    var footerHtml = '<div>' + leftFooter + '</div><div style="display:flex;gap:8px;"><button type="button" class="btn btn-secondary" id="mem-cancel">Cancelar</button><button type="button" class="btn btn-primary" id="mem-save">Guardar Membro</button></div>';
+    var footerHtml = '<div>' + leftFooter + '</div><div style="display:flex;gap:8px;"><button type="button" class="btn btn-secondary" id="mem-cancel">Cancelar</button><button type="button" class="btn btn-primary" id="mem-save">Guardar</button></div>';
 
-    openModalHtml(isNew ? 'Adicionar Membro' : 'Editar Membro', bodyHtml, footerHtml);
+    openModalHtml(isNew ? 'Adicionar Pessoa ou Utilizador' : (isTeam ? 'Editar Membro' : 'Editar Utilizador'), bodyHtml, footerHtml);
 
     var root = getRoot();
+    var kindTeam = isTeam;
+    var modalBox = root.querySelector('.modal-card') || root;
+    function syncKind() {
+      modalBox.classList.toggle('is-nonteam', !kindTeam);
+      Array.prototype.forEach.call(root.querySelectorAll('#mem-kind [data-kind]'), function (b) {
+        b.classList.toggle('active', (b.getAttribute('data-kind') === 'team') === kindTeam);
+      });
+      var catSelK = root.querySelector('#mem-category');
+      if (!kindTeam && catSelK) catSelK.value = 'Outro';
+      if (typeof syncCategoryFields === 'function' && kindTeam) syncCategoryFields();
+      if (!kindTeam) {
+        ['#mem-mecanografico-wrap', '#mem-om-wrap', '#mem-school-wrap', '#mem-student-num-wrap', '#mem-curricular-year-wrap'].forEach(function (sel) {
+          var el = root.querySelector(sel);
+          if (el) el.classList.add('hidden');
+        });
+      }
+    }
+    Array.prototype.forEach.call(root.querySelectorAll('#mem-kind [data-kind]'), function (b) {
+      b.addEventListener('click', function () { kindTeam = b.getAttribute('data-kind') === 'team'; syncKind(); });
+    });
+    // Marcar uma área inteira torna redundantes as suas enfermarias.
+    function syncScopeBoxes() {
+      Array.prototype.forEach.call(root.querySelectorAll('.mem-scope-area'), function (ab) {
+        Array.prototype.forEach.call(root.querySelectorAll('.mem-scope[data-in-area="' + ab.getAttribute('data-area') + '"]'), function (wb) {
+          wb.disabled = ab.checked;
+          if (ab.checked) wb.checked = false;
+        });
+      });
+    }
+    Array.prototype.forEach.call(root.querySelectorAll('.mem-scope-area'), function (ab) { ab.addEventListener('change', syncScopeBoxes); });
+    syncScopeBoxes();
+    function readScopes() {
+      return Array.prototype.filter.call(root.querySelectorAll('.mem-scope'), function (c) { return c.checked && !c.disabled; }).map(function (c) { return c.value; });
+    }
+    // Enfermaria de referência de um utilizador fora da equipa (exigida pela base de dados; não define o acesso).
+    function referenceSectorFor(scopes) {
+      for (var i = 0; i < scopes.length; i++) {
+        if (scopes[i].indexOf('sector:') === 0) return scopes[i].slice(7);
+      }
+      for (var j = 0; j < scopes.length; j++) {
+        if (scopes[j].indexOf('area:') === 0) {
+          var aId = scopes[j].slice(5);
+          var w = App.CONFIG.SECTORS.find(function (x) { return x.areaId === aId && !x.isCoordination && x.active !== false; });
+          if (w) return w.id;
+        }
+      }
+      return (App.CONFIG.SECTORS.find(function (x) { return !x.areaId; }) || App.CONFIG.SECTORS[0]).id;
+    }
     if (!isNew) renderAssignmentSection(root.querySelector('#mem-assign-section'), existing.id);
     var catSel = root.querySelector('#mem-category');
     var mecWrap = root.querySelector('#mem-mecanografico-wrap');
@@ -666,6 +772,24 @@
 
     if (catSel) catSel.addEventListener('change', syncCategoryFields);
     syncCategoryFields();
+    syncKind();
+    // Sem e-mail ou com «Sem acesso» não há convite a enviar.
+    var inviteChk = root.querySelector('#mem-invite');
+    function syncInviteChk() {
+      if (!inviteChk) return;
+      var emailOk = !!root.querySelector('#mem-email').value.trim();
+      var roleOk = roleSel && roleSel.value !== 'sem_acesso';
+      inviteChk.disabled = !emailOk || !roleOk;
+      if (inviteChk.disabled) inviteChk.checked = false;
+      else if (!inviteChk.dataset.touched) inviteChk.checked = true;
+    }
+    if (inviteChk) {
+      inviteChk.addEventListener('change', function () { inviteChk.dataset.touched = '1'; });
+      root.querySelector('#mem-email').addEventListener('input', syncInviteChk);
+      if (roleSel) roleSel.addEventListener('change', syncInviteChk);
+      if (catSel) catSel.addEventListener('change', syncInviteChk);
+      syncInviteChk();
+    }
 
     root.querySelector('#mem-cancel').addEventListener('click', closeModal);
     var delMemberBtn = root.querySelector('#mem-delete');
@@ -691,18 +815,18 @@
         }
       });
     }
-    root.querySelector('#mem-save').addEventListener('click', async function () {
+    async function doSave(inviteMode) {
       try {
         var catVal = root.querySelector('#mem-category').value;
         var isMed = App.isMedicalCategory(catVal);
         var isStu = App.isStudentCategory(catVal);
-        await App.Store.saveMember({
+        var savedRecord = await App.Store.saveMember({
           id: existing ? existing.id : null,
           userId: existing ? existing.userId : null,
           title: root.querySelector('#mem-title').value,
           name: root.querySelector('#mem-name').value,
           email: root.querySelector('#mem-email').value,
-          sector: root.querySelector('#mem-sector').value,
+          sector: (isAdminUser && !kindTeam) ? (existing && existing.teamMember === false && !readScopes().length ? existing.sector : referenceSectorFor(readScopes())) : root.querySelector('#mem-sector').value,
           category: catVal,
           specialty: root.querySelector('#mem-specialty').value,
           mecanografico: isMed ? root.querySelector('#mem-mecanografico').value : '',
@@ -714,14 +838,38 @@
           vacationQuota: Number(root.querySelector('#mem-quota').value),
           stayStartDate: root.querySelector('#mem-stay-start').value || null,
           stayEndDate: root.querySelector('#mem-stay-end').value || null,
+          teamMember: isAdminUser ? kindTeam : undefined,
+          jobTitle: isAdminUser ? (kindTeam ? '' : (root.querySelector('#mem-job').value || '')) : undefined,
+          accessScopes: isAdminUser ? readScopes() : undefined,
           active: root.querySelector('#mem-active').checked
         });
         closeModal();
         App.UI.toast(isNew ? 'Membro adicionado.' : 'Dados do membro atualizados.', 'success');
       } catch (err) {
         App.UI.toast(err.message, 'error');
+        return;
       }
+      if (!inviteMode) return;
+      var saved = savedRecord;
+      try {
+        var res = await App.Store.inviteMember(saved.id, inviteMode === 'resend');
+        App.UI.toast(res.status === 'linked'
+          ? 'Já existia uma conta com este e-mail; ficou ligada a ' + App.formatMemberName(saved) + '.'
+          : 'Convite enviado para ' + saved.email + '.', 'success', 7000);
+      } catch (err2) {
+        App.UI.toast('A ficha foi guardada, mas o convite não foi enviado: ' + err2.message, 'error', 10000);
+      }
+    }
+    root.querySelector('#mem-save').addEventListener('click', function () {
+      var invChk = root.querySelector('#mem-invite');
+      doSave(invChk && invChk.checked ? 'invite' : null);
     });
+    var invBtn = root.querySelector('#mem-invite-btn');
+    if (invBtn) {
+      invBtn.addEventListener('click', function () {
+        doSave(invBtn.getAttribute('data-resend') ? 'resend' : 'invite');
+      });
+    }
   }
 
   var UNLINKED_ACCOUNT_MESSAGE = 'Sessão iniciada, mas esta conta não está associada a nenhum membro ativo da equipa. ' +
@@ -733,15 +881,18 @@
   function openPasswordRecoveryModal() {
     if (recoveryModalOpen) return;
     recoveryModalOpen = true;
+    var isInvite = App.Cloud && typeof App.Cloud.getRecoveryKind === 'function' && App.Cloud.getRecoveryKind() === 'invite';
     var bodyHtml = (
-      '<p style="margin:0;font-size:13px;">Escolha a sua nova palavra-passe.</p>' +
+      '<p style="margin:0;font-size:13px;">' + (isInvite
+        ? 'Bem-vindo(a) à Gestão de Pessoas MI. Para concluir o convite, escolha a sua palavra-passe; nas próximas vezes entra com o seu e-mail e esta palavra-passe.'
+        : 'Escolha a sua nova palavra-passe.') + '</p>' +
       '<div class="form-grid">' +
       '  <div class="form-field full"><label for="rec-pass">Nova palavra-passe</label><input type="password" id="rec-pass" class="input" placeholder="Mínimo 6 caracteres" autocomplete="new-password"></div>' +
       '  <div class="form-field full"><label for="rec-pass2">Repetir nova palavra-passe</label><input type="password" id="rec-pass2" class="input" autocomplete="new-password"></div>' +
       '</div>'
     );
     var footerHtml = '<div></div><div style="display:flex;gap:8px;"><button type="button" class="btn btn-secondary" id="rec-cancel">Cancelar</button><button type="button" class="btn btn-primary" id="rec-submit">Guardar nova palavra-passe</button></div>';
-    openModalHtml('Definir Nova Palavra-passe', bodyHtml, footerHtml);
+    openModalHtml(isInvite ? 'Definir a sua Palavra-passe' : 'Definir Nova Palavra-passe', bodyHtml, footerHtml);
     var root = getRoot();
     var saveBtn = root.querySelector('#rec-submit');
     var busy = false;
@@ -767,7 +918,7 @@
         await App.Cloud.updatePassword(p1);
         recoveryModalOpen = false;
         closeModal();
-        App.UI.toast('Palavra-passe alterada com sucesso.', 'success');
+        App.UI.toast(isInvite ? 'Palavra-passe definida. Bem-vindo(a)!' : 'Palavra-passe alterada com sucesso.', 'success');
       } catch (err) {
         App.UI.toast('Não foi possível alterar a palavra-passe: ' + App.Cloud.translateAuthError(err), 'error');
         busy = false;
@@ -1809,6 +1960,7 @@
   // Convite por email às pessoas que ainda não criaram conta. A app não envia emails: prepara a mensagem
   // e abre o programa de email do utilizador (ou copia os endereços), que a envia em seu nome.
   function openInviteModal(members) {
+    var canSendInvites = App.Store.Permissions.isAdmin() && App.Store.getState().mode === 'cloud' && typeof App.Store.inviteMember === 'function';
     var appUrl = 'https://lspinhia.github.io/Gestao-Pessoas-MI/';
     var subject = 'Gestão de Pessoas MI: crie a sua conta';
     var body = [
@@ -1827,17 +1979,21 @@
       'Obrigado.'
     ].join('\n');
     var rows = members.map(function (m) {
-      return '<label class="invite-row"><input type="checkbox" class="invite-chk" value="' + App.escapeHtml(m.email) + '" checked> ' +
+      return '<label class="invite-row"><input type="checkbox" class="invite-chk" data-id="' + App.escapeHtml(m.id) + '" value="' + App.escapeHtml(m.email) + '" checked> ' +
         '<span>' + App.escapeHtml(App.formatMemberName(m)) + '</span> <small>' + App.escapeHtml(m.email) + ' · ' + App.escapeHtml(App.getSectorMeta(m.sector).label) + '</small></label>';
     }).join('');
     var bodyHtml = members.length
-      ? '<p style="margin:0 0 8px;font-size:13px;color:var(--text-muted);">Pessoas ativas com email registado que ainda não criaram conta (' + members.length + '). A app não envia emails: «Abrir no email» prepara a mensagem no seu programa de email, com os destinatários em Bcc, para a rever e enviar.</p>' +
+      ? '<p style="margin:0 0 8px;font-size:13px;color:var(--text-muted);">Pessoas ativas com email registado que ainda não têm conta (' + members.length + '). ' +
+        (canSendInvites
+          ? '«Enviar convites pela app» envia a cada pessoa um e-mail para definir a palavra-passe (recomendado). Em alternativa, «Abrir no email» prepara uma mensagem no seu programa de email, com os destinatários em Bcc.'
+          : '«Abrir no email» prepara a mensagem no seu programa de email, com os destinatários em Bcc, para a rever e enviar.') + '</p>' +
         '<div class="invite-list">' + rows + '</div>' +
         '<div class="form-field full" style="margin-top:10px;"><label for="invite-text">Texto da mensagem</label><textarea id="invite-text" class="textarea" rows="10">' + App.escapeHtml(body) + '</textarea></div>'
       : '<p style="margin:0;">Todas as pessoas ativas com email já criaram conta.</p>';
     var footerHtml = '<div></div><div style="display:flex;gap:8px;flex-wrap:wrap;">' +
       '<button type="button" class="btn btn-secondary" id="invite-close">Fechar</button>' +
-      (members.length ? '<button type="button" class="btn btn-secondary" id="invite-copy">Copiar endereços</button><button type="button" class="btn btn-primary" id="invite-mail">Abrir no email</button>' : '') +
+      (members.length ? '<button type="button" class="btn btn-secondary" id="invite-copy">Copiar endereços</button><button type="button" class="btn btn-secondary" id="invite-mail">Abrir no email</button>' : '') +
+      (members.length && canSendInvites ? '<button type="button" class="btn btn-primary" id="invite-send" data-tooltip="Cada pessoa recebe um e-mail da app para definir a palavra-passe; a conta fica logo ligada à sua ficha.">Enviar convites pela app</button>' : '') +
       '</div>';
     openModalHtml('Convidar para criar conta', bodyHtml, footerHtml);
     var root = getRoot();
@@ -1856,6 +2012,30 @@
         } else {
           App.UI.toast('Este navegador não permite copiar automaticamente.', 'error');
         }
+      });
+    }
+    var sendBtn = root.querySelector('#invite-send');
+    if (sendBtn) {
+      sendBtn.addEventListener('click', async function () {
+        var ids = Array.prototype.filter.call(root.querySelectorAll('.invite-chk'), function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-id'); });
+        if (!ids.length) { App.UI.toast('Selecione pelo menos uma pessoa.', 'warning'); return; }
+        sendBtn.disabled = true;
+        var ok = 0;
+        var failed = [];
+        for (var i = 0; i < ids.length; i++) {
+          sendBtn.textContent = 'A enviar ' + (i + 1) + ' de ' + ids.length + '…';
+          try {
+            await App.Store.inviteMember(ids[i]);
+            ok += 1;
+          } catch (err) {
+            var mm = App.Store.getMemberById(ids[i]);
+            failed.push((mm ? App.formatMemberName(mm) : ids[i]) + ': ' + err.message);
+            if (/limite de envio/i.test(err.message)) break;
+          }
+        }
+        closeModal();
+        if (ok) App.UI.toast(ok + (ok === 1 ? ' convite enviado.' : ' convites enviados.'), 'success', 7000);
+        if (failed.length) App.UI.toast('Não enviados (' + failed.length + '): ' + failed.join(' · '), 'error', 15000);
       });
     }
     var mailBtn = root.querySelector('#invite-mail');
