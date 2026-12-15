@@ -2468,8 +2468,8 @@
         return { memberId: a.memberId, startDate: a.startDate, endDate: a.endDate, period: a.period,
           reason: own && shownReasons.indexOf(a.reason) >= 0 ? a.reason : 'Ausência' };
       }),
-      rules: (state.coverageRules || []).filter(function (r) { return r.category === 'TOTAL' && r.minPresent > 0; })
-        .map(function (r) { return { sector: r.sector, minPresent: r.minPresent }; })
+      rules: (state.coverageRules || []).filter(function (r) { return r.minPresent > 0 && !App.isStudentCategory(r.category); })
+        .map(function (r) { return { sector: r.sector, category: r.category, minPresent: r.minPresent }; })
     };
   }
 

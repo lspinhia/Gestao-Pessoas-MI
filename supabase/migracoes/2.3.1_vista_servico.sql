@@ -1,7 +1,7 @@
--- Gestão de Pessoas MI — actualização da base de dados para a versão 2.3.0
+-- Gestão de Pessoas MI — actualização da base de dados para a versão 2.3.1 (inclui a 2.3.0)
 -- Executar uma vez no SQL Editor do Supabase (projecto «Gestão de Pessoas MI»). Pode ser repetido sem risco.
 -- Altera apenas a função da vista «Serviço»: nas outras áreas os coordenadores vêem só «Ausência» (sem o motivo),
--- e a função passa a devolver os mínimos de cobertura (sem dados pessoais) para o painel de cobertura por área.
+-- e a função passa a devolver os mínimos de cobertura por categoria (sem dados pessoais) para o painel de cobertura por área.
 
 create or replace function public.get_service_overview(p_from date, p_to date)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -39,14 +39,14 @@ begin
           else 'Ausência' end))
       from public.absences a join public.members m on m.id = a.member_id
       where a.status = 'aprovada' and m.active = true and a.start_date <= p_to and a.end_date >= p_from), '[]'::jsonb),
-    -- Mínimos de cobertura (TOTAL por enfermaria), para o painel de cobertura por área. Não contém dados pessoais.
+    -- Mínimos de cobertura por enfermaria e categoria (e total), para o painel de cobertura por área. Sem dados pessoais.
     'rules', coalesce((
-      select jsonb_agg(jsonb_build_object('sector', r.sector, 'minPresent', r.min_present))
-      from public.coverage_rules r where r.category = 'TOTAL' and r.min_present > 0), '[]'::jsonb)
+      select jsonb_agg(jsonb_build_object('sector', r.sector, 'category', r.category, 'minPresent', r.min_present))
+      from public.coverage_rules r where r.min_present > 0), '[]'::jsonb)
   );
 end;
 $$;
 revoke execute on function public.get_service_overview(date, date) from public, anon;
 grant execute on function public.get_service_overview(date, date) to authenticated;
 
-select 'Actualização 2.3.0 aplicada' as resultado;
+select 'Actualização 2.3.1 aplicada' as resultado;

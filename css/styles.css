@@ -2950,3 +2950,7 @@ body.login-gate-open { overflow: hidden; }
 .invite-list { max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
 .invite-row { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-size: 13px; cursor: pointer; }
 .invite-row small { color: var(--text-light); }
+.cov-toggles { display: inline-flex; gap: 14px; flex-wrap: wrap; }
+.cov-table .cov-cat-row th { padding-left: 22px; font-weight: 400; font-style: italic; }
+.cov-table .cov-ward-row th { font-weight: 600; }
+.cov-table .cov-ward-cat-row th { padding-left: 40px; font-weight: 400; font-style: italic; }

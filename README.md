@@ -4,7 +4,7 @@ Aplicação web e desktop autónoma (HTML5 + CSS3 + JavaScript vanilla, sem buil
 
 > Versão 2.3.0: correcções da auditoria (cópia semanal e estado das ausências para Administradores, histórico de colocações em todas as contagens, coluna Área nas exportações), ecrã de entrada obrigatório na versão web, painel de cobertura por área, gestão de áreas e enfermarias, convite por email, filtros memorizados e textos (manual e privacidade) do Serviço.
 >
-> **Actualização da base de dados:** quem já tem o projecto Supabase criado deve executar uma vez `supabase/migracoes/2.3.0_vista_servico.sql` no SQL Editor (instalações novas: basta `supabase/schema.sql`).
+> **Actualização da base de dados:** quem já tem o projecto Supabase criado deve executar uma vez `supabase/migracoes/2.3.1_vista_servico.sql` no SQL Editor (instalações novas: basta `supabase/schema.sql`).
 
 ## Funcionalidades Principais
 

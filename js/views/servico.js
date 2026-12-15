@@ -7,7 +7,7 @@
   var App = global.App = global.App || {};
   var D = App.Dates;
 
-  var ui = { start: null, end: null, covByWard: false };
+  var ui = { start: null, end: null, covByWard: false, covByCat: true };
   var MAX_COVERAGE_DAYS = 31;
   var lastData = null;
   var loading = false;
@@ -69,21 +69,35 @@
     return areas;
   }
 
-  // Painel de cobertura: presentes (em equivalentes a tempo inteiro) por área e enfermaria em cada dia útil.
-  // Não conta alunos; meio dia de ausência conta 0,5. Assinala a vermelho as enfermarias abaixo do mínimo
-  // definido em «Regras de Cobertura» (categoria Total) e as áreas com alguma enfermaria nessa situação.
+  // Painel de cobertura: presentes (em equivalentes a tempo inteiro) por área e enfermaria em cada dia útil,
+  // no total e por categoria (Especialistas, IFE, IFG). Não conta alunos; meio dia de ausência conta 0,5.
+  // Assinala a vermelho as células abaixo do mínimo definido em «Regras de Cobertura» (por categoria ou total)
+  // e, nas linhas de área, as que têm alguma enfermaria nessa situação.
+  var COV_CATS = [
+    { id: 'Especialista', label: 'Especialistas' },
+    { id: 'Interno Formação Específica', label: 'IFE' },
+    { id: 'Interno Formação Geral', label: 'IFG' }
+  ];
+  var COV_KEYS = ['TOTAL'].concat(COV_CATS.map(function (c) { return c.id; }));
+
   function buildCoverage(data) {
     var customHolidays = (App.Store.getState().settings || {}).customHolidays || [];
     var days = D.eachDayBetween(ui.start, ui.end).filter(function (iso) { return D.isWorkingDay(iso, customHolidays); });
     var truncated = days.length > MAX_COVERAGE_DAYS;
     if (truncated) days = days.slice(0, MAX_COVERAGE_DAYS);
-    var minBySector = {};
-    (data.rules || []).forEach(function (r) { minBySector[r.sector] = Number(r.minPresent) || 0; });
+    var minRule = {};
+    (data.rules || []).forEach(function (r) {
+      minRule[r.sector + '|' + (r.category || 'TOTAL')] = Number(r.minPresent) || 0;
+    });
     var absByMember = {};
     data.absences.forEach(function (a) { (absByMember[a.memberId] = absByMember[a.memberId] || []).push(a); });
     var wards = (App.CONFIG.SECTORS || []).filter(function (s) { return s.areaId && !s.isCoordination; });
+    function emptyRow() { return days.map(function () { return { present: 0, total: 0 }; }); }
     var cells = {};
-    wards.forEach(function (w) { cells[w.id] = days.map(function () { return { present: 0, total: 0 }; }); });
+    wards.forEach(function (w) {
+      cells[w.id] = {};
+      COV_KEYS.forEach(function (k) { cells[w.id][k] = emptyRow(); });
+    });
     data.members.forEach(function (m) {
       if (App.isStudentCategory(m.category)) return;
       days.forEach(function (iso, idx) {
@@ -97,36 +111,48 @@
           if (a.startDate > iso || a.endDate < iso) return;
           if (!a.period || a.period === 'full') full = true; else half += 0.5;
         });
-        var absent = full ? 1 : Math.min(1, half);
-        cells[sec][idx].total += 1;
-        cells[sec][idx].present += 1 - absent;
+        var pres = 1 - (full ? 1 : Math.min(1, half));
+        ['TOTAL', m.category].forEach(function (k) {
+          if (!cells[sec][k]) return;
+          cells[sec][k][idx].total += 1;
+          cells[sec][k][idx].present += pres;
+        });
       });
     });
-    var areas = (App.CONFIG.AREAS || []).map(function (a) {
-      var aw = wards.filter(function (w) { return w.areaId === a.id; });
-      var totals = days.map(function (iso, idx) {
-        var t = { present: 0, total: 0, alert: false };
-        aw.forEach(function (w) {
-          var c = cells[w.id][idx];
-          t.present += c.present;
-          t.total += c.total;
-          if (minBySector[w.id] && c.total > 0 && c.present < minBySector[w.id]) t.alert = true;
-        });
-        return t;
-      });
+    function wardRow(w, k) {
+      var min = minRule[w.id + '|' + k] || 0;
       return {
-        meta: a,
-        totals: totals,
-        wards: aw.map(function (w) {
-          return {
-            meta: w,
-            min: minBySector[w.id] || 0,
-            cells: cells[w.id].map(function (c) {
-              return { present: c.present, total: c.total, alert: !!minBySector[w.id] && c.total > 0 && c.present < minBySector[w.id] };
-            })
-          };
+        min: min,
+        cells: cells[w.id][k].map(function (c) {
+          return { present: c.present, total: c.total, alert: !!min && c.total > 0 && c.present < min };
         })
       };
+    }
+    var areas = (App.CONFIG.AREAS || []).map(function (a) {
+      var aw = wards.filter(function (w) { return w.areaId === a.id; });
+      var wardData = aw.map(function (w) {
+        var rows = {};
+        COV_KEYS.forEach(function (k) { rows[k] = wardRow(w, k); });
+        return { meta: w, rows: rows };
+      });
+      var areaRows = {};
+      COV_KEYS.forEach(function (k) {
+        areaRows[k] = days.map(function (iso, idx) {
+          var t = { present: 0, total: 0, alert: false };
+          wardData.forEach(function (wd) {
+            var c = wd.rows[k].cells[idx];
+            t.present += c.present;
+            t.total += c.total;
+            if (c.alert) t.alert = true;
+          });
+          return t;
+        });
+      });
+      // A linha Total da área fica a vermelho se alguma enfermaria estiver abaixo de qualquer mínimo.
+      areaRows.TOTAL.forEach(function (t, idx) {
+        COV_KEYS.forEach(function (k) { if (areaRows[k][idx].alert) t.alert = true; });
+      });
+      return { meta: a, rows: areaRows, wards: wardData };
     });
     return { days: days, truncated: truncated, areas: areas };
   }
@@ -149,21 +175,41 @@
       var title = fmtFte(c.present) + ' presentes de ' + c.total + (c.alert ? ' (abaixo do mínimo)' : '');
       return '<td class="' + cls + '" title="' + App.escapeHtml(title) + '">' + (c.total ? fmtFte(c.present) + '<small>/' + c.total + '</small>' : '—') + '</td>';
     }
+    function catRows(rows, cls, minOf) {
+      if (!ui.covByCat) return '';
+      return COV_CATS.map(function (c) {
+        var min = minOf ? minOf(c.id) : 0;
+        return '<tr class="' + cls + '"><th scope="row">' + App.escapeHtml(c.label) + (min ? ' <small>(mín. ' + min + ')</small>' : '') + '</th>' +
+          rows[c.id].map(cell).join('') + '</tr>';
+      }).join('');
+    }
     var body = cov.areas.map(function (a) {
-      var row = '<tr class="cov-area-row"><th scope="row"><span class="team-area-dot" style="background:' + App.escapeHtml(a.meta.color) + ';"></span>' + App.escapeHtml(a.meta.name) + '</th>' +
-        a.totals.map(cell).join('') + '</tr>';
+      var html = '<tr class="cov-area-row"><th scope="row"><span class="team-area-dot" style="background:' + App.escapeHtml(a.meta.color) + ';"></span>' + App.escapeHtml(a.meta.name) + (ui.covByCat ? ' <small>(total)</small>' : '') + '</th>' +
+        a.rows.TOTAL.map(cell).join('') + '</tr>';
+      html += catRows(a.rows, 'cov-cat-row', null);
       if (ui.covByWard) {
-        row += a.wards.map(function (w) {
-          return '<tr class="cov-ward-row"><th scope="row">' + App.escapeHtml(w.meta.label) + (w.min ? ' <small>(mín. ' + w.min + ')</small>' : '') + '</th>' +
-            w.cells.map(cell).join('') + '</tr>';
+        html += a.wards.map(function (w) {
+          var totalCells = w.rows.TOTAL.cells;
+          var catAlert = totalCells.map(function (c, idx) {
+            return COV_CATS.some(function (k) { return w.rows[k.id].cells[idx].alert; });
+          });
+          var r = '<tr class="cov-ward-row"><th scope="row">' + App.escapeHtml(w.meta.label) + (w.rows.TOTAL.min ? ' <small>(mín. ' + w.rows.TOTAL.min + ')</small>' : '') + '</th>' +
+            totalCells.map(function (c, idx) { return cell({ present: c.present, total: c.total, alert: c.alert || (!ui.covByCat && catAlert[idx]) }); }).join('') + '</tr>';
+          var wardCatCells = {};
+          COV_CATS.forEach(function (k) { wardCatCells[k.id] = w.rows[k.id].cells; });
+          r += catRows(wardCatCells, 'cov-ward-cat-row', function (k) { return w.rows[k].min; });
+          return r;
         }).join('');
       }
-      return row;
+      return html;
     }).join('');
     return '<div class="card">' +
       '<div class="card-header"><h3 class="card-title">Cobertura por área (presentes em dias úteis)</h3>' +
-      '<label class="cov-toggle"><input type="checkbox" id="sv-cov-ward"' + (ui.covByWard ? ' checked' : '') + '> Por enfermaria</label></div>' +
-      '<p style="margin:0 0 10px;color:var(--text-muted);font-size:13px;">Cada célula mostra os presentes (meio dia de ausência conta 0,5) sobre o total de pessoas colocadas, sem alunos. A vermelho: enfermaria abaixo do mínimo definido nas Regras de Cobertura (categoria Total), ou área com alguma enfermaria nessa situação.' +
+      '<div class="cov-toggles">' +
+      '<label class="cov-toggle"><input type="checkbox" id="sv-cov-cat"' + (ui.covByCat ? ' checked' : '') + '> Por categoria</label>' +
+      '<label class="cov-toggle"><input type="checkbox" id="sv-cov-ward"' + (ui.covByWard ? ' checked' : '') + '> Por enfermaria</label>' +
+      '</div></div>' +
+      '<p style="margin:0 0 10px;color:var(--text-muted);font-size:13px;">Cada célula mostra os presentes (meio dia de ausência conta 0,5) sobre o total de pessoas colocadas, sem alunos; com «Por categoria», cada área e enfermaria tem também as linhas de Especialistas, IFE e IFG. A vermelho: abaixo do mínimo definido nas Regras de Cobertura (por categoria ou total); nas linhas de área, alguma enfermaria nessa situação.' +
       (cov.truncated ? ' Mostram-se apenas os primeiros ' + MAX_COVERAGE_DAYS + ' dias úteis do período.' : '') + '</p>' +
       '<div class="table-wrap"><table class="data-table cov-table"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
       '</div>';
@@ -247,6 +293,13 @@
     if (chk) {
       chk.addEventListener('change', function () {
         ui.covByWard = chk.checked;
+        renderCoverageInto(container);
+      });
+    }
+    var chkCat = covEl.querySelector('#sv-cov-cat');
+    if (chkCat) {
+      chkCat.addEventListener('change', function () {
+        ui.covByCat = chkCat.checked;
         renderCoverageInto(container);
       });
     }

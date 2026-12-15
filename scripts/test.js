@@ -1148,7 +1148,7 @@ async function testAreaFilterHistoryAndServiceView() {
   assert.strictEqual(r('p3b').reason, 'Férias', 'Own area: holiday reason shown');
   assert.strictEqual(r('p1a').reason, 'Ausência', 'Other area: reason hidden');
   assert(Array.from(ov.absences).every(function (a) { return a.reason !== 'Baixa/Atestado'; }), 'Sick leave never shown');
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(ov.rules)), [{ sector: 'Med. 3-B', minPresent: 2 }]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ov.rules)), [{ sector: 'Med. 3-B', category: 'TOTAL', minPresent: 2 }]);
   S.setDemoUser('dir');
   const ovAdmin = await S.getServiceOverview(iso(0), iso(7));
   assert.strictEqual(Array.from(ovAdmin.absences).find(function (a) { return a.memberId === 'p1a'; }).reason, 'Férias', 'Administrator sees reasons everywhere');
@@ -1174,7 +1174,7 @@ async function testAreaFilterHistoryAndServiceView() {
   assert(/Vista do Serviço/.test(about), 'Privacy notice must explain the Service view');
   const manual = fs.readFileSync(path.join(rootDir, 'js/manual.js'), 'utf8');
   assert(/Administrador: acesso total/.test(manual) && /Colocações por período/.test(manual), 'Manual describes Administrador and placements');
-  const mig = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.3.0_vista_servico.sql'), 'utf8');
+  const mig = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.3.1_vista_servico.sql'), 'utf8');
   const schema = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
   assert(/private\.member_in_area\(a\.member_id, v_area/.test(mig) && /'rules'/.test(mig), 'Migration hides other-area reasons and returns rules');
   const fnOf = function (src) { return src.slice(src.indexOf('create or replace function public.get_service_overview'), src.indexOf('grant execute on function public.get_service_overview')); };

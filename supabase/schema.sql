@@ -526,10 +526,10 @@ begin
           else 'Ausência' end))
       from public.absences a join public.members m on m.id = a.member_id
       where a.status = 'aprovada' and m.active = true and a.start_date <= p_to and a.end_date >= p_from), '[]'::jsonb),
-    -- Mínimos de cobertura (TOTAL por enfermaria), para o painel de cobertura por área. Não contém dados pessoais.
+    -- Mínimos de cobertura por enfermaria e categoria (e total), para o painel de cobertura por área. Sem dados pessoais.
     'rules', coalesce((
-      select jsonb_agg(jsonb_build_object('sector', r.sector, 'minPresent', r.min_present))
-      from public.coverage_rules r where r.category = 'TOTAL' and r.min_present > 0), '[]'::jsonb)
+      select jsonb_agg(jsonb_build_object('sector', r.sector, 'category', r.category, 'minPresent', r.min_present))
+      from public.coverage_rules r where r.min_present > 0), '[]'::jsonb)
   );
 end;
 $$;
