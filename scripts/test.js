@@ -190,11 +190,11 @@ function testHolidaysAndWorkingDays() {
 function testPermissionsAndSectorIsolation() {
   const sampleData = {
     members: [
-      { id: 'coord1', title: 'Dr.', name: 'Ana Coord', email: 'ana@x.pt', sector: 'Coordenação', category: 'Especialista', role: 'coordenador', vacationAllowance: 22, active: true },
-      { id: 'gest1', title: 'Dr.', name: 'Bruno Gestor', email: 'bruno@x.pt', sector: '1-D', category: 'Especialista', role: 'gestor_sector', vacationAllowance: 22, active: true },
-      { id: 'plus1', title: 'Dr.ª', name: 'Carla Plus', email: 'carla@x.pt', sector: '1-D', category: 'Especialista', role: 'membro_plus', vacationAllowance: 22, active: true },
-      { id: 'mem1', title: 'Dr.', name: 'Diogo Interno', email: 'diogo@x.pt', sector: '1-D', category: 'Interno Formação Específica', role: 'membro', vacationAllowance: 22, active: true },
-      { id: 'mem2', title: 'Dr.ª', name: 'Eva Outro', email: 'eva@x.pt', sector: '2-A', category: 'Especialista', role: 'membro_plus', vacationAllowance: 22, active: true }
+      { id: 'coord1', title: 'Dr.', name: 'Ana Coord', email: 'ana@x.pt', sector: 'Coord. C', category: 'Especialista', role: 'administrador', vacationAllowance: 22, active: true },
+      { id: 'gest1', title: 'Dr.', name: 'Bruno Gestor', email: 'bruno@x.pt', sector: 'Med. 1-D', category: 'Especialista', role: 'gestor_sector', vacationAllowance: 22, active: true },
+      { id: 'plus1', title: 'Dr.ª', name: 'Carla Plus', email: 'carla@x.pt', sector: 'Med. 1-D', category: 'Especialista', role: 'membro_plus', vacationAllowance: 22, active: true },
+      { id: 'mem1', title: 'Dr.', name: 'Diogo Interno', email: 'diogo@x.pt', sector: 'Med. 1-D', category: 'Interno Formação Específica', role: 'membro', vacationAllowance: 22, active: true },
+      { id: 'mem2', title: 'Dr.ª', name: 'Eva Outro', email: 'eva@x.pt', sector: 'Med. 2-A', category: 'Especialista', role: 'membro_plus', vacationAllowance: 22, active: true }
     ],
     absences: [
       { id: 'ab_coord', memberId: 'coord1', startDate: '2026-05-04', endDate: '2026-05-04', reason: 'Férias', period: 'full', status: 'aprovada' },
@@ -219,7 +219,7 @@ function testPermissionsAndSectorIsolation() {
 
   // Gestor de Sector (1-D) sees only 1-D (excluding Coordenação and 2-A)
   App.Store.setDemoUser('gest1');
-  assert.deepStrictEqual(Array.from(App.Store.Permissions.getVisibleSectors()).map(function (s) { return s.id; }), ['1-D'], 'Gestor sees only own sector');
+  assert.deepStrictEqual(Array.from(App.Store.Permissions.getVisibleSectors()).map(function (s) { return s.id; }), ['Med. 1-D'], 'Gestor sees only own sector');
   const gestorVisibleIds = Array.from(App.Store.getActiveMembers()).map(function (m) { return m.id; }).sort();
   assert.deepStrictEqual(gestorVisibleIds, ['gest1', 'mem1', 'plus1'], 'Gestor sees only 1-D non-coordinators');
   assert.strictEqual(App.Store.Permissions.canApproveAbsence(sampleData.absences[1]), true, 'Gestor can approve 1-D pending request');
@@ -238,10 +238,10 @@ function testPermissionsAndSectorIsolation() {
 function testCalendarsAndPdfExports() {
   const sampleData = {
     members: [
-      { id: 'm1', title: 'Dr.', name: 'Ana Silva', email: 'ana@x.pt', sector: '1-D', category: 'Especialista', role: 'coordenador', vacationAllowance: 22, active: true },
-      { id: 'm2', title: 'Dr.', name: 'Bruno Costa', email: 'bruno@x.pt', sector: '1-D', category: 'Interno Formação Específica', role: 'membro', vacationAllowance: 22, active: true },
-      { id: 'm3', title: 'Dr.ª', name: 'Carla Dias', email: 'carla@x.pt', sector: '2-A', category: 'Especialista', role: 'gestor_sector', vacationAllowance: 22, active: true },
-      { id: 'm4', title: 'Dr.', name: 'Diogo Neves', email: 'diogo@x.pt', sector: '2-A', category: 'Interno Formação Geral', role: 'membro', vacationAllowance: 22, active: true }
+      { id: 'm1', title: 'Dr.', name: 'Ana Silva', email: 'ana@x.pt', sector: 'Med. 1-D', category: 'Especialista', role: 'administrador', vacationAllowance: 22, active: true },
+      { id: 'm2', title: 'Dr.', name: 'Bruno Costa', email: 'bruno@x.pt', sector: 'Med. 1-D', category: 'Interno Formação Específica', role: 'membro', vacationAllowance: 22, active: true },
+      { id: 'm3', title: 'Dr.ª', name: 'Carla Dias', email: 'carla@x.pt', sector: 'Med. 2-A', category: 'Especialista', role: 'gestor_sector', vacationAllowance: 22, active: true },
+      { id: 'm4', title: 'Dr.', name: 'Diogo Neves', email: 'diogo@x.pt', sector: 'Med. 2-A', category: 'Interno Formação Geral', role: 'membro', vacationAllowance: 22, active: true }
     ],
     absences: [
       { id: 'a1', memberId: 'm1', startDate: '2026-07-10', endDate: '2026-07-10', reason: 'Férias', period: 'full', status: 'aprovada', notes: '' },
@@ -340,12 +340,12 @@ function testCalendarsAndPdfExports() {
     JsPdfCtor.API.save = function (filename) {
       savedPdfs.push({ filename: filename, pages: this.getNumberOfPages(), bytes: this.output('arraybuffer').byteLength });
     };
-    App.PdfExport.exportWeeklyPDF('2026-07-06', 'sector', { filters: { sectors: ['1-D', '2-A'], category: 'ALL', memberId: 'ALL' }, reason: 'ALL', includePending: true });
+    App.PdfExport.exportWeeklyPDF('2026-07-06', 'sector', { filters: { sectors: ['Med. 1-D', 'Med. 2-A'], category: 'ALL', memberId: 'ALL' }, reason: 'ALL', includePending: true });
     const days = Array.from({ length: 31 }, function (_, idx) {
       return '2026-07-' + String(idx + 1).padStart(2, '0');
     });
-    const snapshots = days.map(function (iso) { return App.Store.getDaySnapshot(iso, { includePending: true, reason: 'ALL', filters: { sectors: ['1-D', '2-A'], category: 'ALL', memberId: 'ALL' } }); });
-    App.PdfExport.exportMonthlySummaryPDF({ year: 2026, month: 6, days: days, snapshots: snapshots }, { filters: { sectors: ['1-D', '2-A'], category: 'ALL', memberId: 'ALL' }, reason: 'ALL', includePending: true, groupBy: 'sector' });
+    const snapshots = days.map(function (iso) { return App.Store.getDaySnapshot(iso, { includePending: true, reason: 'ALL', filters: { sectors: ['Med. 1-D', 'Med. 2-A'], category: 'ALL', memberId: 'ALL' } }); });
+    App.PdfExport.exportMonthlySummaryPDF({ year: 2026, month: 6, days: days, snapshots: snapshots }, { filters: { sectors: ['Med. 1-D', 'Med. 2-A'], category: 'ALL', memberId: 'ALL' }, reason: 'ALL', includePending: true, groupBy: 'sector' });
   } finally {
     sandbox.console.warn = origWarn;
     sandbox.console.log = origLog;
@@ -359,8 +359,8 @@ function testCalendarsAndPdfExports() {
 async function testMonthlySummaryXlsx() {
   const sampleData = {
     members: [
-      { id: 'm1', title: 'Dr.', name: 'Ana Silva', email: 'ana@x.pt', sector: '1-D', category: 'Especialista', role: 'coordenador', vacationAllowance: 22, active: true },
-      { id: 'm2', title: 'Dr.', name: 'Bruno Costa', email: 'bruno@x.pt', sector: '2-A', category: 'Interno Formação Específica', role: 'membro', vacationAllowance: 22, active: true }
+      { id: 'm1', title: 'Dr.', name: 'Ana Silva', email: 'ana@x.pt', sector: 'Med. 1-D', category: 'Especialista', role: 'administrador', vacationAllowance: 22, active: true },
+      { id: 'm2', title: 'Dr.', name: 'Bruno Costa', email: 'bruno@x.pt', sector: 'Med. 2-A', category: 'Interno Formação Específica', role: 'membro', vacationAllowance: 22, active: true }
     ],
     absences: [
       { id: 'a1', memberId: 'm1', startDate: '2026-07-10', endDate: '2026-07-10', reason: 'Férias', period: 'full', status: 'aprovada', notes: '' }
@@ -419,10 +419,10 @@ async function testMonthlySummaryXlsx() {
 
   sandbox.App.Store.init();
   const days = Array.from({ length: 31 }, function (_, idx) { return '2026-07-' + String(idx + 1).padStart(2, '0'); });
-  const snapshots = days.map(function (iso) { return sandbox.App.Store.getDaySnapshot(iso, { includePending: true, reason: 'ALL', filters: { sectors: ['1-D', '2-A'], category: 'ALL', memberId: 'ALL' } }); });
+  const snapshots = days.map(function (iso) { return sandbox.App.Store.getDaySnapshot(iso, { includePending: true, reason: 'ALL', filters: { sectors: ['Med. 1-D', 'Med. 2-A'], category: 'ALL', memberId: 'ALL' } }); });
   await sandbox.App.XlsxExport.exportMonthlySummaryXLSX({ year: 2026, month: 6, days: days, snapshots: snapshots }, 'Sectores: Todos', {
     groupBy: 'sector',
-    filters: { sectors: ['1-D', '2-A'], category: 'ALL', memberId: 'ALL' },
+    filters: { sectors: ['Med. 1-D', 'Med. 2-A'], category: 'ALL', memberId: 'ALL' },
     reason: 'ALL',
     includePending: true
   });
@@ -431,7 +431,7 @@ async function testMonthlySummaryXlsx() {
   assert.deepStrictEqual(names, ['Resumo Mensal', 'Matriz por Pessoa', 'Alertas e Feriados'], 'XLSX should include Matriz por Pessoa 2nd sheet');
   const personSheet = sheetsCreated[1];
   const rowTexts = personSheet.rows.map(function (r) { return String(r.getCell(1).value || ''); });
-  assert(rowTexts.some(function (t) { return t.indexOf('Sector 1-D') >= 0; }), 'Matriz por Pessoa sheet should include Sector 1-D banner');
+  assert(rowTexts.some(function (t) { return t.indexOf('Sector Med. 1-D') >= 0; }), 'Matriz por Pessoa sheet should include Sector Med. 1-D banner');
   assert(rowTexts.some(function (t) { return t.indexOf('Ana Silva') >= 0; }), 'Matriz por Pessoa sheet should include member rows');
 }
 
@@ -440,7 +440,7 @@ function testIcsExport() {
   const App = sandbox.App;
   const ics = App.IcsExport.buildAbsencesICS([{
     absence: { id: 'abs-1', memberId: 'm1', startDate: '2026-08-10', endDate: '2026-08-12', period: 'full', reason: 'Férias', status: 'aprovada', notes: 'Verão' },
-    member: { id: 'm1', title: 'Dr.', name: 'Ana Silva', sector: '1-D', category: 'Especialista' }
+    member: { id: 'm1', title: 'Dr.', name: 'Ana Silva', sector: 'Med. 1-D', category: 'Especialista' }
   }]);
   assert(ics.indexOf('\r\n') >= 0, 'ICS must use CRLF line endings');
   assert(ics.indexOf('BEGIN:VCALENDAR') === 0 && ics.indexOf('END:VCALENDAR') >= 0, 'ICS must contain VCALENDAR');
@@ -465,9 +465,9 @@ async function testAuditAndUpcomingAlerts() {
 
   const sampleData = {
     members: [
-      { id: 'coord1', title: 'Dr.', name: 'Ana Coord', email: 'ana@x.pt', sector: 'Coordenação', category: 'Especialista', role: 'coordenador', vacationAllowance: 22, active: true },
-      { id: 'gest1', title: 'Dr.', name: 'Bruno Gestor', email: 'bruno@x.pt', sector: '1-D', category: 'Especialista', role: 'gestor_sector', vacationAllowance: 22, active: true },
-      { id: 'int1', title: 'Dr.', name: 'Diogo Interno', email: 'diogo@x.pt', sector: '1-D', category: 'Interno Formação Específica', role: 'membro', vacationAllowance: 22, active: true }
+      { id: 'coord1', title: 'Dr.', name: 'Ana Coord', email: 'ana@x.pt', sector: 'Coord. C', category: 'Especialista', role: 'administrador', vacationAllowance: 22, active: true },
+      { id: 'gest1', title: 'Dr.', name: 'Bruno Gestor', email: 'bruno@x.pt', sector: 'Med. 1-D', category: 'Especialista', role: 'gestor_sector', vacationAllowance: 22, active: true },
+      { id: 'int1', title: 'Dr.', name: 'Diogo Interno', email: 'diogo@x.pt', sector: 'Med. 1-D', category: 'Interno Formação Específica', role: 'membro', vacationAllowance: 22, active: true }
     ],
     absences: [
       { id: 'p1', memberId: 'int1', startDate: absIso, endDate: absIso, reason: 'Férias', period: 'full', status: 'pendente', notes: '' }
@@ -477,7 +477,7 @@ async function testAuditAndUpcomingAlerts() {
       { id: 'ev1', memberId: 'int1', evaluationType: 'anual', residencyYear: '1.º Ano', evaluationDate: evalIso, juryMember1: 'Dr. X', notes: '' }
     ],
     coverageRules: [
-      { id: 'r1', sector: '1-D', category: 'TOTAL', minPresent: 5 }
+      { id: 'r1', sector: 'Med. 1-D', category: 'TOTAL', minPresent: 5 }
     ],
     settings: { customHolidays: [], alertOnlyWorkingDays: true },
     demoUserId: 'coord1'
@@ -643,9 +643,9 @@ async function testStudentCategoryAndMemberIds() {
     title: 'Dr.',
     name: 'João Especialista',
     email: 'joao@hosp.pt',
-    sector: '1-D',
+    sector: 'Med. 1-D',
     category: 'Especialista',
-    role: 'coordenador',
+    role: 'administrador',
     mecanografico: '11223',
     omNumber: '55443',
     medicalSchool: 'FMUL',
@@ -657,7 +657,7 @@ async function testStudentCategoryAndMemberIds() {
     title: 'Dr.ª',
     name: 'Maria Interna',
     email: 'maria@hosp.pt',
-    sector: '1-D',
+    sector: 'Med. 1-D',
     category: 'Interno Formação Específica',
     role: 'membro',
     mecanografico: '33445',
@@ -669,7 +669,7 @@ async function testStudentCategoryAndMemberIds() {
     title: 'Dr.',
     name: 'Pedro IFG',
     email: 'pedro@hosp.pt',
-    sector: '2-A',
+    sector: 'Med. 2-A',
     category: 'Interno Formação Geral',
     role: 'membro',
     mecanografico: '44556',
@@ -681,7 +681,7 @@ async function testStudentCategoryAndMemberIds() {
     title: 'Aluno(a)',
     name: 'Beatriz Estudante',
     email: 'beatriz@edu.pt',
-    sector: '1-D',
+    sector: 'Med. 1-D',
     category: 'Aluno',
     specialty: 'Não aplicável / Outra',
     role: 'sem_acesso',
@@ -710,7 +710,7 @@ async function testStudentCategoryAndMemberIds() {
   // Verify sem_acesso completely blocks app access and permissions
   App.Store.setDemoUser('stu-1');
   assert.strictEqual(App.Store.Permissions.hasAppAccess(), false, 'sem_acesso must have hasAppAccess() === false');
-  assert.strictEqual(App.Store.Permissions.canViewSector('1-D'), false, 'sem_acesso must not view any sector');
+  assert.strictEqual(App.Store.Permissions.canViewSector('Med. 1-D'), false, 'sem_acesso must not view any sector');
   assert.strictEqual(App.Store.Permissions.getVisibleSectors().length, 0, 'sem_acesso must have 0 visible sectors');
   assert.strictEqual(App.Store.Permissions.canViewMember(stu), false, 'sem_acesso must not view members');
   assert.strictEqual(App.Store.Permissions.canViewStudentsTab(), false, 'sem_acesso must not view Alunos tab');
@@ -720,16 +720,16 @@ async function testStudentCategoryAndMemberIds() {
 
   // Coverage alerts must exclude Alunos (neither category rule nor TOTAL)
   // Sector 1-D has 1 Especialista + 1 IFE + 1 Aluno (= 2 non-student, 3 in 1-D; 4 total across sectors)
-  await App.Store.saveCoverageRule('1-D', 'TOTAL', 3);
+  await App.Store.saveCoverageRule('Med. 1-D', 'TOTAL', 3);
   const snapBeforeAbs = App.Store.getDaySnapshot('2026-07-15');
   assert.strictEqual(snapBeforeAbs.categoryTotals['Aluno'].total, 1, 'Day snapshot should still count Aluno category');
   assert.strictEqual(snapBeforeAbs.totals.presentFTE, 4, 'Day snapshot TOTAL presentFTE still includes Aluno');
   assert(
-    snapBeforeAbs.coverageAlerts.some(function (al) { return al.sector === '1-D' && al.category === 'TOTAL' && al.actualPresent === 2; }),
+    snapBeforeAbs.coverageAlerts.some(function (al) { return al.sector === 'Med. 1-D' && al.category === 'TOTAL' && al.actualPresent === 2; }),
     'Coverage alert for TOTAL=3 must count only 2 non-student members (excluding Aluno)'
   );
   // Set TOTAL=2 -> now 1-D has 2 non-student members, even if Aluno is absent, no TOTAL alert!
-  await App.Store.saveCoverageRule('1-D', 'TOTAL', 2);
+  await App.Store.saveCoverageRule('Med. 1-D', 'TOTAL', 2);
   await App.Store.saveAbsence({
     memberId: 'stu-1',
     startDate: '2026-07-15',
@@ -813,15 +813,15 @@ async function testStudentCategoryAndMemberIds() {
       const wsEq = tplWb.getWorksheet('Equipa');
       const hdrs = wsEq.getRow(1).values.slice(1);
       assert(hdrs.indexOf('Nº Mecanográfico') >= 0 && hdrs.indexOf('Nº OM') >= 0 && hdrs.indexOf('Faculdade Origem') >= 0 && hdrs.indexOf('Nº Aluno') >= 0 && hdrs.indexOf('Ano Curricular') >= 0, 'Template headers must include all identification columns');
-      wsEq.addRow(['Dr.', 'Carlos Novo', 'carlos@hosp.pt', '2-A', 'Especialista', 'Medicina Interna', 'Membro Clássico', '', '', 22, 'Ativo', '', '', '', '', '99881', '61234', '', '', '']);
-      wsEq.addRow(['Aluno(a)', 'Rita Nova', 'rita@edu.pt', '2-A', 'Aluno', 'Não aplicável / Outra', '', '', '', '', 'Ativo', '', '', '', '', '', '', '', '20269911', '']);
+      wsEq.addRow(['Dr.', 'Carlos Novo', 'carlos@hosp.pt', 'Med. 2-A', 'Especialista', 'Medicina Interna', 'Membro Clássico', '', '', 22, 'Ativo', '', '', '', '', '99881', '61234', '', '', '']);
+      wsEq.addRow(['Aluno(a)', 'Rita Nova', 'rita@edu.pt', 'Med. 2-A', 'Aluno', 'Não aplicável / Outra', '', '', '', '', 'Ativo', '', '', '', '', '', '', '', '20269911', '']);
       const tplBuf = await tplWb.xlsx.writeBuffer();
       const parsedNew = await App.XlsxExport.parseTeamXLSX(tplBuf);
 
       const legacyWb = new global.ExcelJS.Workbook();
       const legacyWs = legacyWb.addWorksheet('Equipa');
       legacyWs.addRow(['Título', 'Nome', 'Email', 'Sector', 'Categoria', 'Especialidade', 'Perfil', 'Estado']);
-      legacyWs.addRow(['Dr.', 'João Especialista', 'joao@hosp.pt', '1-D', 'Especialista', 'Medicina Interna', 'Coordenador', 'Ativo']);
+      legacyWs.addRow(['Dr.', 'João Especialista', 'joao@hosp.pt', 'Med. 1-D', 'Especialista', 'Medicina Interna', 'Coordenador', 'Ativo']);
       const legacyBuf = await legacyWb.xlsx.writeBuffer();
       const parsedLegacy = await App.XlsxExport.parseTeamXLSX(legacyBuf);
 
@@ -967,7 +967,7 @@ async function testSecurityBackupAndPrivacy() {
   box.sandbox.desktopBridge = { saveBackup: async function (name, content) { saved.push({ name, content }); return { ok: true, path: 'C:\\Docs\\' + name }; } };
   App.Store.getState().mode = 'local';
   if (!App.Store.getState().members.length) {
-    App.Store.getState().members.push({ id: 'm1', name: 'Teste', role: 'coordenador', sector: '1-D', active: true });
+    App.Store.getState().members.push({ id: 'm1', name: 'Teste', role: 'administrador', sector: 'Med. 1-D', active: true });
   }
   const first = await App.Backup.maybeRunWeekly();
   assert(first && first.desktop, 'First weekly backup must run');
@@ -986,6 +986,96 @@ async function testSecurityBackupAndPrivacy() {
   assert(/Privacidade e Proteção de Dados Pessoais \(RGPD\)/.test(String(aboutHtml)), 'About must include the privacy notice');
 }
 
+async function testServiceAreasAndAssignments() {
+  // Datas relativas a hoje para que a colocação "actual" seja determinística
+  const iso = function (offset) { const d = new Date(); d.setDate(d.getDate() + offset); return d.toISOString().slice(0, 10); };
+  const sampleData = {
+    members: [
+      { id: 'dir', title: 'Dr.', name: 'Director', sector: 'Direção', category: 'Especialista', role: 'administrador', active: true },
+      { id: 'cA', title: 'Dr.ª', name: 'Coord A', sector: 'Coord. A', category: 'Especialista', role: 'coordenador', active: true },
+      { id: 'cB', title: 'Dr.ª', name: 'Coord B', sector: 'Coord. B', category: 'Especialista', role: 'coordenador', active: true },
+      { id: 'cD', title: 'Dr.ª', name: 'Coord D', sector: 'Coord. D', category: 'Especialista', role: 'coordenador', active: true },
+      { id: 'g3b', title: 'Dr.', name: 'Gestor 3B', sector: 'Med. 3-B', category: 'Especialista', role: 'gestor_sector', active: true },
+      { id: 'm3b', title: 'Dr.', name: 'Membro 3B', sector: 'Med. 3-B', category: 'Especialista', role: 'membro_plus', active: true },
+      { id: 'mov', title: 'Dr.', name: 'Interno que muda', sector: 'Med. 2-F', category: 'Interno Formação Específica', role: 'membro', active: true }
+    ],
+    assignments: [
+      { id: 'as1', memberId: 'mov', sectorId: 'Med. 1-A', startDate: iso(-100), endDate: iso(-11) },
+      { id: 'as2', memberId: 'mov', sectorId: 'Med. 2-F', startDate: iso(-10), endDate: null }
+    ],
+    absences: [
+      { id: 'a_old', memberId: 'mov', startDate: iso(-50), endDate: iso(-45), reason: 'Férias', period: 'full', status: 'pendente' },
+      { id: 'a_new', memberId: 'mov', startDate: iso(5), endDate: iso(8), reason: 'Férias', period: 'full', status: 'pendente' },
+      { id: 'a_3b', memberId: 'm3b', startDate: iso(1), endDate: iso(2), reason: 'Férias', period: 'full', status: 'pendente' }
+    ],
+    internRotations: [], internEvaluations: [], coverageRules: [],
+    settings: { customHolidays: [], alertOnlyWorkingDays: true },
+    demoUserId: 'dir'
+  };
+  const { sandbox } = createAppSandbox({ gpmi_dados_v1: JSON.stringify(sampleData) });
+  const App = sandbox.App;
+  const S = App.Store;
+  const P = S.Permissions;
+  S.init();
+  const ids = function (arr) { return Array.from(arr).map(function (x) { return x.id; }).sort(); };
+  const abs = function (id) { return S.getState().absences.find(function (a) { return a.id === id; }); };
+
+  // Configuração: 4 áreas, cada uma com Coordenação; Área C com Med. 1-D/2-A/2-C e UCIMI
+  assert.deepStrictEqual(Array.from(App.CONFIG.AREAS).map(function (a) { return a.id; }), ['A', 'B', 'C', 'D']);
+  ['A', 'B', 'C', 'D'].forEach(function (a) {
+    assert(App.getAreaSectors(a).some(function (s) { return s.isCoordination; }), 'Área ' + a + ' must have a Coordenação sector');
+  });
+  assert.deepStrictEqual(ids(App.getAreaSectors('C')), ['Coord. C', 'Med. 1-D', 'Med. 2-A', 'Med. 2-C', 'UCIMI']);
+
+  // Administrador: tudo
+  assert.strictEqual(S.getActiveMembers().length, 7, 'Administrador sees everyone');
+  assert(P.canApproveAbsence(abs('a_new')) && P.canManageSettings(), 'Administrador approves and manages settings');
+  assert.deepStrictEqual(Array.from(P.getAssignableRoles()).indexOf('administrador') >= 0, true);
+
+  // Colocação por data
+  assert.strictEqual(S.getMemberSectorOn(S.getMemberById('mov'), iso(-50)), 'Med. 1-A');
+  assert.strictEqual(S.getMemberSectorOn(S.getMemberById('mov'), iso(0)), 'Med. 2-F');
+
+  // Coordenadora A: a sua área apenas
+  S.setDemoUser('cA');
+  assert.deepStrictEqual(ids(S.getActiveMembers()), ['cA', 'g3b', 'm3b'], 'Coord A sees own area only');
+  assert(P.canApproveAbsence(abs('a_3b')), 'Coord A approves Med. 3-B');
+  assert(!P.canApproveAbsence(abs('a_new')) && !P.canApproveAbsence(abs('a_old')), 'Coord A cannot approve other areas');
+  assert(!P.canManageSettings(), 'Coordinator cannot manage service-wide settings');
+  assert(Array.from(P.getAssignableRoles()).indexOf('administrador') < 0 && Array.from(P.getAssignableRoles()).indexOf('coordenador') < 0, 'Coordinator cannot grant leadership roles');
+  assert.deepStrictEqual(ids(P.getAssignableSectors()), ['Coord. A', 'Med. 3-B', 'Med. 3-C']);
+  assert(P.canViewServiceOverview(), 'Coordinator can view the service overview');
+  await assert.rejects(S.saveMember({ name: 'X', sector: 'Med. 1-A', category: 'Outro', role: 'membro' }), /enfermarias da sua área/);
+  await assert.rejects(S.saveMember({ id: 'm3b', name: 'Membro 3B', sector: 'Med. 3-B', category: 'Especialista', role: 'administrador' }), /Administrador/);
+
+  // Pessoa que muda de área: B aprova o período antigo, D o novo
+  S.setDemoUser('cB');
+  assert(P.canApproveAbsence(abs('a_old')) && !P.canApproveAbsence(abs('a_new')), 'Coord B approves absences while the person was in Área B');
+  S.setDemoUser('cD');
+  assert(P.canApproveAbsence(abs('a_new')) && !P.canApproveAbsence(abs('a_old')), 'Coord D approves absences after the move');
+
+  // Coordenadora A muda o Membro 3B para a Área B daqui a 30 dias (histórico de colocações)
+  S.setDemoUser('cA');
+  const cur = S.getMemberAssignments('m3b');
+  assert.strictEqual(cur.length, 0, 'No history yet for m3b (uses current sector)');
+  await S.saveAssignment({ memberId: 'm3b', sectorId: 'Med. 3-B', startDate: iso(-365), endDate: iso(29) });
+  await S.saveAssignment({ memberId: 'm3b', sectorId: 'Med. 1-B', startDate: iso(30) });
+  await assert.rejects(S.saveAssignment({ memberId: 'm3b', sectorId: 'Med. 1-C', startDate: iso(40) }), /sobrepõe-se/);
+  assert.strictEqual(S.getMemberById('m3b').sector, 'Med. 3-B', 'Current sector unchanged until the move date');
+  assert.strictEqual(S.getMemberSectorOn(S.getMemberById('m3b'), iso(31)), 'Med. 1-B');
+
+  // Gestor 3B: só a sua enfermaria; não vê coordenadores
+  S.setDemoUser('g3b');
+  assert.deepStrictEqual(ids(S.getActiveMembers()), ['g3b', 'm3b']);
+  assert(!P.canViewServiceOverview(), 'Gestor cannot view the service overview');
+
+  // Vista do Serviço (modo local): motivos de saúde não são revelados
+  S.setDemoUser('cA');
+  const ov = await S.getServiceOverview(iso(0), iso(30));
+  assert.strictEqual(ov.members.length, 7, 'Overview lists all active people');
+  assert(Array.from(ov.absences).every(function (a) { return a.reason !== 'Baixa/Atestado'; }));
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -999,7 +1089,8 @@ const tests = [
   ['Previous-version desktop executable archiving', testArchivePreviousDist],
   ['No native confirm/prompt dialogs and SHA256SUMS generator', testNoNativeDialogsAndGenerateChecksums],
   ['Aluno category (FMUL default + student no.) and Mec./OM IDs across app, XLSX & PDF', testStudentCategoryAndMemberIds],
-  ['Security (sign-up rules, audit, bundled SDK), weekly backup and privacy notice', testSecurityBackupAndPrivacy]
+  ['Security (sign-up rules, audit, bundled SDK), weekly backup and privacy notice', testSecurityBackupAndPrivacy],
+  ['Service areas, area coordinators, administrators and placements by period', testServiceAreasAndAssignments]
 ];
 
 (async function runAll() {

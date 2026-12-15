@@ -293,6 +293,7 @@
       actorId: row.actor_id || null,
       actorName: row.actor_name || '',
       actorRole: row.actor_role || '',
+      area: row.area || '',
       sector: row.sector || '',
       action: row.action,
       entityType: row.entity_type,
@@ -441,6 +442,76 @@
     await sb.auth.signOut();
   }
 
+  function mapAssignmentFromDb(row) {
+    return {
+      id: row.id,
+      memberId: row.member_id,
+      sectorId: row.sector_id,
+      startDate: row.start_date,
+      endDate: row.end_date || null,
+      notes: row.notes || ''
+    };
+  }
+
+  function mapAssignmentToDb(a) {
+    return {
+      id: a.id,
+      member_id: a.memberId,
+      sector_id: a.sectorId,
+      start_date: a.startDate,
+      end_date: a.endDate || null,
+      notes: a.notes || ''
+    };
+  }
+
+  function mapSectorFromDb(row) {
+    return {
+      id: row.id,
+      areaId: row.area_id || null,
+      label: row.label,
+      color: row.color,
+      bg: row.bg,
+      isCoordination: !!row.is_coordination,
+      sortOrder: row.sort_order || 0,
+      active: row.active !== false
+    };
+  }
+
+  async function fetchAssignments() {
+    var sb = getClient();
+    var res = await sb.from('member_assignments').select('*').order('start_date');
+    if (res.error) throw res.error;
+    return (res.data || []).map(mapAssignmentFromDb);
+  }
+
+  async function fetchMember(id) {
+    var sb = getClient();
+    var res = await sb.from('members').select('*').eq('id', id).maybeSingle();
+    if (res.error) throw res.error;
+    return res.data ? mapMemberFromDb(res.data) : null;
+  }
+
+  async function upsertAssignment(a) {
+    var sb = getClient();
+    var res = await sb.from('member_assignments').upsert(mapAssignmentToDb(a)).select().single();
+    if (res.error) throw res.error;
+    return mapAssignmentFromDb(res.data);
+  }
+
+  async function deleteAssignment(id) {
+    var sb = getClient();
+    var res = await sb.from('member_assignments').delete().eq('id', id);
+    if (res.error) throw res.error;
+  }
+
+  async function getServiceOverview(fromISO, toISO) {
+    var sb = getClient();
+    var res = await sb.rpc('get_service_overview', { p_from: fromISO, p_to: toISO });
+    if (res.error) throw res.error;
+    var d = res.data || {};
+    return { members: d.members || [], assignments: d.assignments || [], absences: d.absences || [] };
+  }
+
   async function claimProfile() {
     var sb = getClient();
     if (!sb) return null;
@@ -452,6 +523,18 @@
   async function fetchAllData() {
     var sb = getClient();
     if (!sb) throw new Error('Supabase não configurado.');
+
+    // Aplica mudanças de enfermaria agendadas que entraram hoje em vigor (sem efeito quando nada mudou).
+    await sb.rpc('refresh_current_sectors').then(function () {}, function () {});
+
+    var orgResults = await Promise.all([
+      sb.from('areas').select('*').order('sort_order').then(function (r) { return r; }, function () { return { data: [] }; }),
+      sb.from('sectors').select('*').order('sort_order').then(function (r) { return r; }, function () { return { data: [] }; }),
+      sb.from('member_assignments').select('*').order('start_date').then(function (r) { return r; }, function () { return { data: [] }; })
+    ]);
+    var areaRows = (!orgResults[0].error && Array.isArray(orgResults[0].data)) ? orgResults[0].data : [];
+    var sectorRows = (!orgResults[1].error && Array.isArray(orgResults[1].data)) ? orgResults[1].data : [];
+    var assignmentRows = (!orgResults[2].error && Array.isArray(orgResults[2].data)) ? orgResults[2].data : [];
 
     var results = await Promise.all([
       sb.from('members').select('*').order('name'),
@@ -476,6 +559,9 @@
     var auditRows = (results[7] && !results[7].error && Array.isArray(results[7].data)) ? results[7].data : [];
     var studentEvalsRows = (results[8] && !results[8].error && Array.isArray(results[8].data)) ? results[8].data : [];
     return {
+      areas: areaRows.map(function (a) { return { id: a.id, name: a.name, color: a.color, sortOrder: a.sort_order || 0, active: a.active !== false }; }),
+      sectors: sectorRows.map(mapSectorFromDb),
+      assignments: assignmentRows.map(mapAssignmentFromDb),
       members: (results[0].data || []).map(mapMemberFromDb),
       absences: (results[1].data || []).map(mapAbsenceFromDb),
       internRotations: rotationsRows.map(mapRotationFromDb),
@@ -603,6 +689,14 @@
       var r1 = await sb.from('members').upsert(localState.members.map(mapMemberToDb));
       if (r1.error) throw r1.error;
     }
+    if (localState.assignments && localState.assignments.length) {
+      // A base de dados cria uma colocação inicial por pessoa; substitui-se pelo histórico local.
+      var ids = localState.members.map(function (m) { return m.id; });
+      var r0 = await sb.from('member_assignments').delete().in('member_id', ids);
+      if (r0.error) throw r0.error;
+      var r0b = await sb.from('member_assignments').upsert(localState.assignments.map(mapAssignmentToDb));
+      if (r0b.error) throw r0b.error;
+    }
     if (localState.coverageRules && localState.coverageRules.length) {
       var r2 = await sb.from('coverage_rules').upsert(localState.coverageRules.map(mapRuleToDb));
       if (r2.error) throw r2.error;
@@ -631,8 +725,11 @@
     if (!sb) return;
     unsubscribeRealtime();
     realtimeChannel = sb
-      .channel('equipa-realtime')
+      .channel('servico-mi-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, onChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'member_assignments' }, onChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'areas' }, onChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sectors' }, onChange)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'absences' }, onChange)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'intern_rotations' }, onChange)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'intern_evaluations' }, onChange)
@@ -670,6 +767,11 @@
     fetchAllData: fetchAllData,
     upsertMember: upsertMember,
     upsertMembers: upsertMembers,
+    fetchMember: fetchMember,
+    fetchAssignments: fetchAssignments,
+    upsertAssignment: upsertAssignment,
+    deleteAssignment: deleteAssignment,
+    getServiceOverview: getServiceOverview,
     deleteMember: deleteMember,
     upsertAbsence: upsertAbsence,
     deleteAbsence: deleteAbsence,

@@ -14,6 +14,7 @@
     internEvaluations: [],
     studentEvaluations: [],
     auditLogs: [],
+    assignments: [],
     anonMembers: [],
     anonAbsences: [],
     coverageRules: [],
@@ -44,6 +45,7 @@
         internEvaluations: state.internEvaluations,
         studentEvaluations: state.studentEvaluations,
         auditLogs: (state.auditLogs || []).slice(0, 300),
+        assignments: state.assignments || [],
         coverageRules: state.coverageRules,
         settings: state.settings,
         demoUserId: state.demoUserId
@@ -104,6 +106,7 @@
           state.internEvaluations = parsed.internEvaluations || [];
           state.studentEvaluations = parsed.studentEvaluations || [];
           state.auditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
+          state.assignments = Array.isArray(parsed.assignments) ? parsed.assignments : [];
           state.coverageRules = parsed.coverageRules || [];
           state.settings = parsed.settings || { customHolidays: [], alertOnlyWorkingDays: true };
           state.demoUserId = parsed.demoUserId || (parsed.members[0] && parsed.members[0].id) || null;
@@ -120,6 +123,7 @@
     state.internEvaluations = empty.internEvaluations || [];
     state.studentEvaluations = empty.studentEvaluations || [];
     state.auditLogs = [];
+    state.assignments = [];
     state.anonMembers = [];
     state.anonAbsences = [];
     state.coverageRules = empty.coverageRules;
@@ -182,11 +186,28 @@
     state.internEvaluations = data.internEvaluations || [];
     state.studentEvaluations = data.studentEvaluations || [];
     state.auditLogs = Array.isArray(data.auditLogs) ? data.auditLogs : [];
+    state.assignments = Array.isArray(data.assignments) ? data.assignments : [];
+    if (Array.isArray(data.areas) && data.areas.length) applyOrganization(data.areas, data.sectors || []);
     state.anonMembers = data.anonMembers || [];
     state.anonAbsences = data.anonAbsences || [];
     state.coverageRules = data.coverageRules;
     state.settings = data.settings;
     notify();
+  }
+
+  // Substitui as áreas/enfermarias por omissão pelas da base de dados (geridas pelos administradores).
+  function applyOrganization(areas, sectors) {
+    var defaults = {};
+    (App.CONFIG.AREAS || []).forEach(function (a) { defaults[a.id] = a; });
+    App.CONFIG.AREAS = areas.filter(function (a) { return a.active !== false; }).map(function (a) {
+      var d = defaults[a.id] || {};
+      return { id: a.id, name: a.name, color: a.color || d.color || '#0f766e', badge: d.badge || '' };
+    });
+    if (sectors.length) {
+      App.CONFIG.SECTORS = sectors.filter(function (x) { return x.active !== false; }).map(function (x) {
+        return { id: x.id, areaId: x.areaId || null, label: x.label || x.id, color: x.color, bg: x.bg, isCoordination: !!x.isCoordination };
+      });
+    }
   }
 
   function deactivateCloud() {
@@ -220,7 +241,7 @@
     }
     return state.members.find(function (m) { return m.id === state.demoUserId; }) ||
       state.members[0] ||
-      { id: 'local-coord', title: '', name: 'Coordenador', email: '', sector: 'Coordenação', category: 'Especialista', role: 'coordenador', vacationQuota: 22, active: true };
+      { id: 'local-coord', title: '', name: 'Administrador', email: '', sector: 'Direção', category: 'Especialista', role: 'administrador', vacationQuota: 22, active: true };
   }
 
   function setDemoUser(memberId) {
@@ -265,6 +286,74 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Áreas e colocações por período
+  // ---------------------------------------------------------------------------
+  var FAR_FUTURE = '9999-12-31';
+
+  function todayISO() {
+    return App.Dates.todayISO();
+  }
+
+  function addDaysISO(iso, n) {
+    return App.Dates.addDaysISO(iso, n);
+  }
+
+  function getMemberAssignments(memberId) {
+    return (state.assignments || []).filter(function (a) { return a.memberId === memberId; })
+      .sort(function (a, b) { return a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0; });
+  }
+
+  // Enfermaria em que a pessoa estava colocada num dado dia (sem histórico: a enfermaria actual).
+  function getMemberSectorOn(member, iso) {
+    if (!member) return null;
+    var list = getMemberAssignments(member.id);
+    for (var i = list.length - 1; i >= 0; i--) {
+      var a = list[i];
+      if (a.startDate <= iso && (!a.endDate || a.endDate >= iso)) return a.sectorId;
+    }
+    return member.sector || null;
+  }
+
+  function memberInArea(member, areaId, fromISO, toISO) {
+    if (!member || !areaId) return false;
+    var list = getMemberAssignments(member.id);
+    if (!list.length) return App.getSectorArea(member.sector) === areaId;
+    return list.some(function (a) {
+      return App.getSectorArea(a.sectorId) === areaId && a.startDate <= toISO && (!a.endDate || a.endDate >= fromISO);
+    });
+  }
+
+  function isAdmin(user) {
+    return !!user && user.role === 'administrador';
+  }
+
+  function getUserArea(user) {
+    return user ? App.getSectorArea(user.sector) : null;
+  }
+
+  // O coordenador vê pessoas que estiveram na sua área nos últimos 2 anos ou que lá estarão.
+  function coordSees(user, member) {
+    if (!user || user.role !== 'coordenador' || !member) return false;
+    return memberInArea(member, getUserArea(user), addDaysISO(todayISO(), -730), FAR_FUTURE);
+  }
+
+  // O coordenador gere a pessoa nessas datas (na sua área e sem perfil de coordenação/administração), ou a si próprio.
+  function coordManages(user, member, fromISO, toISO) {
+    if (!user || user.role !== 'coordenador' || !member) return false;
+    if (member.id === user.id) return true;
+    if (App.isLeadershipRole(member.role)) return false;
+    return memberInArea(member, getUserArea(user), fromISO || todayISO(), toISO || fromISO || todayISO());
+  }
+
+  function coordManagesAnyTime(user, member) {
+    return coordManages(user, member, addDaysISO(todayISO(), -730), FAR_FUTURE);
+  }
+
+  function sameSectorMember(user, member) {
+    return !!(user && member && !App.isLeadershipRole(member.role) && member.sector === user.sector);
+  }
+
   function getAggregateActiveMembers() {
     if (!Permissions.hasAppAccess()) return [];
     var user = getCurrentUser();
@@ -277,7 +366,7 @@
     }
     if (user.role === 'membro') {
       var localAnon = state.members.filter(function (m) {
-        return m && m.active !== false && m.role !== 'coordenador' && m.sector === user.sector && m.id !== user.id;
+        return m && m.active !== false && !App.isLeadershipRole(m.role) && m.sector === user.sector && m.id !== user.id;
       }).map(function (m) {
         return {
           id: m.id,
@@ -306,80 +395,146 @@
     return state.absences.map(function (a) {
       if (a.memberId === user.id) return a;
       var col = getMemberById(a.memberId);
-      if (col && col.active !== false && col.role !== 'coordenador' && col.sector === user.sector) {
+      if (col && col.active !== false && !App.isLeadershipRole(col.role) && col.sector === user.sector) {
         return Object.assign({}, a, { isAnonymous: true });
       }
       return a;
     });
   }
 
-  // Motor de Permissões
+  // Motor de Permissões (espelha as regras RLS de supabase/schema.sql)
   var Permissions = {
     hasAppAccess: function () {
       var role = getCurrentUser().role;
       return !!role && !App.isNoAccessRole(role);
     },
+    isAdmin: function () {
+      return isAdmin(getCurrentUser());
+    },
+    isCoordinator: function () {
+      return getCurrentUser().role === 'coordenador';
+    },
+    getMyArea: function () {
+      return getUserArea(getCurrentUser());
+    },
     canViewSector: function (sectorId) {
       if (!Permissions.hasAppAccess()) return false;
       var user = getCurrentUser();
-      if (user.role === 'coordenador') return true;
+      if (isAdmin(user)) return true;
+      if (user.role === 'coordenador') {
+        return !!sectorId && (sectorId === user.sector || App.getSectorArea(sectorId) === getUserArea(user));
+      }
       return !!sectorId && sectorId === user.sector;
     },
     getVisibleSectors: function () {
       if (!Permissions.hasAppAccess()) return [];
       var user = getCurrentUser();
-      if (user.role === 'coordenador') return App.CONFIG.SECTORS.slice();
+      if (isAdmin(user)) return App.CONFIG.SECTORS.slice();
+      if (user.role === 'coordenador') {
+        var area = getUserArea(user);
+        return App.CONFIG.SECTORS.filter(function (s) { return s.areaId === area || s.id === user.sector; });
+      }
       return App.CONFIG.SECTORS.filter(function (s) { return s.id === user.sector; });
+    },
+    getVisibleAreas: function () {
+      if (!Permissions.hasAppAccess()) return [];
+      var user = getCurrentUser();
+      if (isAdmin(user)) return (App.CONFIG.AREAS || []).slice();
+      var area = getUserArea(user);
+      return (App.CONFIG.AREAS || []).filter(function (a) { return a.id === area; });
+    },
+    canViewServiceOverview: function () {
+      var user = getCurrentUser();
+      return isAdmin(user) || user.role === 'coordenador';
     },
     canViewMember: function (member) {
       if (!member || member.isAnonymous || !Permissions.hasAppAccess()) return false;
       var user = getCurrentUser();
-      if (user.role === 'coordenador') return true;
-      if (member.role === 'coordenador' || member.sector !== user.sector) return false;
+      if (isAdmin(user)) return true;
+      if (member.id === user.id) return true;
+      if (user.role === 'coordenador') return coordSees(user, member);
+      if (App.isLeadershipRole(member.role) || member.sector !== user.sector) return false;
       if (user.role === 'gestor_sector' || user.role === 'consulta' || user.role === 'membro_plus') return true;
-      if (user.role === 'membro') return member.id === user.id;
       return false;
     },
     canViewAbsence: function (absence) {
       if (!absence) return false;
       if (absence.isAnonymous) return false;
-      return Permissions.canViewMember(getMemberById(absence.memberId));
+      var user = getCurrentUser();
+      var m = getMemberById(absence.memberId);
+      if (user.role === 'coordenador' && m && m.id !== user.id) {
+        return memberInArea(m, getUserArea(user), absence.startDate, absence.endDate);
+      }
+      return Permissions.canViewMember(m);
     },
     canManageTeam: function () {
-      return getCurrentUser().role === 'coordenador';
+      var role = getCurrentUser().role;
+      return role === 'administrador' || role === 'coordenador';
+    },
+    // Pode criar/alterar esta pessoa (ficha, colocações)? O servidor confirma a área e o perfil.
+    canManageMember: function (member) {
+      var user = getCurrentUser();
+      if (isAdmin(user)) return true;
+      if (!member) return user.role === 'coordenador';
+      return coordManages(user, member, todayISO(), todayISO());
+    },
+    canManageAssignments: function (member) {
+      var user = getCurrentUser();
+      if (isAdmin(user)) return true;
+      return !!member && member.id !== user.id && coordManagesAnyTime(user, member);
+    },
+    // Perfis que o utilizador pode atribuir a outras pessoas
+    getAssignableRoles: function () {
+      var user = getCurrentUser();
+      var all = Object.keys(App.CONFIG.ROLES);
+      if (isAdmin(user)) return all;
+      if (user.role === 'coordenador') return all.filter(function (r) { return !App.isLeadershipRole(r); });
+      return [];
+    },
+    // Enfermarias onde o utilizador pode colocar pessoas
+    getAssignableSectors: function () {
+      var user = getCurrentUser();
+      if (isAdmin(user)) return App.CONFIG.SECTORS.slice();
+      if (user.role === 'coordenador') {
+        var area = getUserArea(user);
+        return App.CONFIG.SECTORS.filter(function (s) { return s.areaId === area; });
+      }
+      return [];
     },
     canManageSettings: function () {
-      return getCurrentUser().role === 'coordenador';
+      // Feriados, definições gerais, áreas e enfermarias: só administradores
+      return isAdmin(getCurrentUser());
+    },
+    canManageCoverageRules: function (sectorId) {
+      var user = getCurrentUser();
+      if (isAdmin(user)) return true;
+      if (user.role !== 'coordenador') return false;
+      return sectorId ? App.getSectorArea(sectorId) === getUserArea(user) : true;
     },
     canCreateAbsence: function () {
       if (!Permissions.hasAppAccess()) return false;
       var role = getCurrentUser().role;
-      return role === 'coordenador' || role === 'gestor_sector' || App.isMemberRole(role);
+      return App.isLeadershipRole(role) || role === 'gestor_sector' || App.isMemberRole(role);
     },
-    canCreateForMember: function (targetMemberId) {
+    canCreateForMember: function (targetMemberId, fromISO, toISO) {
       var user = getCurrentUser();
-      if (user.role === 'coordenador') return true;
-      if (user.role === 'gestor_sector') {
-        var m = getMemberById(targetMemberId);
-        return !!(m && m.role !== 'coordenador' && m.sector === user.sector);
+      var m = getMemberById(targetMemberId);
+      if (isAdmin(user)) return true;
+      if (user.role === 'coordenador') {
+        return fromISO ? coordManages(user, m, fromISO, toISO) : coordManagesAnyTime(user, m);
       }
-      if (App.isMemberRole(user.role)) {
-        return targetMemberId === user.id;
-      }
+      if (user.role === 'gestor_sector') return sameSectorMember(user, m) || targetMemberId === user.id;
+      if (App.isMemberRole(user.role)) return targetMemberId === user.id;
       return false;
     },
     canEditAbsence: function (absence) {
       var user = getCurrentUser();
       if (!absence || absence.isAnonymous) return false;
-      if (user.role === 'coordenador') return true;
-      if (user.role === 'gestor_sector') {
-        var m = getMemberById(absence.memberId);
-        return !!(m && m.role !== 'coordenador' && m.sector === user.sector);
-      }
-      if (App.isMemberRole(user.role)) {
-        return absence.memberId === user.id && absence.status === 'pendente';
-      }
-      return false;
+      if (isAdmin(user)) return true;
+      var m = getMemberById(absence.memberId);
+      if (user.role === 'coordenador' && coordManages(user, m, absence.startDate, absence.endDate)) return true;
+      if (user.role === 'gestor_sector' && sameSectorMember(user, m)) return true;
+      return absence.memberId === user.id && absence.status === 'pendente';
     },
     canDeleteAbsence: function (absence) {
       return Permissions.canEditAbsence(absence);
@@ -387,11 +542,12 @@
     canApproveAbsence: function (absence) {
       var user = getCurrentUser();
       if (!absence || absence.isAnonymous || absence.status !== 'pendente') return false;
-      if (user.role === 'coordenador') return true;
+      if (isAdmin(user)) return true;
+      var m = getMemberById(absence.memberId);
+      if (user.role === 'coordenador') return coordManages(user, m, absence.startDate, absence.endDate);
       if (user.role === 'gestor_sector') {
-        var m = getMemberById(absence.memberId);
-        // Gestor de sector aprova membros do seu sector (exceto coordenadores; pedidos do próprio vão ao coordenador)
-        return !!(m && m.role !== 'coordenador' && m.sector === user.sector && m.id !== user.id);
+        // Gestor de setor aprova pessoas da sua enfermaria (os pedidos do próprio vão ao coordenador da área)
+        return !!(sameSectorMember(user, m) && m.id !== user.id);
       }
       return false;
     },
@@ -406,7 +562,7 @@
       return role !== 'membro';
     },
     canManageInterns: function () {
-      return getCurrentUser().role === 'coordenador';
+      return App.isLeadershipRole(getCurrentUser().role);
     },
     canViewStudentsTab: function () {
       if (!Permissions.hasAppAccess()) return false;
@@ -414,18 +570,17 @@
       return role !== 'membro';
     },
     canManageStudents: function () {
-      return getCurrentUser().role === 'coordenador';
+      return App.isLeadershipRole(getCurrentUser().role);
     },
     canManageStudentEvaluation: function (memberId) {
       return Permissions.canManageRotation(memberId);
     },
     canManageRotation: function (memberId) {
       var user = getCurrentUser();
-      if (user.role === 'coordenador') return true;
-      if (user.role === 'gestor_sector') {
-        var m = getMemberById(memberId);
-        return !!(m && m.role !== 'coordenador' && m.sector === user.sector);
-      }
+      if (isAdmin(user)) return true;
+      var m = getMemberById(memberId);
+      if (user.role === 'coordenador') return !!m && m.id !== user.id && coordManagesAnyTime(user, m);
+      if (user.role === 'gestor_sector') return sameSectorMember(user, m);
       return false;
     },
     canManageEvaluation: function (memberId) {
@@ -434,9 +589,12 @@
     getAllowedTargetMembers: function () {
       var user = getCurrentUser();
       var active = getActiveMembers();
-      if (user.role === 'coordenador') return active;
+      if (isAdmin(user)) return active;
+      if (user.role === 'coordenador') {
+        return active.filter(function (m) { return coordManagesAnyTime(user, m); });
+      }
       if (user.role === 'gestor_sector') {
-        return active.filter(function (m) { return m.role !== 'coordenador' && m.sector === user.sector; });
+        return active.filter(function (m) { return sameSectorMember(user, m) || m.id === user.id; });
       }
       if (App.isMemberRole(user.role)) {
         return active.filter(function (m) { return m.id === user.id; });
@@ -465,7 +623,7 @@
     var targetMember = getMemberById(payload.memberId);
     var status = payload.status;
     if (isNew) {
-      if (user.role === 'coordenador') {
+      if (App.isLeadershipRole(user.role)) {
         status = payload.status || 'aprovada';
       } else if (user.role === 'gestor_sector') {
         status = (targetMember && targetMember.id !== user.id && targetMember.sector === user.sector)
@@ -571,10 +729,34 @@
 
   async function saveMember(payload) {
     if (!Permissions.canManageTeam()) {
-      throw new Error('Apenas o Coordenador pode gerir a equipa.');
+      throw new Error('Apenas Administradores e Coordenadores podem gerir a equipa.');
     }
     if (!payload.name || !payload.name.trim()) {
       throw new Error('O nome é obrigatório.');
+    }
+    var actor = getCurrentUser();
+    var prevMember = payload.id ? getMemberById(payload.id) : null;
+    if (prevMember && !Permissions.canManageMember(prevMember)) {
+      throw new Error('Sem permissão para alterar esta pessoa (fora da sua área ou com perfil de gestão).');
+    }
+    if (!isAdmin(actor)) {
+      var editingSelf = prevMember && prevMember.id === actor.id;
+      if (editingSelf) {
+        if ((payload.role || prevMember.role) !== prevMember.role) {
+          throw new Error('Não pode alterar o seu próprio perfil.');
+        }
+        if (App.getSectorArea(payload.sector) !== App.getSectorArea(prevMember.sector)) {
+          throw new Error('Não pode mudar-se para outra área.');
+        }
+      } else {
+        if (Permissions.getAssignableRoles().indexOf(payload.role || 'membro') < 0) {
+          throw new Error('Apenas um Administrador pode atribuir o perfil «' + ((App.CONFIG.ROLES[payload.role] || {}).label || payload.role) + '».');
+        }
+        var allowedSectors = Permissions.getAssignableSectors().map(function (x) { return x.id; });
+        if (allowedSectors.indexOf(payload.sector) < 0) {
+          throw new Error('Só pode colocar pessoas em enfermarias da sua área. Para mudar alguém de área, use o histórico de colocações.');
+        }
+      }
     }
     var stayStart = payload.stayStartDate ? String(payload.stayStartDate).trim() : null;
     var stayEnd = payload.stayEndDate ? String(payload.stayEndDate).trim() : null;
@@ -607,6 +789,7 @@
       trainingNotes: payload.trainingNotes !== undefined ? String(payload.trainingNotes || '').trim() : (prev ? prev.trainingNotes : ''),
       active: payload.active !== false
     });
+    var prevSector = prev ? prev.sector : null;
     if (state.mode === 'cloud') {
       record = normalizeMember(await App.Cloud.upsertMember(record));
     }
@@ -614,6 +797,12 @@
     var wasNew = idx < 0;
     if (idx >= 0) state.members[idx] = record;
     else state.members.push(record);
+    if (state.mode === 'cloud') {
+      // A base de dados regista a colocação automaticamente; recarregar o histórico.
+      if (wasNew || prevSector !== record.sector) await reloadAssignmentsFromCloud();
+    } else {
+      syncLocalAssignmentOnSectorChange(record, wasNew ? null : prevSector, wasNew);
+    }
     recordAudit(
       wasNew ? 'criar' : 'editar',
       'membro',
@@ -626,23 +815,148 @@
     return record;
   }
 
+  // ---------------------------------------------------------------------------
+  // Colocações (histórico de áreas/enfermarias por período)
+  // ---------------------------------------------------------------------------
+  // Espelha em modo local os gatilhos da base de dados (after_member_sector_change / refresh_member_sector).
+  function syncLocalAssignmentOnSectorChange(member, prevSector, isNew) {
+    state.assignments = state.assignments || [];
+    var today = todayISO();
+    if (isNew) {
+      state.assignments.push({ id: App.uuid(), memberId: member.id, sectorId: member.sector,
+        startDate: member.stayStartDate || today, endDate: null, notes: 'Colocação inicial' });
+      return;
+    }
+    if (!prevSector || prevSector === member.sector) return;
+    state.assignments.forEach(function (a) {
+      if (a.memberId === member.id && a.startDate < today && (!a.endDate || a.endDate >= today)) {
+        a.endDate = addDaysISO(today, -1) < a.startDate ? a.startDate : addDaysISO(today, -1);
+      }
+    });
+    state.assignments = state.assignments.filter(function (a) { return !(a.memberId === member.id && a.startDate === today); });
+    state.assignments.push({ id: App.uuid(), memberId: member.id, sectorId: member.sector, startDate: today, endDate: null, notes: 'Mudança de enfermaria' });
+  }
+
+  function refreshLocalMemberSector(memberId) {
+    var m = getMemberById(memberId);
+    if (!m) return;
+    var today = todayISO();
+    var list = getMemberAssignments(memberId);
+    var current = list.filter(function (a) { return a.startDate <= today && (!a.endDate || a.endDate >= today); }).pop() ||
+      list.filter(function (a) { return a.startDate <= today; }).pop() || list[0];
+    if (current && current.sectorId !== m.sector) m.sector = current.sectorId;
+  }
+
+  async function reloadAssignmentsFromCloud() {
+    if (state.mode !== 'cloud' || !App.Cloud.fetchAssignments) return;
+    try {
+      state.assignments = await App.Cloud.fetchAssignments();
+    } catch (e) {
+      console.warn('Não foi possível recarregar as colocações:', e);
+    }
+  }
+
+  function validateAssignment(record) {
+    if (!record.memberId || !getMemberById(record.memberId)) throw new Error('Pessoa não encontrada.');
+    if (!record.sectorId || !App.CONFIG.SECTORS.some(function (x) { return x.id === record.sectorId; })) {
+      throw new Error('Escolha a enfermaria.');
+    }
+    if (!record.startDate) throw new Error('A data de início é obrigatória.');
+    if (record.endDate && record.endDate < record.startDate) throw new Error('A data de fim deve ser igual ou posterior à data de início.');
+    var clash = getMemberAssignments(record.memberId).find(function (a) {
+      return a.id !== record.id && a.startDate <= (record.endDate || FAR_FUTURE) && (a.endDate || FAR_FUTURE) >= record.startDate;
+    });
+    if (clash) {
+      throw new Error('Este período sobrepõe-se à colocação em ' + App.getSectorMeta(clash.sectorId).label + ' (' +
+        D.formatDatePT(clash.startDate) + (clash.endDate ? ' a ' + D.formatDatePT(clash.endDate) : ' em diante') +
+        '). Termine primeiro essa colocação.');
+    }
+  }
+
+  async function saveAssignment(payload) {
+    var member = getMemberById(payload.memberId);
+    if (!Permissions.canManageAssignments(member)) {
+      throw new Error('Sem permissão para alterar as colocações desta pessoa.');
+    }
+    var existing = payload.id ? (state.assignments || []).find(function (a) { return a.id === payload.id; }) : null;
+    var user = getCurrentUser();
+    if (existing && !isAdmin(user) && App.getSectorArea(existing.sectorId) !== getUserArea(user)) {
+      throw new Error('Só pode alterar colocações da sua área.');
+    }
+    var record = {
+      id: payload.id || App.uuid(),
+      memberId: payload.memberId,
+      sectorId: payload.sectorId,
+      startDate: payload.startDate,
+      endDate: payload.endDate || null,
+      notes: (payload.notes || '').trim()
+    };
+    validateAssignment(record);
+    if (state.mode === 'cloud') {
+      await App.Cloud.upsertAssignment(record);
+      await reloadAssignmentsFromCloud();
+      var fresh = await App.Cloud.fetchMember(record.memberId).catch(function () { return null; });
+      if (fresh) {
+        var i = state.members.findIndex(function (m) { return m.id === fresh.id; });
+        if (i >= 0) state.members[i] = normalizeMember(fresh);
+      }
+    } else {
+      state.assignments = (state.assignments || []).filter(function (a) { return a.id !== record.id; });
+      state.assignments.push(record);
+      refreshLocalMemberSector(record.memberId);
+    }
+    recordAudit(existing ? 'editar' : 'criar', 'colocacao', record.id, record.sectorId,
+      'Colocação de ' + App.formatMemberName(member) + ': ' + App.getSectorMeta(record.sectorId).label + ' (' + App.getAreaMeta(App.getSectorArea(record.sectorId)).name + ') de ' +
+      D.formatDatePT(record.startDate) + (record.endDate ? ' a ' + D.formatDatePT(record.endDate) : ' em diante'));
+    saveLocal();
+    notify();
+    return record;
+  }
+
+  async function deleteAssignment(id) {
+    var existing = (state.assignments || []).find(function (a) { return a.id === id; });
+    if (!existing) throw new Error('Colocação não encontrada.');
+    var member = getMemberById(existing.memberId);
+    var user = getCurrentUser();
+    if (!Permissions.canManageAssignments(member) || (!isAdmin(user) && App.getSectorArea(existing.sectorId) !== getUserArea(user))) {
+      throw new Error('Sem permissão para apagar esta colocação.');
+    }
+    if (getMemberAssignments(existing.memberId).length <= 1) {
+      throw new Error('A pessoa tem de ter pelo menos uma colocação.');
+    }
+    if (state.mode === 'cloud') {
+      await App.Cloud.deleteAssignment(id);
+      await reloadAssignmentsFromCloud();
+    } else {
+      state.assignments = state.assignments.filter(function (a) { return a.id !== id; });
+      refreshLocalMemberSector(existing.memberId);
+    }
+    recordAudit('eliminar', 'colocacao', id, existing.sectorId,
+      'Eliminada colocação de ' + App.formatMemberName(member) + ' em ' + App.getSectorMeta(existing.sectorId).label);
+    saveLocal();
+    notify();
+  }
+
   async function deleteMember(id) {
     if (!Permissions.canManageTeam()) {
-      throw new Error('Apenas o Coordenador pode remover elementos da equipa.');
+      throw new Error('Apenas Administradores e Coordenadores podem remover elementos da equipa.');
     }
     var target = state.members.find(function (m) { return m.id === id; });
     if (!target) {
       throw new Error('Elemento não encontrado.');
     }
+    if (!Permissions.canManageMember(target)) {
+      throw new Error('Sem permissão para remover esta pessoa (fora da sua área ou com perfil de gestão).');
+    }
     if (id === getCurrentUser().id) {
       throw new Error('Não pode remover o seu próprio utilizador ativo.');
     }
-    if (target.role === 'coordenador') {
-      var otherCoord = state.members.some(function (m) {
-        return m.id !== id && m.active !== false && m.role === 'coordenador';
+    if (target.role === 'administrador') {
+      var otherAdmin = state.members.some(function (m) {
+        return m.id !== id && m.active !== false && m.role === 'administrador';
       });
-      if (!otherCoord) {
-        throw new Error('Não é possível remover o único Coordenador ativo.');
+      if (!otherAdmin) {
+        throw new Error('Não é possível remover o único Administrador ativo.');
       }
     }
     if (state.mode === 'cloud') {
@@ -1224,6 +1538,7 @@
     state.internEvaluations = empty.internEvaluations || [];
     state.studentEvaluations = empty.studentEvaluations || [];
     state.auditLogs = [];
+    state.assignments = [];
     state.anonMembers = [];
     state.anonAbsences = [];
     state.coverageRules = empty.coverageRules;
@@ -1834,12 +2149,19 @@
   function getVisibleAuditLogs() {
     var user = getCurrentUser();
     if (!user) return [];
-    if (user.role === 'coordenador') {
+    if (user.role === 'administrador') {
       return (state.auditLogs || []).slice();
+    }
+    if (user.role === 'coordenador') {
+      var myArea = getUserArea(user);
+      return (state.auditLogs || []).filter(function (entry) {
+        var area = entry && (entry.area || App.getSectorArea(entry.sector));
+        return entry && area === myArea && entry.actorRole !== 'administrador';
+      });
     }
     if (user.role === 'gestor_sector') {
       return (state.auditLogs || []).filter(function (entry) {
-        return entry && entry.sector === user.sector && entry.actorRole !== 'coordenador';
+        return entry && entry.sector === user.sector && !App.isLeadershipRole(entry.actorRole);
       });
     }
     return [];
@@ -1941,6 +2263,30 @@
     };
   }
 
+  // Vista do Serviço (todas as áreas): quem está ausente. Coordenadores e administradores.
+  // Em modo Cloud usa a função get_service_overview (sem dados pessoais); em modo local usa os dados locais.
+  async function getServiceOverview(fromISO, toISO) {
+    if (!Permissions.canViewServiceOverview()) return { members: [], assignments: [], absences: [] };
+    if (state.mode === 'cloud') {
+      return App.Cloud.getServiceOverview(fromISO, toISO);
+    }
+    var sensitive = ['Férias', 'Folgas', 'Estágio', 'Descanso compensatório'];
+    return {
+      members: state.members.filter(function (m) { return m.active !== false && m.role !== 'sem_acesso'; }).map(function (m) {
+        return { id: m.id, title: m.title, name: m.name, category: m.category, sector: m.sector, area: App.getSectorArea(m.sector), role: m.role };
+      }),
+      assignments: (state.assignments || []).filter(function (a) {
+        return a.startDate <= toISO && (!a.endDate || a.endDate >= fromISO);
+      }).map(function (a) { return { memberId: a.memberId, sectorId: a.sectorId, startDate: a.startDate, endDate: a.endDate }; }),
+      absences: state.absences.filter(function (a) {
+        return a.status === 'aprovada' && a.startDate <= toISO && a.endDate >= fromISO;
+      }).map(function (a) {
+        return { memberId: a.memberId, startDate: a.startDate, endDate: a.endDate, period: a.period,
+          reason: sensitive.indexOf(a.reason) >= 0 ? a.reason : 'Ausência' };
+      })
+    };
+  }
+
   App.Store = {
     init: init,
     subscribe: subscribe,
@@ -1957,6 +2303,12 @@
     deleteAbsence: deleteAbsence,
     saveMember: saveMember,
     deleteMember: deleteMember,
+    saveAssignment: saveAssignment,
+    deleteAssignment: deleteAssignment,
+    getMemberAssignments: getMemberAssignments,
+    getMemberSectorOn: getMemberSectorOn,
+    memberInArea: memberInArea,
+    getServiceOverview: getServiceOverview,
     saveInternRotation: saveInternRotation,
     deleteInternRotation: deleteInternRotation,
     saveInternEvaluation: saveInternEvaluation,

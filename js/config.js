@@ -161,12 +161,33 @@
       anonKey: 'sb_publishable_KD4kAlpubhG3vXwTCBZzSQ_JDrf2vuB'
     },
 
+    // Áreas do Serviço (valores por omissão; em modo Cloud são substituídos pela tabela public.areas)
+    AREAS: [
+      { id: 'A', name: 'Área A', color: '#2f7fd0', badge: 'icons/areas/area-A.png' },
+      { id: 'B', name: 'Área B', color: '#78bee9', badge: 'icons/areas/area-B.png' },
+      { id: 'C', name: 'Área C', color: '#17908c', badge: 'icons/areas/area-C.png' },
+      { id: 'D', name: 'Área D', color: '#2cba85', badge: 'icons/areas/area-D.png' }
+    ],
+
+    // Enfermarias (setores) e respectiva área (em modo Cloud: tabela public.sectors). areaId null = Direção do Serviço.
     SECTORS: [
-      { id: '1-D', label: '1-D', color: '#0284c7', bg: '#e0f2fe' },
-      { id: '2-A', label: '2-A', color: '#0f766e', bg: '#ccfbf1' },
-      { id: '2-C', label: '2-C', color: '#7c3aed', bg: '#ede9fe' },
-      { id: 'UCIMI', label: 'UCIMI', color: '#be123c', bg: '#ffe4e6' },
-      { id: 'Coordenação', label: 'Coordenação', color: '#b45309', bg: '#fef3c7' }
+      { id: 'Direção', areaId: null, label: 'Direção do Serviço', color: '#0f172a', bg: '#e2e8f0', isCoordination: true },
+      { id: 'Coord. A', areaId: 'A', label: 'Coordenação A', color: '#1d4ed8', bg: '#dbeafe', isCoordination: true },
+      { id: 'Med. 3-B', areaId: 'A', label: 'Med. 3-B', color: '#2563eb', bg: '#dbeafe' },
+      { id: 'Med. 3-C', areaId: 'A', label: 'Med. 3-C', color: '#1e40af', bg: '#e0e7ff' },
+      { id: 'Coord. B', areaId: 'B', label: 'Coordenação B', color: '#0369a1', bg: '#e0f2fe', isCoordination: true },
+      { id: 'Med. 1-A', areaId: 'B', label: 'Med. 1-A', color: '#0284c7', bg: '#e0f2fe' },
+      { id: 'Med. 1-B', areaId: 'B', label: 'Med. 1-B', color: '#0891b2', bg: '#cffafe' },
+      { id: 'Med. 1-C', areaId: 'B', label: 'Med. 1-C', color: '#0e7490', bg: '#cffafe' },
+      { id: 'Coord. C', areaId: 'C', label: 'Coordenação C', color: '#b45309', bg: '#fef3c7', isCoordination: true },
+      { id: 'Med. 1-D', areaId: 'C', label: 'Med. 1-D', color: '#0284c7', bg: '#e0f2fe' },
+      { id: 'Med. 2-A', areaId: 'C', label: 'Med. 2-A', color: '#0f766e', bg: '#ccfbf1' },
+      { id: 'Med. 2-C', areaId: 'C', label: 'Med. 2-C', color: '#7c3aed', bg: '#ede9fe' },
+      { id: 'UCIMI', areaId: 'C', label: 'UCIMI', color: '#be123c', bg: '#ffe4e6' },
+      { id: 'Coord. D', areaId: 'D', label: 'Coordenação D', color: '#047857', bg: '#d1fae5', isCoordination: true },
+      { id: 'Med. 2-B', areaId: 'D', label: 'Med. 2-B', color: '#059669', bg: '#d1fae5' },
+      { id: 'Med. 2-D', areaId: 'D', label: 'Med. 2-D', color: '#15803d', bg: '#dcfce7' },
+      { id: 'Med. 2-F', areaId: 'D', label: 'Med. 2-F', color: '#4d7c0f', bg: '#ecfccb' }
     ],
 
     CATEGORIES: [
@@ -200,13 +221,21 @@
     },
 
     ROLES: {
+      administrador: {
+        id: 'administrador',
+        label: 'Administrador',
+        color: '#0f172a',
+        bg: '#e2e8f0',
+        badgeClass: 'badge-role-administrador',
+        description: 'Acesso total a todo o Serviço: pessoas, ausências, aprovações, regras, áreas, enfermarias, feriados e perfis (incluindo atribuir o perfil de Administrador).'
+      },
       coordenador: {
         id: 'coordenador',
-        label: 'Coordenador',
+        label: 'Coordenador de Área',
         color: '#6d28d9',
         bg: '#ede9fe',
         badgeClass: 'badge-role-coordenador',
-        description: 'Controlo total: equipa, regras, feriados e aprovação de todas as ausências (único perfil com acesso a dados de coordenadores).'
+        description: 'Gere a sua área: pessoas, colocações, ausências, aprovações, estágios, avaliações e regras de cobertura. Consulta as outras áreas (quem está ausente), sem dados pessoais.'
       },
       gestor_sector: {
         id: 'gestor_sector',
@@ -253,6 +282,25 @@
 
   App.isMemberRole = function (role) {
     return role === 'membro' || role === 'membro_plus';
+  };
+
+  // Perfis de gestão acima da enfermaria (não visíveis a gestores/membros de setor)
+  App.isLeadershipRole = function (role) {
+    return role === 'administrador' || role === 'coordenador';
+  };
+
+  App.getSectorArea = function (sectorId) {
+    var s = (App.CONFIG.SECTORS || []).find(function (x) { return x.id === sectorId; });
+    return s ? (s.areaId || null) : null;
+  };
+
+  App.getAreaMeta = function (areaId) {
+    return (App.CONFIG.AREAS || []).find(function (a) { return a.id === areaId; }) ||
+      { id: areaId || '', name: areaId ? 'Área ' + areaId : 'Direção do Serviço', color: '#475569', badge: '' };
+  };
+
+  App.getAreaSectors = function (areaId) {
+    return (App.CONFIG.SECTORS || []).filter(function (s) { return s.areaId === areaId; });
   };
 
   App.isInternCategory = function (cat) {
