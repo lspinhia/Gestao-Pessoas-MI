@@ -1,19 +1,73 @@
--- Schema SQL para Supabase (PostgreSQL + Auth + RLS + Realtime)
--- Execute este script no SQL Editor do seu projeto Supabase ou via migração.
+-- =====================================================================
+-- Gestão de Pessoas MI — esquema Supabase (PostgreSQL + Auth + RLS + Realtime)
+-- Versão 2.0.0 · Serviço de Medicina Interna (áreas A–D)
+-- Executar uma vez no SQL Editor de um projeto Supabase NOVO (é idempotente).
+-- Este ficheiro é público: não contém nomes nem e-mails da equipa.
+-- =====================================================================
 
 create extension if not exists pgcrypto;
-
--- Schema privado (não exposto na Data API) para funções auxiliares de RLS
 create schema if not exists private;
 
--- 1. Tabelas principais
+-- ---------------------------------------------------------------------
+-- 1. Organização do Serviço: áreas e enfermarias (setores)
+-- ---------------------------------------------------------------------
+create table if not exists public.areas (
+  id text primary key,                       -- 'A', 'B', 'C', 'D'
+  name text not null,                        -- 'Área A'
+  color text not null default '#0f766e',
+  sort_order integer not null default 0,
+  active boolean not null default true
+);
+
+create table if not exists public.sectors (
+  id text primary key,                       -- 'Med. 3-B', 'UCIMI', 'Coord. A', 'Direção'
+  area_id text references public.areas(id) on update cascade on delete restrict, -- null = Direção do Serviço
+  label text not null,
+  color text not null default '#0f766e',
+  bg text not null default '#ccfbf1',
+  is_coordination boolean not null default false,
+  sort_order integer not null default 0,
+  active boolean not null default true
+);
+
+insert into public.areas (id, name, color, sort_order) values
+  ('A', 'Área A', '#2f7fd0', 1),
+  ('B', 'Área B', '#78bee9', 2),
+  ('C', 'Área C', '#17908c', 3),
+  ('D', 'Área D', '#2cba85', 4)
+on conflict (id) do nothing;
+
+insert into public.sectors (id, area_id, label, color, bg, is_coordination, sort_order) values
+  ('Direção',   null, 'Direção do Serviço', '#0f172a', '#e2e8f0', true, 0),
+  ('Coord. A',  'A',  'Coordenação A', '#1d4ed8', '#dbeafe', true, 10),
+  ('Med. 3-B',  'A',  'Med. 3-B',      '#2563eb', '#dbeafe', false, 11),
+  ('Med. 3-C',  'A',  'Med. 3-C',      '#1e40af', '#e0e7ff', false, 12),
+  ('Coord. B',  'B',  'Coordenação B', '#0369a1', '#e0f2fe', true, 20),
+  ('Med. 1-A',  'B',  'Med. 1-A',      '#0284c7', '#e0f2fe', false, 21),
+  ('Med. 1-B',  'B',  'Med. 1-B',      '#0891b2', '#cffafe', false, 22),
+  ('Med. 1-C',  'B',  'Med. 1-C',      '#0e7490', '#cffafe', false, 23),
+  ('Coord. C',  'C',  'Coordenação C', '#b45309', '#fef3c7', true, 30),
+  ('Med. 1-D',  'C',  'Med. 1-D',      '#0284c7', '#e0f2fe', false, 31),
+  ('Med. 2-A',  'C',  'Med. 2-A',      '#0f766e', '#ccfbf1', false, 32),
+  ('Med. 2-C',  'C',  'Med. 2-C',      '#7c3aed', '#ede9fe', false, 33),
+  ('UCIMI',     'C',  'UCIMI',         '#be123c', '#ffe4e6', false, 34),
+  ('Coord. D',  'D',  'Coordenação D', '#047857', '#d1fae5', true, 40),
+  ('Med. 2-B',  'D',  'Med. 2-B',      '#059669', '#d1fae5', false, 41),
+  ('Med. 2-D',  'D',  'Med. 2-D',      '#15803d', '#dcfce7', false, 42),
+  ('Med. 2-F',  'D',  'Med. 2-F',      '#4d7c0f', '#ecfccb', false, 43)
+on conflict (id) do nothing;
+
+-- ---------------------------------------------------------------------
+-- 2. Pessoas, colocações por período e restantes tabelas
+-- ---------------------------------------------------------------------
 create table if not exists public.members (
   id text primary key default gen_random_uuid()::text,
   user_id uuid unique references auth.users(id) on delete set null,
   title text not null default '',
   name text not null,
   email text unique,
-  sector text not null check (sector in ('1-D', '2-A', '2-C', 'UCIMI', 'Coordenação')),
+  -- Enfermaria actual (mantida automaticamente a partir de member_assignments)
+  sector text not null references public.sectors(id) on update cascade on delete restrict,
   category text not null check (category in ('Especialista', 'Interno Formação Específica', 'Interno Formação Geral', 'Aluno', 'Outro')),
   specialty text not null default 'Medicina Interna',
   mecanografico text not null default '',
@@ -21,7 +75,7 @@ create table if not exists public.members (
   medical_school text not null default '',
   student_number text not null default '',
   curricular_year text not null default '',
-  role text not null default 'membro' check (role in ('coordenador', 'gestor_sector', 'membro_plus', 'membro', 'consulta', 'sem_acesso')),
+  role text not null default 'membro' check (role in ('administrador', 'coordenador', 'gestor_sector', 'membro_plus', 'membro', 'consulta', 'sem_acesso')),
   vacation_quota numeric(4,1) not null default 22,
   stay_start_date date,
   stay_end_date date check (stay_end_date is null or stay_start_date is null or stay_end_date >= stay_start_date),
@@ -34,64 +88,16 @@ create table if not exists public.members (
   created_at timestamptz not null default now()
 );
 
--- Migração idempotente para bases de dados já criadas anteriormente
-alter table public.members add column if not exists title text not null default '';
-alter table public.members alter column title set default '';
-alter table public.members add column if not exists specialty text not null default 'Medicina Interna';
-alter table public.members add column if not exists stay_start_date date;
-alter table public.members add column if not exists stay_end_date date;
-alter table public.members add column if not exists intern_year text not null default '';
-alter table public.members add column if not exists intern_start_date date;
-alter table public.members add column if not exists tutor_id text references public.members(id) on delete set null;
-alter table public.members add column if not exists origin_service text not null default '';
-alter table public.members add column if not exists training_notes text not null default '';
-alter table public.members add column if not exists mecanografico text not null default '';
-alter table public.members add column if not exists om_number text not null default '';
-alter table public.members add column if not exists medical_school text not null default '';
-alter table public.members add column if not exists student_number text not null default '';
-alter table public.members add column if not exists curricular_year text not null default '';
-
-do $$
-declare
-  v_con text;
-begin
-  select c.conname into v_con
-  from pg_constraint c
-  where c.conrelid = 'public.members'::regclass
-    and c.contype = 'c'
-    and pg_get_constraintdef(c.oid) ilike '%Especialista%'
-    and pg_get_constraintdef(c.oid) ilike '%Outro%';
-  if v_con is not null then
-    execute format('alter table public.members drop constraint %I', v_con);
-  end if;
-  alter table public.members
-    add constraint members_category_check
-    check (category in ('Especialista', 'Interno Formação Específica', 'Interno Formação Geral', 'Aluno', 'Outro'));
-exception when duplicate_object then
-  null;
-end
-$$;
-
-do $$
-declare
-  v_con text;
-begin
-  select c.conname into v_con
-  from pg_constraint c
-  where c.conrelid = 'public.members'::regclass
-    and c.contype = 'c'
-    and pg_get_constraintdef(c.oid) ilike '%coordenador%'
-    and pg_get_constraintdef(c.oid) ilike '%gestor_sector%';
-  if v_con is not null then
-    execute format('alter table public.members drop constraint %I', v_con);
-  end if;
-  alter table public.members
-    add constraint members_role_check
-    check (role in ('coordenador', 'gestor_sector', 'membro_plus', 'membro', 'consulta', 'sem_acesso'));
-exception when duplicate_object then
-  null;
-end
-$$;
+-- Histórico de colocações: em que enfermaria (e portanto área) esteve cada pessoa, e quando.
+create table if not exists public.member_assignments (
+  id text primary key default gen_random_uuid()::text,
+  member_id text not null references public.members(id) on delete cascade,
+  sector_id text not null references public.sectors(id) on update cascade on delete restrict,
+  start_date date not null,
+  end_date date check (end_date is null or end_date >= start_date),
+  notes text not null default '',
+  created_at timestamptz not null default now()
+);
 
 create table if not exists public.absences (
   id text primary key default gen_random_uuid()::text,
@@ -109,41 +115,17 @@ create table if not exists public.absences (
 
 create table if not exists public.coverage_rules (
   id text primary key default gen_random_uuid()::text,
-  sector text not null check (sector in ('1-D', '2-A', '2-C', 'UCIMI', 'Coordenação')),
+  sector text not null references public.sectors(id) on update cascade on delete cascade,
   category text not null check (category in ('Especialista', 'Interno Formação Específica', 'Interno Formação Geral', 'Outro', 'TOTAL')),
   min_present integer not null default 0 check (min_present >= 0),
   unique (sector, category)
 );
-
-delete from public.coverage_rules where category = 'Aluno';
-
-do $$
-declare
-  v_con text;
-begin
-  select c.conname into v_con
-  from pg_constraint c
-  where c.conrelid = 'public.coverage_rules'::regclass
-    and c.contype = 'c'
-    and pg_get_constraintdef(c.oid) ilike '%Especialista%'
-    and pg_get_constraintdef(c.oid) ilike '%TOTAL%';
-  if v_con is not null then
-    execute format('alter table public.coverage_rules drop constraint %I', v_con);
-  end if;
-  alter table public.coverage_rules
-    add constraint coverage_rules_category_check
-    check (category in ('Especialista', 'Interno Formação Específica', 'Interno Formação Geral', 'Outro', 'TOTAL'));
-exception when duplicate_object then
-  null;
-end
-$$;
 
 create table if not exists public.app_settings (
   id integer primary key default 1 check (id = 1),
   custom_holidays jsonb not null default '[]'::jsonb,
   alert_only_working_days boolean not null default true
 );
-
 insert into public.app_settings (id) values (1) on conflict (id) do nothing;
 
 create table if not exists public.intern_rotations (
@@ -194,6 +176,7 @@ create table if not exists public.audit_logs (
   actor_id text references public.members(id) on delete set null,
   actor_name text not null default '',
   actor_role text not null default '',
+  area text not null default '',
   sector text not null default '',
   action text not null,
   entity_type text not null,
@@ -201,6 +184,9 @@ create table if not exists public.audit_logs (
   summary text not null default ''
 );
 
+create index if not exists idx_sectors_area on public.sectors (area_id);
+create index if not exists idx_assignments_member on public.member_assignments (member_id, start_date);
+create index if not exists idx_assignments_sector on public.member_assignments (sector_id);
 create index if not exists idx_absences_dates on public.absences (start_date, end_date);
 create index if not exists idx_absences_member on public.absences (member_id);
 create index if not exists idx_members_sector on public.members (sector);
@@ -215,113 +201,258 @@ create index if not exists idx_intern_evaluations_rotation on public.intern_eval
 create index if not exists idx_student_evaluations_member on public.student_evaluations (member_id);
 create index if not exists idx_student_evaluations_date on public.student_evaluations (evaluation_date);
 create index if not exists idx_audit_logs_created_at on public.audit_logs (created_at desc);
+create index if not exists idx_audit_logs_area on public.audit_logs (area);
 create index if not exists idx_audit_logs_sector on public.audit_logs (sector);
 create index if not exists idx_audit_logs_actor on public.audit_logs (actor_id);
 
--- 2. Funções auxiliares SECURITY DEFINER em schema privado (não expostas em /rest/v1/rpc)
+-- ---------------------------------------------------------------------
+-- 3. Funções auxiliares (schema privado, não expostas na Data API)
+-- ---------------------------------------------------------------------
 create or replace function private.get_my_role()
-returns text
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select role from public.members where user_id = (select auth.uid()) and active = true and role <> 'sem_acesso' limit 1;
-$$;
-
-create or replace function private.get_my_sector()
-returns text
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select sector from public.members where user_id = (select auth.uid()) and active = true and role <> 'sem_acesso' limit 1;
+returns text language sql stable security definer set search_path = '' as $$
+  select role from public.members
+  where user_id = (select auth.uid()) and active = true and role <> 'sem_acesso' limit 1;
 $$;
 
 create or replace function private.get_my_member_id()
-returns text
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select id from public.members where user_id = (select auth.uid()) and active = true and role <> 'sem_acesso' limit 1;
+returns text language sql stable security definer set search_path = '' as $$
+  select id from public.members
+  where user_id = (select auth.uid()) and active = true and role <> 'sem_acesso' limit 1;
+$$;
+
+create or replace function private.get_my_sector()
+returns text language sql stable security definer set search_path = '' as $$
+  select sector from public.members
+  where user_id = (select auth.uid()) and active = true and role <> 'sem_acesso' limit 1;
+$$;
+
+-- Área da pessoa autenticada (pela sua enfermaria actual; a Direção não tem área)
+create or replace function private.get_my_area()
+returns text language sql stable security definer set search_path = '' as $$
+  select s.area_id from public.members m join public.sectors s on s.id = m.sector
+  where m.user_id = (select auth.uid()) and m.active = true and m.role <> 'sem_acesso' limit 1;
+$$;
+
+create or replace function private.is_admin()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce((select private.get_my_role()) = 'administrador', false);
+$$;
+
+create or replace function private.sector_area(p_sector text)
+returns text language sql stable security definer set search_path = '' as $$
+  select area_id from public.sectors where id = p_sector;
+$$;
+
+-- A pessoa esteve colocada na área p_area em algum dia do intervalo [p_from, p_to]?
+-- Sem histórico de colocações, usa a enfermaria actual.
+create or replace function private.member_in_area(p_member text, p_area text, p_from date, p_to date)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select p_area is not null and (
+    exists (
+      select 1 from public.member_assignments ma
+      join public.sectors s on s.id = ma.sector_id
+      where ma.member_id = p_member
+        and s.area_id = p_area
+        and ma.start_date <= p_to
+        and (ma.end_date is null or ma.end_date >= p_from)
+    )
+    or (
+      not exists (select 1 from public.member_assignments ma2 where ma2.member_id = p_member)
+      and exists (
+        select 1 from public.members m join public.sectors s on s.id = m.sector
+        where m.id = p_member and s.area_id = p_area
+      )
+    )
+  );
+$$;
+
+-- O coordenador autenticado pode gerir esta pessoa nestas datas? (pessoa na sua área, sem perfil de gestão superior)
+create or replace function private.coord_manages(p_member text, p_from date, p_to date)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select (select private.get_my_role()) = 'coordenador'
+    and (
+      p_member = (select private.get_my_member_id())
+      or (
+        private.member_in_area(p_member, (select private.get_my_area()), p_from, p_to)
+        and not exists (select 1 from public.members m where m.id = p_member and m.role in ('administrador', 'coordenador'))
+      )
+    );
+$$;
+
+-- Pessoas visíveis ao coordenador: na sua área nos últimos 2 anos ou no futuro
+create or replace function private.coord_sees(p_member text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select (select private.get_my_role()) = 'coordenador'
+    and private.member_in_area(p_member, (select private.get_my_area()), (current_date - 730), date '9999-12-31');
+$$;
+
+-- Mesmo setor (enfermaria) que a pessoa autenticada e sem perfil de coordenação/administração
+create or replace function private.same_sector_member(p_member text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.members m
+    where m.id = p_member
+      and m.role not in ('administrador', 'coordenador')
+      and m.sector = (select private.get_my_sector())
+  );
 $$;
 
 revoke all on schema private from public, anon;
 grant usage on schema private to authenticated;
-revoke execute on function private.get_my_role() from public, anon;
-revoke execute on function private.get_my_sector() from public, anon;
-revoke execute on function private.get_my_member_id() from public, anon;
-grant execute on function private.get_my_role() to authenticated;
-grant execute on function private.get_my_sector() to authenticated;
-grant execute on function private.get_my_member_id() to authenticated;
+do $$
+declare f text;
+begin
+  foreach f in array array[
+    'private.get_my_role()', 'private.get_my_member_id()', 'private.get_my_sector()', 'private.get_my_area()',
+    'private.is_admin()', 'private.sector_area(text)', 'private.member_in_area(text, text, date, date)',
+    'private.coord_manages(text, date, date)', 'private.coord_sees(text)', 'private.same_sector_member(text)'
+  ] loop
+    execute format('revoke execute on function %s from public, anon', f);
+    execute format('grant execute on function %s to authenticated', f);
+  end loop;
+end
+$$;
 
--- Associa automaticamente o utilizador autenticado ao registo de membro pelo email.
--- Apenas numa instalação nova (tabela members totalmente vazia) o primeiro utilizador autenticado é criado como Coordenador.
--- (v1.6.0) Deixou de haver promoção automática quando já existem membros, mesmo sem Coordenador vinculado.
+-- ---------------------------------------------------------------------
+-- 4. Sincronização entre colocações e enfermaria actual
+-- ---------------------------------------------------------------------
+-- Recalcula members.sector a partir da colocação em vigor hoje (ou, na falta dela, da mais recente já iniciada).
+create or replace function private.refresh_member_sector(p_member text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_sector text;
+begin
+  select ma.sector_id into v_sector
+  from public.member_assignments ma
+  where ma.member_id = p_member and ma.start_date <= current_date
+  order by (ma.end_date is null or ma.end_date >= current_date) desc, ma.start_date desc
+  limit 1;
+  if v_sector is null then
+    select ma.sector_id into v_sector from public.member_assignments ma
+    where ma.member_id = p_member order by ma.start_date asc limit 1;
+  end if;
+  if v_sector is not null then
+    update public.members set sector = v_sector where id = p_member and sector is distinct from v_sector;
+  end if;
+end;
+$$;
+revoke execute on function private.refresh_member_sector(text) from public, anon, authenticated;
+
+create or replace function private.after_assignment_change()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if pg_trigger_depth() > 1 then
+    return null;
+  end if;
+  perform private.refresh_member_sector(coalesce(new.member_id, old.member_id));
+  if tg_op = 'UPDATE' and new.member_id <> old.member_id then
+    perform private.refresh_member_sector(old.member_id);
+  end if;
+  return null;
+end;
+$$;
+revoke execute on function private.after_assignment_change() from public, anon;
+
+drop trigger if exists after_assignment_change on public.member_assignments;
+create trigger after_assignment_change
+  after insert or update or delete on public.member_assignments
+  for each row execute function private.after_assignment_change();
+
+-- Quando a enfermaria é escolhida directamente na ficha da pessoa, regista-se a colocação correspondente.
+create or replace function private.after_member_sector_change()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare v_start date;
+begin
+  if pg_trigger_depth() > 1 then
+    return null;
+  end if;
+  if tg_op = 'INSERT' then
+    v_start := coalesce(new.stay_start_date, (new.created_at at time zone 'Europe/Lisbon')::date, current_date);
+    insert into public.member_assignments (member_id, sector_id, start_date, notes)
+    values (new.id, new.sector, v_start, 'Colocação inicial');
+  elsif new.sector is distinct from old.sector then
+    update public.member_assignments
+       set end_date = greatest(start_date, current_date - 1)
+     where member_id = new.id and (end_date is null or end_date >= current_date) and start_date < current_date;
+    delete from public.member_assignments
+     where member_id = new.id and start_date = current_date;
+    insert into public.member_assignments (member_id, sector_id, start_date, notes)
+    values (new.id, new.sector, current_date, 'Mudança de enfermaria');
+  end if;
+  return null;
+end;
+$$;
+revoke execute on function private.after_member_sector_change() from public, anon;
+
+drop trigger if exists after_member_sector_change on public.members;
+create trigger after_member_sector_change
+  after insert or update of sector on public.members
+  for each row execute function private.after_member_sector_change();
+
+-- Actualiza as enfermarias actuais de todas as pessoas (mudanças agendadas que entraram hoje em vigor).
+-- Chamada pela app ao arrancar; barata e sem efeitos quando nada mudou.
+create or replace function public.refresh_current_sectors()
+returns integer language plpgsql security definer set search_path = '' as $$
+declare r record; n integer := 0;
+begin
+  if (select private.get_my_role()) is null then
+    return 0;
+  end if;
+  for r in
+    select distinct ma.member_id from public.member_assignments ma
+    join public.members m on m.id = ma.member_id
+    where ma.start_date <= current_date and (ma.end_date is null or ma.end_date >= current_date)
+      and ma.sector_id <> m.sector
+  loop
+    perform private.refresh_member_sector(r.member_id);
+    n := n + 1;
+  end loop;
+  return n;
+end;
+$$;
+revoke execute on function public.refresh_current_sectors() from public, anon;
+grant execute on function public.refresh_current_sectors() to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 5. Associação de contas e dados agregados
+-- ---------------------------------------------------------------------
+-- Associa o utilizador autenticado ao registo de pessoa pelo e-mail.
+-- Numa instalação nova (sem pessoas) o primeiro utilizador é criado como Administrador na Direção.
 create or replace function public.claim_member_profile()
-returns public.members
-language plpgsql
-security definer
-set search_path = ''
-as $$
+returns public.members language plpgsql security definer set search_path = '' as $$
 declare
   v_uid uuid := auth.uid();
   v_email text := lower(coalesce(auth.email(), ''));
   v_member public.members;
-  v_has_members boolean;
 begin
   if v_uid is null then
     raise exception 'Utilizador não autenticado';
   end if;
-
   select * into v_member from public.members where user_id = v_uid limit 1;
   if found then
-    if v_member.role = 'sem_acesso' then
-      return null;
-    end if;
+    if v_member.role = 'sem_acesso' then return null; end if;
     return v_member;
   end if;
-
   if v_email <> '' then
-    update public.members
-       set user_id = v_uid
-     where lower(email) = v_email
-       and user_id is null
-       and role <> 'sem_acesso'
+    update public.members set user_id = v_uid
+     where lower(email) = v_email and user_id is null and role <> 'sem_acesso'
      returning * into v_member;
-    if found then
-      return v_member;
-    end if;
+    if found then return v_member; end if;
   end if;
-
-  select exists(select 1 from public.members)
-    into v_has_members;
-
-  if not v_has_members then
+  if not exists (select 1 from public.members) then
     insert into public.members (name, email, sector, category, role, user_id)
-    values (coalesce(nullif(split_part(v_email, '@', 1), ''), 'Coordenador'), nullif(v_email, ''), 'Coordenação', 'Especialista', 'coordenador', v_uid)
+    values (coalesce(nullif(split_part(v_email, '@', 1), ''), 'Administrador'), nullif(v_email, ''), 'Direção', 'Especialista', 'administrador', v_uid)
     returning * into v_member;
     return v_member;
   end if;
-
   return null;
 end;
 $$;
-
 revoke execute on function public.claim_member_profile() from public, anon;
 grant execute on function public.claim_member_profile() to authenticated;
 
--- Dados agregados anónimos para o perfil Membro Clássico (exclui coordenadores e não expõe nomes/emails/notas)
+-- Dados anónimos da enfermaria para o perfil Membro (sem nomes, e-mails ou notas)
 create or replace function public.get_anonymous_aggregates()
-returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
   v_role text := private.get_my_role();
   v_my_id text := private.get_my_member_id();
@@ -329,586 +460,336 @@ declare
   v_members jsonb;
   v_absences jsonb;
 begin
-  if v_role <> 'membro' then
+  if v_role is distinct from 'membro' then
     return jsonb_build_object('members', '[]'::jsonb, 'absences', '[]'::jsonb);
   end if;
-
   with anon_pool as (
-    select
-      m.id as real_id,
-      'anon-' || row_number() over (order by m.id)::text as anon_id,
-      m.sector,
-      m.category,
-      m.stay_start_date,
-      m.stay_end_date,
-      m.active
+    select m.id as real_id, 'anon-' || row_number() over (order by m.id)::text as anon_id,
+           m.sector, m.category, m.stay_start_date, m.stay_end_date, m.active
     from public.members m
-    where m.active = true
-      and m.role <> 'coordenador'
-      and m.sector = v_my_sector
-      and m.id <> coalesce(v_my_id, '')
+    where m.active = true and m.role not in ('administrador', 'coordenador')
+      and m.sector = v_my_sector and m.id <> coalesce(v_my_id, '')
   ),
   anon_abs as (
-    select
-      'anon-abs-' || row_number() over (order by a.id)::text as anon_abs_id,
-      p2.anon_id,
-      a.start_date,
-      a.end_date,
-      a.period,
-      a.reason,
-      a.status
-    from public.absences a
-    join anon_pool p2 on p2.real_id = a.member_id
+    select 'anon-abs-' || row_number() over (order by a.id)::text as anon_abs_id, p2.anon_id,
+           a.start_date, a.end_date, a.period, a.reason, a.status
+    from public.absences a join anon_pool p2 on p2.real_id = a.member_id
     where a.status <> 'rejeitada'
   )
   select
-    coalesce(
-      (
-        select jsonb_agg(
-          jsonb_build_object(
-            'id', p.anon_id,
-            'sector', p.sector,
-            'category', p.category,
-            'stayStartDate', p.stay_start_date,
-            'stayEndDate', p.stay_end_date,
-            'active', p.active,
-            'isAnonymous', true
-          )
-        )
-        from anon_pool p
-      ),
-      '[]'::jsonb
-    ),
-    coalesce(
-      (
-        select jsonb_agg(
-          jsonb_build_object(
-            'id', ab.anon_abs_id,
-            'memberId', ab.anon_id,
-            'startDate', ab.start_date,
-            'endDate', ab.end_date,
-            'period', ab.period,
-            'reason', ab.reason,
-            'status', ab.status,
-            'isAnonymous', true
-          )
-        )
-        from anon_abs ab
-      ),
-      '[]'::jsonb
-    )
+    coalesce((select jsonb_agg(jsonb_build_object('id', p.anon_id, 'sector', p.sector, 'category', p.category,
+      'stayStartDate', p.stay_start_date, 'stayEndDate', p.stay_end_date, 'active', p.active, 'isAnonymous', true)) from anon_pool p), '[]'::jsonb),
+    coalesce((select jsonb_agg(jsonb_build_object('id', ab.anon_abs_id, 'memberId', ab.anon_id, 'startDate', ab.start_date,
+      'endDate', ab.end_date, 'period', ab.period, 'reason', ab.reason, 'status', ab.status, 'isAnonymous', true)) from anon_abs ab), '[]'::jsonb)
   into v_members, v_absences;
-
-  return jsonb_build_object(
-    'members', coalesce(v_members, '[]'::jsonb),
-    'absences', coalesce(v_absences, '[]'::jsonb)
-  );
+  return jsonb_build_object('members', v_members, 'absences', v_absences);
 end;
 $$;
-
 revoke execute on function public.get_anonymous_aggregates() from public, anon;
 grant execute on function public.get_anonymous_aggregates() to authenticated;
 
--- 3. Permissões da Data API e Row Level Security (RLS)
-revoke all on public.members, public.absences, public.coverage_rules, public.app_settings, public.intern_rotations, public.intern_evaluations, public.student_evaluations, public.audit_logs from anon;
-grant select, insert, update, delete on public.members, public.absences, public.coverage_rules, public.app_settings, public.intern_rotations, public.intern_evaluations, public.student_evaluations to authenticated;
+-- Vista do Serviço para coordenadores e administradores: quem está ausente em todas as áreas.
+-- Só nome, categoria, área, enfermaria e ausências aprovadas; motivos de saúde ou licença surgem apenas como «Ausência».
+create or replace function public.get_service_overview(p_from date, p_to date)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_role text := private.get_my_role();
+begin
+  if v_role is null or v_role not in ('administrador', 'coordenador') then
+    return jsonb_build_object('members', '[]'::jsonb, 'absences', '[]'::jsonb);
+  end if;
+  if p_to < p_from or p_to - p_from > 400 then
+    raise exception 'Intervalo inválido (máximo de 400 dias).';
+  end if;
+  return jsonb_build_object(
+    'members', coalesce((
+      select jsonb_agg(jsonb_build_object('id', m.id, 'title', m.title, 'name', m.name, 'category', m.category,
+        'sector', m.sector, 'area', s.area_id, 'role', m.role) order by s.sort_order, m.name)
+      from public.members m join public.sectors s on s.id = m.sector
+      where m.active = true and m.role <> 'sem_acesso'), '[]'::jsonb),
+    'assignments', coalesce((
+      select jsonb_agg(jsonb_build_object('memberId', ma.member_id, 'sectorId', ma.sector_id,
+        'startDate', ma.start_date, 'endDate', ma.end_date))
+      from public.member_assignments ma
+      where ma.start_date <= p_to and (ma.end_date is null or ma.end_date >= p_from)), '[]'::jsonb),
+    'absences', coalesce((
+      select jsonb_agg(jsonb_build_object('memberId', a.member_id, 'startDate', a.start_date, 'endDate', a.end_date,
+        'period', a.period,
+        'reason', case when a.reason in ('Férias', 'Folgas', 'Estágio', 'Descanso compensatório') then a.reason else 'Ausência' end))
+      from public.absences a join public.members m on m.id = a.member_id
+      where a.status = 'aprovada' and m.active = true and a.start_date <= p_to and a.end_date >= p_from), '[]'::jsonb)
+  );
+end;
+$$;
+revoke execute on function public.get_service_overview(date, date) from public, anon;
+grant execute on function public.get_service_overview(date, date) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 6. Permissões da Data API e Row Level Security (RLS)
+-- ---------------------------------------------------------------------
+-- Perfis: administrador (todo o Serviço) · coordenador (a sua área) · gestor_sector, membro_plus, consulta (a sua enfermaria)
+--         · membro (apenas o próprio) · sem_acesso.
+revoke all on public.areas, public.sectors, public.members, public.member_assignments, public.absences, public.coverage_rules,
+  public.app_settings, public.intern_rotations, public.intern_evaluations, public.student_evaluations, public.audit_logs from anon;
+grant select, insert, update, delete on public.areas, public.sectors, public.members, public.member_assignments, public.absences,
+  public.coverage_rules, public.app_settings, public.intern_rotations, public.intern_evaluations, public.student_evaluations to authenticated;
 grant select, insert on public.audit_logs to authenticated;
 
-alter table public.members enable row level security;
-alter table public.absences enable row level security;
-alter table public.coverage_rules enable row level security;
-alter table public.app_settings enable row level security;
-alter table public.intern_rotations enable row level security;
-alter table public.intern_evaluations enable row level security;
-alter table public.student_evaluations enable row level security;
-alter table public.audit_logs enable row level security;
+do $$
+declare t text; pol record;
+begin
+  foreach t in array array['areas', 'sectors', 'members', 'member_assignments', 'absences', 'coverage_rules', 'app_settings',
+                           'intern_rotations', 'intern_evaluations', 'student_evaluations', 'audit_logs'] loop
+    execute format('alter table public.%I enable row level security', t);
+    for pol in select policyname from pg_policies where schemaname = 'public' and tablename = t loop
+      execute format('drop policy %I on public.%I', pol.policyname, t);
+    end loop;
+  end loop;
+end
+$$;
 
--- Políticas MEMBERS
--- Apenas Coordenadores têm acesso a todos os sectores e aos dados dos coordenadores.
--- Todos os restantes perfis apenas visualizam elementos não-coordenadores do seu próprio sector.
--- Membro Clássico visualiza apenas o seu próprio registo individual (agregados anónimos do seu sector via RPC).
-drop policy if exists members_select on public.members;
-drop policy if exists members_all_coord on public.members;
-drop policy if exists members_insert_coord on public.members;
-drop policy if exists members_update_coord on public.members;
-drop policy if exists members_delete_coord on public.members;
+-- ÁREAS e SETORES: todos os utilizadores com acesso lêem; só administradores alteram.
+create policy areas_select on public.areas for select to authenticated
+  using ((select private.get_my_role()) is not null);
+create policy areas_write on public.areas for all to authenticated
+  using ((select private.is_admin())) with check ((select private.is_admin()));
 
-create policy members_select on public.members
-  for select to authenticated
+create policy sectors_select on public.sectors for select to authenticated
+  using ((select private.get_my_role()) is not null);
+create policy sectors_write on public.sectors for all to authenticated
+  using ((select private.is_admin())) with check ((select private.is_admin()));
+
+-- PESSOAS
+create policy members_select on public.members for select to authenticated
   using (
-    (select private.get_my_role()) = 'coordenador'
+    (select private.is_admin())
+    or id = (select private.get_my_member_id())
+    or private.coord_sees(id)
     or (
-      role <> 'coordenador'
+      (select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus')
+      and role not in ('administrador', 'coordenador')
       and sector = (select private.get_my_sector())
-      and (
-        (select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus')
-        or (
-          (select private.get_my_role()) = 'membro'
-          and id = (select private.get_my_member_id())
-        )
-      )
     )
   );
 
-create policy members_insert_coord on public.members
-  for insert to authenticated
-  with check ((select private.get_my_role()) = 'coordenador');
-
-create policy members_update_coord on public.members
-  for update to authenticated
-  using ((select private.get_my_role()) = 'coordenador')
-  with check ((select private.get_my_role()) = 'coordenador');
-
-create policy members_delete_coord on public.members
-  for delete to authenticated
-  using ((select private.get_my_role()) = 'coordenador');
-
--- Políticas ABSENCES
-drop policy if exists absences_select on public.absences;
-drop policy if exists absences_insert on public.absences;
-drop policy if exists absences_update on public.absences;
-drop policy if exists absences_delete on public.absences;
-
-create policy absences_select on public.absences
-  for select to authenticated
-  using (
-    (select private.get_my_role()) = 'coordenador'
-    or exists (
-      select 1 from public.members m
-      where m.id = member_id
-        and m.role <> 'coordenador'
-        and m.sector = (select private.get_my_sector())
-        and (
-          (select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus')
-          or (
-            (select private.get_my_role()) = 'membro'
-            and m.id = (select private.get_my_member_id())
-          )
-        )
-    )
-  );
-
-create policy absences_insert on public.absences
-  for insert to authenticated
+-- O coordenador cria e altera pessoas da sua área com perfis até Gestor de Setor;
+-- na sua própria ficha não pode mudar de perfil nem de área.
+create policy members_insert on public.members for insert to authenticated
   with check (
-    (select private.get_my_role()) = 'coordenador'
+    (select private.is_admin())
     or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-    or (
-      (select private.get_my_role()) in ('membro', 'membro_plus')
-      and member_id = (select private.get_my_member_id())
-      and status = 'pendente'
+      (select private.get_my_role()) = 'coordenador'
+      and private.sector_area(sector) = (select private.get_my_area())
+      and role in ('gestor_sector', 'membro_plus', 'membro', 'consulta', 'sem_acesso')
     )
   );
 
-create policy absences_update on public.absences
-  for update to authenticated
+create policy members_update on public.members for update to authenticated
   using (
-    (select private.get_my_role()) = 'coordenador'
+    (select private.is_admin())
+    or id = (select private.get_my_member_id()) and (select private.get_my_role()) = 'coordenador'
+    or private.coord_manages(id, current_date, current_date)
+  )
+  with check (
+    (select private.is_admin())
     or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
+      (select private.get_my_role()) = 'coordenador'
+      and private.sector_area(sector) = (select private.get_my_area())
+      and (
+        (id = (select private.get_my_member_id()) and role = 'coordenador')
+        or (id <> (select private.get_my_member_id()) and role in ('gestor_sector', 'membro_plus', 'membro', 'consulta', 'sem_acesso'))
       )
     )
+  );
+
+create policy members_delete on public.members for delete to authenticated
+  using (
+    (select private.is_admin())
+    or (id <> (select private.get_my_member_id()) and private.coord_manages(id, current_date, current_date))
+  );
+
+-- COLOCAÇÕES
+create policy assignments_select on public.member_assignments for select to authenticated
+  using (
+    (select private.is_admin())
+    or member_id = (select private.get_my_member_id())
+    or private.coord_sees(member_id)
+    or ((select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus') and private.same_sector_member(member_id))
+  );
+
+-- O coordenador regista colocações de pessoas que estão (ou estiveram) na sua área,
+-- incluindo a mudança para outra área; só altera ou apaga colocações na sua área.
+create policy assignments_insert on public.member_assignments for insert to authenticated
+  with check (
+    (select private.is_admin())
     or (
-      (select private.get_my_role()) in ('membro', 'membro_plus')
-      and member_id = (select private.get_my_member_id())
-      and status = 'pendente'
+      member_id <> (select private.get_my_member_id())
+      and private.coord_manages(member_id, current_date - 730, date '9999-12-31')
+    )
+  );
+
+create policy assignments_update on public.member_assignments for update to authenticated
+  using (
+    (select private.is_admin())
+    or (
+      member_id <> (select private.get_my_member_id())
+      and private.sector_area(sector_id) = (select private.get_my_area())
+      and private.coord_manages(member_id, current_date - 730, date '9999-12-31')
     )
   )
   with check (
-    (select private.get_my_role()) = 'coordenador'
+    (select private.is_admin())
     or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
+      member_id <> (select private.get_my_member_id())
+      and private.coord_manages(member_id, current_date - 730, date '9999-12-31')
     )
+  );
+
+create policy assignments_delete on public.member_assignments for delete to authenticated
+  using (
+    (select private.is_admin())
     or (
-      (select private.get_my_role()) in ('membro', 'membro_plus')
+      member_id <> (select private.get_my_member_id())
+      and private.sector_area(sector_id) = (select private.get_my_area())
+      and private.coord_manages(member_id, current_date - 730, date '9999-12-31')
+    )
+  );
+
+-- AUSÊNCIAS: o coordenador gere as ausências das pessoas que estavam na sua área nas datas pedidas.
+create policy absences_select on public.absences for select to authenticated
+  using (
+    (select private.is_admin())
+    or member_id = (select private.get_my_member_id())
+    or ((select private.get_my_role()) = 'coordenador' and private.member_in_area(member_id, (select private.get_my_area()), start_date, end_date))
+    or ((select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus') and private.same_sector_member(member_id))
+  );
+
+create policy absences_insert on public.absences for insert to authenticated
+  with check (
+    (select private.is_admin())
+    or private.coord_manages(member_id, start_date, end_date)
+    or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id))
+    or (
+      (select private.get_my_role()) in ('membro', 'membro_plus', 'gestor_sector', 'consulta', 'coordenador')
       and member_id = (select private.get_my_member_id())
       and status = 'pendente'
     )
   );
 
-create policy absences_delete on public.absences
-  for delete to authenticated
+create policy absences_update on public.absences for update to authenticated
   using (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-    or (
-      (select private.get_my_role()) in ('membro', 'membro_plus')
-      and member_id = (select private.get_my_member_id())
-      and status = 'pendente'
-    )
+    (select private.is_admin())
+    or private.coord_manages(member_id, start_date, end_date)
+    or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id))
+    or (member_id = (select private.get_my_member_id()) and status = 'pendente')
+  )
+  with check (
+    (select private.is_admin())
+    or private.coord_manages(member_id, start_date, end_date)
+    or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id))
+    or (member_id = (select private.get_my_member_id()) and status = 'pendente')
   );
 
--- Políticas COVERAGE_RULES
-drop policy if exists rules_select on public.coverage_rules;
-drop policy if exists rules_coord on public.coverage_rules;
-drop policy if exists rules_insert_coord on public.coverage_rules;
-drop policy if exists rules_update_coord on public.coverage_rules;
-drop policy if exists rules_delete_coord on public.coverage_rules;
-
-create policy rules_select on public.coverage_rules
-  for select to authenticated
+create policy absences_delete on public.absences for delete to authenticated
   using (
-    (select private.get_my_role()) = 'coordenador'
+    (select private.is_admin())
+    or private.coord_manages(member_id, start_date, end_date)
+    or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id))
+    or (member_id = (select private.get_my_member_id()) and status = 'pendente')
+  );
+
+-- REGRAS DE COBERTURA (por enfermaria)
+create policy rules_select on public.coverage_rules for select to authenticated
+  using (
+    (select private.is_admin())
     or (
       (select private.get_my_role()) is not null
-      and sector = (select private.get_my_sector())
+      and (
+        private.sector_area(sector) = (select private.get_my_area())
+        or sector = (select private.get_my_sector())
+      )
     )
   );
+create policy rules_write on public.coverage_rules for all to authenticated
+  using (
+    (select private.is_admin())
+    or ((select private.get_my_role()) = 'coordenador' and private.sector_area(sector) = (select private.get_my_area()))
+  )
+  with check (
+    (select private.is_admin())
+    or ((select private.get_my_role()) = 'coordenador' and private.sector_area(sector) = (select private.get_my_area()))
+  );
 
-create policy rules_insert_coord on public.coverage_rules
-  for insert to authenticated
-  with check ((select private.get_my_role()) = 'coordenador');
-
-create policy rules_update_coord on public.coverage_rules
-  for update to authenticated
-  using ((select private.get_my_role()) = 'coordenador')
-  with check ((select private.get_my_role()) = 'coordenador');
-
-create policy rules_delete_coord on public.coverage_rules
-  for delete to authenticated
-  using ((select private.get_my_role()) = 'coordenador');
-
--- Políticas APP_SETTINGS
-drop policy if exists settings_select on public.app_settings;
-drop policy if exists settings_coord on public.app_settings;
-drop policy if exists settings_insert_coord on public.app_settings;
-drop policy if exists settings_update_coord on public.app_settings;
-drop policy if exists settings_delete_coord on public.app_settings;
-
-create policy settings_select on public.app_settings
-  for select to authenticated
+-- DEFINIÇÕES GERAIS (feriados, alertas): comuns a todo o Serviço, geridas pelos administradores.
+create policy settings_select on public.app_settings for select to authenticated
   using ((select private.get_my_role()) is not null);
+create policy settings_write on public.app_settings for all to authenticated
+  using ((select private.is_admin())) with check ((select private.is_admin()));
 
-create policy settings_insert_coord on public.app_settings
-  for insert to authenticated
-  with check ((select private.get_my_role()) = 'coordenador');
-
-create policy settings_update_coord on public.app_settings
-  for update to authenticated
-  using ((select private.get_my_role()) = 'coordenador')
-  with check ((select private.get_my_role()) = 'coordenador');
-
-create policy settings_delete_coord on public.app_settings
-  for delete to authenticated
-  using ((select private.get_my_role()) = 'coordenador');
-
--- Políticas INTERN_ROTATIONS
-drop policy if exists intern_rotations_select on public.intern_rotations;
-drop policy if exists intern_rotations_insert on public.intern_rotations;
-drop policy if exists intern_rotations_update on public.intern_rotations;
-drop policy if exists intern_rotations_delete on public.intern_rotations;
-
-create policy intern_rotations_select on public.intern_rotations
-  for select to authenticated
-  using (
-    (select private.get_my_role()) = 'coordenador'
-    or exists (
-      select 1 from public.members m
-      where m.id = member_id
-        and m.role <> 'coordenador'
-        and m.sector = (select private.get_my_sector())
-        and (
-          (select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus')
-          or (
-            (select private.get_my_role()) = 'membro'
-            and m.id = (select private.get_my_member_id())
-          )
+-- ESTÁGIOS E AVALIAÇÕES DE INTERNOS / AVALIAÇÕES DE ALUNOS
+-- Ver: administrador, coordenador da área, gestor/consulta/membro plus da enfermaria, o próprio (internos).
+-- Alterar: administrador, coordenador da área, gestor da enfermaria.
+do $$
+declare t text;
+begin
+  foreach t in array array['intern_rotations', 'intern_evaluations', 'student_evaluations'] loop
+    execute format($f$
+      create policy %1$s_select on public.%1$I for select to authenticated
+        using (
+          (select private.is_admin())
+          or private.coord_sees(member_id)
+          or ((select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus') and private.same_sector_member(member_id))
+          or (%2$s and member_id = (select private.get_my_member_id()))
+        )$f$, t, case when t = 'student_evaluations' then 'false' else 'true' end);
+    execute format($f$
+      create policy %1$s_write on public.%1$I for all to authenticated
+        using (
+          (select private.is_admin())
+          or (member_id <> (select private.get_my_member_id()) and private.coord_manages(member_id, current_date - 730, date '9999-12-31'))
+          or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id))
         )
-    )
-  );
+        with check (
+          (select private.is_admin())
+          or (member_id <> (select private.get_my_member_id()) and private.coord_manages(member_id, current_date - 730, date '9999-12-31'))
+          or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id))
+        )$f$, t);
+  end loop;
+end
+$$;
 
-create policy intern_rotations_insert on public.intern_rotations
-  for insert to authenticated
-  with check (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-  );
-
-create policy intern_rotations_update on public.intern_rotations
-  for update to authenticated
+-- REGISTO DE AUDITORIA
+create policy audit_logs_select on public.audit_logs for select to authenticated
   using (
-    (select private.get_my_role()) = 'coordenador'
+    (select private.is_admin())
+    or ((select private.get_my_role()) = 'coordenador' and area = (select private.get_my_area()) and actor_role <> 'administrador')
     or (
       (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-  )
-  with check (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-  );
-
-create policy intern_rotations_delete on public.intern_rotations
-  for delete to authenticated
-  using (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-  );
-
--- Políticas INTERN_EVALUATIONS
-drop policy if exists intern_evaluations_select on public.intern_evaluations;
-drop policy if exists intern_evaluations_insert on public.intern_evaluations;
-drop policy if exists intern_evaluations_update on public.intern_evaluations;
-drop policy if exists intern_evaluations_delete on public.intern_evaluations;
-
-create policy intern_evaluations_select on public.intern_evaluations
-  for select to authenticated
-  using (
-    (select private.get_my_role()) = 'coordenador'
-    or exists (
-      select 1 from public.members m
-      where m.id = member_id
-        and m.role <> 'coordenador'
-        and m.sector = (select private.get_my_sector())
-        and (
-          (select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus')
-          or (
-            (select private.get_my_role()) = 'membro'
-            and m.id = (select private.get_my_member_id())
-          )
-        )
-    )
-  );
-
-create policy intern_evaluations_insert on public.intern_evaluations
-  for insert to authenticated
-  with check (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-  );
-
-create policy intern_evaluations_update on public.intern_evaluations
-  for update to authenticated
-  using (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-  )
-  with check (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-  );
-
-create policy intern_evaluations_delete on public.intern_evaluations
-  for delete to authenticated
-  using (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-  );
-
--- Políticas STUDENT_EVALUATIONS
-drop policy if exists student_evaluations_select on public.student_evaluations;
-drop policy if exists student_evaluations_insert on public.student_evaluations;
-drop policy if exists student_evaluations_update on public.student_evaluations;
-drop policy if exists student_evaluations_delete on public.student_evaluations;
-
-create policy student_evaluations_select on public.student_evaluations
-  for select to authenticated
-  using (
-    (select private.get_my_role()) = 'coordenador'
-    or exists (
-      select 1 from public.members m
-      where m.id = member_id
-        and m.role <> 'coordenador'
-        and m.sector = (select private.get_my_sector())
-        and (select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus')
-    )
-  );
-
-create policy student_evaluations_insert on public.student_evaluations
-  for insert to authenticated
-  with check (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-  );
-
-create policy student_evaluations_update on public.student_evaluations
-  for update to authenticated
-  using (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-  )
-  with check (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-  );
-
-create policy student_evaluations_delete on public.student_evaluations
-  for delete to authenticated
-  using (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and exists (
-        select 1 from public.members m
-        where m.id = member_id
-          and m.role <> 'coordenador'
-          and m.sector = (select private.get_my_sector())
-      )
-    )
-  );
-
--- Políticas AUDIT_LOGS
-drop policy if exists audit_logs_select on public.audit_logs;
-drop policy if exists audit_logs_insert on public.audit_logs;
-
-create policy audit_logs_select on public.audit_logs
-  for select to authenticated
-  using (
-    (select private.get_my_role()) = 'coordenador'
-    or (
-      (select private.get_my_role()) = 'gestor_sector'
-      and actor_role <> 'coordenador'
+      and actor_role not in ('administrador', 'coordenador')
       and sector = (select private.get_my_sector())
     )
   );
+create policy audit_logs_insert on public.audit_logs for insert to authenticated
+  with check (actor_id is null or actor_id = (select private.get_my_member_id()));
 
-create policy audit_logs_insert on public.audit_logs
-  for insert to authenticated
-  with check (
-    actor_id is null
-    or actor_id = (select private.get_my_member_id())
-  );
-
--- 3b. Segurança adicional (v1.6.0)
-
--- (a) Registo de contas apenas para emails previamente registados pelo Coordenador na aba Equipa.
---     Numa instalação nova (sem qualquer membro) o primeiro registo é permitido, para criar o Coordenador.
+-- ---------------------------------------------------------------------
+-- 7. Segurança adicional
+-- ---------------------------------------------------------------------
+-- (a) Só se podem registar contas com e-mails já inscritos na app (excepto numa instalação vazia).
 create or replace function private.enforce_registered_signup()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
+returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if not exists (select 1 from public.members) then
     return new;
   end if;
-  if new.email is not null
-     and exists (
-       select 1 from public.members m
-       where lower(m.email) = lower(new.email)
-         and m.active = true
-         and m.role <> 'sem_acesso'
-     ) then
+  if new.email is not null and exists (
+    select 1 from public.members m
+    where lower(m.email) = lower(new.email) and m.active = true and m.role <> 'sem_acesso'
+  ) then
     return new;
   end if;
   raise exception 'EMAIL_NAO_REGISTADO: o email % não está registado na equipa.', coalesce(new.email, '(vazio)')
     using errcode = 'P0001';
 end;
 $$;
-
 revoke execute on function private.enforce_registered_signup() from public, anon, authenticated;
 grant usage on schema private to supabase_auth_admin;
 grant execute on function private.enforce_registered_signup() to supabase_auth_admin;
@@ -918,23 +799,17 @@ create trigger enforce_registered_signup
   before insert on auth.users
   for each row execute function private.enforce_registered_signup();
 
--- (b) Autoria do registo de auditoria preenchida pela base de dados (não pelo navegador),
---     impedindo registos com nome, perfil ou data falsificados.
+-- (b) Autoria, área e enfermaria do registo de auditoria preenchidas pela base de dados.
 create or replace function private.stamp_audit_log()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
+returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   v_m public.members;
   v_title text;
   v_name text;
+  v_area text;
 begin
-  select * into v_m
-  from public.members
-  where user_id = auth.uid() and active = true and role <> 'sem_acesso'
-  limit 1;
+  select * into v_m from public.members
+  where user_id = auth.uid() and active = true and role <> 'sem_acesso' limit 1;
   if not found then
     raise exception 'Sem permissão para registar entradas de auditoria.' using errcode = '42501';
   end if;
@@ -946,14 +821,16 @@ begin
     else v_title || ' ' || v_name
   end;
   new.actor_role := v_m.role;
-  if v_m.role <> 'coordenador' then
+  -- A enfermaria (e a área) do registo é a da pessoa afectada quando indicada; senão a de quem regista.
+  if new.sector is null or new.sector = '' or v_m.role not in ('administrador', 'coordenador') then
     new.sector := v_m.sector;
   end if;
+  select area_id into v_area from public.sectors where id = new.sector;
+  new.area := coalesce(v_area, '');
   new.created_at := now();
   return new;
 end;
 $$;
-
 revoke execute on function private.stamp_audit_log() from public, anon;
 
 drop trigger if exists stamp_audit_log on public.audit_logs;
@@ -961,18 +838,17 @@ create trigger stamp_audit_log
   before insert on public.audit_logs
   for each row execute function private.stamp_audit_log();
 
--- 4. Realtime (idempotente)
+-- ---------------------------------------------------------------------
+-- 8. Realtime
+-- ---------------------------------------------------------------------
 do $$
-declare
-  t text;
+declare t text;
 begin
-  foreach t in array array['members', 'absences', 'coverage_rules', 'app_settings', 'intern_rotations', 'intern_evaluations', 'student_evaluations', 'audit_logs'] loop
+  foreach t in array array['areas', 'sectors', 'members', 'member_assignments', 'absences', 'coverage_rules', 'app_settings',
+                           'intern_rotations', 'intern_evaluations', 'student_evaluations', 'audit_logs'] loop
     if not exists (
-      select 1
-      from pg_publication_tables
-      where pubname = 'supabase_realtime'
-        and schemaname = 'public'
-        and tablename = t
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
     ) then
       execute format('alter publication supabase_realtime add table public.%I', t);
     end if;

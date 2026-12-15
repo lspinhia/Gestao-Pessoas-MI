@@ -925,7 +925,13 @@ async function testSecurityBackupAndPrivacy() {
   assert(/create trigger stamp_audit_log\s+before insert on public\.audit_logs/.test(schema), 'Audit stamping trigger required');
   assert(/create table if not exists public\.audit_logs \(/.test(schema), 'audit_logs table definition must be complete');
   assert(!/where role = 'coordenador' and user_id is not null\)\s+into v_has_coord/.test(schema), 'Auto-promotion when coordinator unlinked must be removed');
-  assert(fs.existsSync(path.join(rootDir, 'supabase/migrations/v1.6.0_seguranca.sql')), 'v1.6.0 migration file required');
+  // 2b. Gestão de Pessoas MI: áreas, enfermarias, colocações por período, Administrador e vista do Serviço
+  ['public.areas', 'public.sectors', 'public.member_assignments'].forEach(function (t) {
+    assert(new RegExp('create table if not exists ' + t.replace('.', '\\.') + ' \\(').test(schema), t + ' table required');
+  });
+  assert(/'administrador', 'coordenador', 'gestor_sector'/.test(schema), 'administrador role required');
+  assert(/create or replace function public\.get_service_overview\(p_from date, p_to date\)/.test(schema), 'Service overview RPC required');
+  assert(!/ulssm|min-saude/i.test(schema), 'Public schema must not contain team e-mails');
 
   // 3. Desktop preload is packaged and exposes only the backup bridge
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'desktop/package.json'), 'utf8'));

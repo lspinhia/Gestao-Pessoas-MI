@@ -25,3 +25,9 @@ desktop/app/
 # Local environment / secrets
 .env
 .env.*
+
+# Pasta de trabalho no computador do Luís: imagens de origem, propostas e ficheiros privados (nomes/e-mails)
+Imagens/
+Imagens app (aprovadas)/
+Proposta imagens v1/
+Privado/

@@ -48,7 +48,7 @@ Aplicação web e desktop autónoma (HTML5 + CSS3 + JavaScript vanilla, sem buil
 Para que cada pessoa aceda por link com o seu próprio login e permissões reais protegidas na base de dados:
 
 1. Crie uma conta gratuita em [supabase.com](https://supabase.com) e crie um novo projeto.
-2. No menu **SQL Editor** do Supabase, cole e execute o conteúdo completo de `supabase/schema.sql`. Numa instalação já existente, para atualizar para a v1.6.0, basta executar `supabase/migrations/v1.6.0_seguranca.sql`.
+2. No menu **SQL Editor** do Supabase, cole e execute o conteúdo completo de `supabase/schema.sql`.
 3. Em **Project Settings → API**, copie o **Project URL** e a **anon public key**.
 4. Tem duas opções para ligar a aplicação:
    - **Opção A (por utilizador na interface):** Abra a app, vá a **Definições & Cloud**, cole o URL e a Key, clique em **Guardar Configuração Supabase**, crie a primeira conta com o seu email (numa base de dados ainda sem membros, esta primeira conta é promovida automaticamente a **Coordenador**; a partir daí só é possível criar conta com emails registados na aba **Equipa**) e clique em **Enviar Dados Locais para Cloud** se quiser migrar dados guardados localmente.
