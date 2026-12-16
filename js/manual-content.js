@@ -17,6 +17,35 @@
   var IMG = 'manuais/img/';
   var URL_WEB = 'https://lspinhia.github.io/Gestao-Pessoas-MI/';
 
+  // Instalação da app web (PWA) em cada sistema. Os nomes dos menus seguem as versões
+  // atuais dos browsers em português e podem variar ligeiramente.
+  var P_WINDOWS = { t: 'platform', icon: 'monitor', title: 'Windows', sub: 'Microsoft Edge ou Google Chrome', steps: [
+    'Abra o endereço da app no Edge ou no Chrome.',
+    'Carregue em [[Instalar App]], no topo da app, ou no ícone de instalação na barra de endereço.',
+    'Se não os vir: no **Edge**, menu **⋯** › **Aplicações** › **Instalar este site como uma aplicação**; no **Chrome**, menu **⋮** › **Transmitir, guardar e partilhar** › **Instalar página como app**.',
+    'Confirme em [[Instalar]]. A app fica no menu Iniciar e pode ser fixada na barra de tarefas.'
+  ] };
+  var P_MAC = { t: 'platform', icon: 'laptop', title: 'Mac', sub: 'Safari (macOS 14 ou posterior), Chrome ou Edge', steps: [
+    'Abra o endereço da app no Safari.',
+    'No menu [[Ficheiro]], escolha [[Adicionar à Dock]].',
+    'Carregue em [[Adicionar]]. A app fica na Dock e na pasta Aplicações.',
+    'No Chrome ou no Edge, siga os mesmos passos que no Windows.'
+  ] };
+  var P_ANDROID = { t: 'platform', icon: 'phone', title: 'Android', sub: 'Google Chrome', steps: [
+    'Abra o endereço da app no Chrome.',
+    'Toque no aviso **Instalar app**, se surgir, ou no menu **⋮**.',
+    'Escolha [[Adicionar ao ecrã principal]] e depois [[Instalar]].',
+    'O ícone MI fica no ecrã principal e na lista de aplicações.'
+  ] };
+  var P_IOS = { t: 'platform', icon: 'tablet', title: 'iPhone e iPad', sub: 'Safari (também Chrome ou Edge)', steps: [
+    'Abra o endereço da app no Safari.',
+    'Toque em **Partilhar** (quadrado com seta; no iOS 26, dentro do menu **···** junto ao endereço).',
+    'Desça na lista e toque em [[Adicionar ao ecrã principal]].',
+    'Confirme que **Abrir como app web** está ativo e toque em [[Adicionar]].'
+  ] };
+  var PLATFORMS = { t: 'platforms', items: [P_WINDOWS, P_MAC, P_ANDROID, P_IOS] };
+  var QR = { t: 'qr', src: 'qr-app.svg', url: URL_WEB, x: 'Aponte a câmara do telemóvel para o código, ou escreva o endereço no browser.' };
+
   var ROLES_TABLE = {
     t: 'table',
     cls: 'roles',
@@ -61,12 +90,23 @@
             id: 'r-onde', title: 'Onde se usa',
             blocks: [
               { t: 'list', items: [
-                '**No browser:** abra ' + URL_WEB + ' (Chrome, Edge, Firefox ou Safari, no computador ou no telemóvel). Pode instalá-la como aplicação com o botão [[Instalar App]], quando o browser o oferece.',
-                '**No Windows:** existe também uma aplicação para Windows (instalador ou versão portátil), disponível em [[Acerca]].'
+                '**No browser:** abra ' + URL_WEB + ' (Chrome, Edge, Firefox ou Safari, no computador ou no telemóvel).',
+                '**Como aplicação:** pode instalá-la no computador, no Mac, no Android ou no iPhone/iPad, com ícone e janela próprios (ver capítulo 2).',
+                '**No Windows:** existe também um programa para Windows (instalador ou versão portátil), disponível em [[Acerca]].'
               ] },
               { t: 'tip', x: 'Os dados são os mesmos em todo o lado: o que regista no computador do Serviço aparece de imediato no seu telemóvel.' }
             ]
           }
+        ]
+      },
+      {
+        id: 'r-instalar', n: '2', title: 'Instalar a app', aud: 'todos',
+        lead: 'Instalada, a app web abre-se como qualquer outra aplicação, com o ícone MI e janela própria, e atualiza-se sozinha. Não é preciso descarregar nenhum programa.',
+        sections: [
+          { id: 'r-inst-endereco', title: 'Endereço', blocks: [QR] },
+          { id: 'r-inst-sistemas', title: 'Passos em cada sistema', blocks: [PLATFORMS,
+            { t: 'note', x: 'Os nomes dos menus podem variar ligeiramente com a versão do browser. Os dados e a sessão são os mesmos que no browser: entre com o seu e-mail e palavra-passe.' }
+          ] }
         ]
       },
       {
@@ -285,14 +325,14 @@
                 ['**Área C**', 'Med. 1-D, Med. 2-A, Med. 2-C, UCIMI', 'Coordenação C'],
                 ['**Área D**', 'Med. 2-B, Med. 2-D, Med. 2-F', 'Coordenação D']
               ] },
-              { t: 'note', x: 'Os Administradores podem criar novas áreas e enfermarias, ou desativá-las, em [[Definições & Cloud]] › [[Áreas e Enfermarias]] (ver capítulo 12).' }
+              { t: 'note', x: 'Os Administradores podem criar novas áreas e enfermarias, ou desativá-las, em [[Definições & Cloud]] › [[Áreas e Enfermarias]] (ver capítulo 13).' }
             ]
           },
           {
             id: 'd-plataformas', title: 'Plataformas',
             blocks: [
               { t: 'list', items: [
-                '**Aplicação web:** ' + URL_WEB + ', em qualquer browser atual, no computador, tablet ou telemóvel. Quando o browser o permite, o botão [[Instalar App]] instala-a como janela autónoma (PWA).',
+                '**Aplicação web:** ' + URL_WEB + ', em qualquer browser atual, no computador, tablet ou telemóvel, e instalável como aplicação com ícone e janela próprios (ver capítulo 2).',
                 '**Aplicação Windows:** em [[Acerca]], escolha o **Instalador** (cria atalhos e atualiza-se) ou a versão **Portátil** (um único ficheiro, sem instalação). A app avisa quando há uma versão nova.',
                 '**Modo Cloud e Modo Local:** em utilização normal a app trabalha em **Modo Cloud**, com os dados na base de dados do Serviço, partilhados e protegidos. O **Modo Local** guarda dados apenas no próprio dispositivo e serve para testes ou demonstrações.'
               ] },
@@ -301,7 +341,42 @@
           }
         ]
       },
-      // ---------------------------------------------------------------- 2
+      {
+        id: 'd-instalar', n: '2', part: 'Começar', title: 'Instalar a app', aud: 'todos',
+        lead: 'A forma recomendada de usar a app em qualquer computador, tablet ou telemóvel é instalar a versão web como aplicação (PWA).',
+        sections: [
+          {
+            id: 'd-inst-porque', title: 'Porquê instalar',
+            blocks: [
+              { t: 'list', items: [
+                '**Ícone e janela próprios:** a app fica na barra de tarefas, na Dock ou no ecrã principal e abre sem barras do browser.',
+                '**Sempre atualizada:** cada nova versão chega automaticamente, sem descarregar nada.',
+                '**Sem instalar programas:** não precisa de permissões de administrador nem de assinatura do fabricante; funciona em Windows, Mac, Android, iPhone e iPad.',
+                '**Os mesmos dados:** é a mesma app do browser, com a mesma conta; precisa de ligação à Internet.'
+              ] },
+              QR
+            ]
+          },
+          { id: 'd-inst-windows', title: 'Windows', blocks: [P_WINDOWS,
+            { t: 'tip', x: 'Em alternativa existe o programa para Windows (instalador ou versão portátil), em [[Acerca]]. Ambos dão acesso aos mesmos dados.' }] },
+          { id: 'd-inst-mac', title: 'Mac', blocks: [P_MAC,
+            { t: 'note', x: 'Não há programa próprio para Mac: o macOS bloqueia aplicações que não estejam assinadas pela Apple. A app web instalada não tem essa limitação e funciona da mesma forma.' }] },
+          { id: 'd-inst-android', title: 'Android', blocks: [P_ANDROID] },
+          { id: 'd-inst-ios', title: 'iPhone e iPad', blocks: [P_IOS,
+            { t: 'note', x: 'No iPhone e no iPad a app só se instala a partir do menu Partilhar; não surge um botão de instalação automático.' }] },
+          {
+            id: 'd-inst-remover', title: 'Remover a app',
+            blocks: [
+              { t: 'list', items: [
+                '**Windows:** na app instalada, menu **⋯** › [[Desinstalar]], ou em Definições › Aplicações.',
+                '**Mac:** arraste a app da pasta Aplicações para o Lixo.',
+                '**Android, iPhone e iPad:** mantenha premido o ícone e escolha remover.'
+              ] },
+              { t: 'note', x: 'Remover a app não apaga nenhum dado: tudo fica na base de dados do Serviço.' }
+            ]
+          }
+        ]
+      },
       {
         id: 'd-acesso', n: '2', part: 'Começar', title: 'Acesso e conta', aud: 'todos',
         lead: 'Cada pessoa entra com o seu e-mail profissional e a sua palavra-passe. Só é possível criar conta com um e-mail previamente registado na app.',
@@ -778,7 +853,7 @@
                 '**Administradores:** inicialmente o Diretor do Serviço e o responsável pela app; só um Administrador atribui o perfil de Administrador.',
                 '**Direção e Coordenações:** a informação destes grupos só é visível a quem lhes pertence (para consulta). Cada Coordenador edita apenas a sua área, salvo se for também Administrador.',
                 '**Outras áreas:** Coordenadores consultam, na vista Serviço, quem está ausente noutras áreas, sem motivo nem dados pessoais.',
-                '**Âmbitos adicionais:** atribuídos por um Administrador (ver capítulo 8).'
+                '**Âmbitos adicionais:** atribuídos por um Administrador (ver capítulo 9).'
               ] }
             ]
           }
@@ -855,9 +930,37 @@
     ]
   };
 
+
+  // ==========================================================================
+  // INSTALAR A APP (uma página)
+  // ==========================================================================
+  var instalacao = {
+    id: 'instalacao',
+    title: 'Instalar a App',
+    subtitle: 'Windows, Mac, Android, iPhone e iPad',
+    file: 'Instalar-App-Gestao-Pessoas-MI.pdf',
+    onePage: true,
+    chapters: [
+      {
+        id: 'i-instalar', n: '1', title: 'Instalar a app web', aud: 'todos',
+        lead: 'Instalada a partir do browser, a app tem ícone e janela próprios, atualiza-se sozinha e usa a mesma conta e os mesmos dados. Não é preciso descarregar nenhum programa.',
+        sections: [
+          { id: 'i-endereco', title: 'Endereço', blocks: [QR] },
+          { id: 'i-sistemas', title: 'Passos em cada sistema', blocks: [PLATFORMS,
+            { t: 'tip', x: 'Depois de instalar, abra a app pelo ícone MI e entre com o seu e-mail profissional e a sua palavra-passe. Os nomes dos menus podem variar ligeiramente com a versão do browser. Mais ajuda: Guia Rápido e Manual Detalhado, em [[Acerca]] › [[Manual de Utilização]].' }
+          ] }
+        ]
+      }
+    ]
+  };
+
+  [resumido, detalhado, instalacao].forEach(function (m) {
+    m.chapters.forEach(function (ch, i) { ch.n = String(i + 1); });
+  });
+
   App.ManualContent = {
     imgBase: IMG,
-    manuals: { resumido: resumido, detalhado: detalhado },
-    order: ['resumido', 'detalhado']
+    manuals: { resumido: resumido, detalhado: detalhado, instalacao: instalacao },
+    order: ['resumido', 'detalhado', 'instalacao']
   };
 })(typeof window !== 'undefined' ? window : globalThis);

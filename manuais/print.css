@@ -94,3 +94,31 @@ body.part-cover { width: 210mm; height: 297mm; }
 .mn-card-ico svg { width: 4.8mm; height: 4.8mm; }
 .mn-card strong { display: block; font: 700 10pt/1.25 'Saira'; color: var(--navy); margin-bottom: .6mm; }
 .mn-card span { font-size: 8.8pt; line-height: 1.45; }
+
+/* ---------- Plataformas e código QR ---------- */
+.mn-platforms { display: grid; grid-template-columns: 1fr 1fr; gap: 3.4mm; margin: 2mm 0 4mm; }
+.mn-platform { border: .25mm solid var(--border); border-radius: 2.6mm; background: var(--alt); padding: 3.2mm 3.6mm; break-inside: avoid; margin-bottom: 3mm; }
+.mn-platforms .mn-platform { margin-bottom: 0; }
+.mn-platform-head { display: flex; gap: 3mm; align-items: center; margin-bottom: 2.4mm; }
+.mn-platform-head .mn-card-ico { flex: 0 0 9mm; height: 9mm; border-radius: 2.4mm; background: var(--navy); color: var(--mint); display: flex; align-items: center; justify-content: center; }
+.mn-platform-head .mn-card-ico svg { width: 4.8mm; height: 4.8mm; }
+.mn-platform-head strong { display: block; font: 700 11.5pt/1.15 'Saira'; color: var(--navy); }
+.mn-platform-head span span { font-size: 8pt; color: var(--light); }
+.mn-platform .mn-steps { margin: 0; font-size: 8.8pt; }
+.mn-platform .mn-steps li { margin-bottom: 1.4mm; }
+.mn-qr { display: flex; gap: 5mm; align-items: center; margin: 2mm 0 4mm; padding: 3.4mm; border: .25mm solid var(--border); border-radius: 2.6mm; background: var(--alt); break-inside: avoid; }
+.mn-qr img { width: 26mm; height: 26mm; background: #fff; border-radius: 1.6mm; padding: 1.4mm; }
+.mn-qr div { display: flex; flex-direction: column; gap: 1.2mm; }
+.mn-qr .mn-qr-url { font: 700 13pt/1.2 'Saira'; color: var(--teal); }
+
+/* ---------- Guia de uma página ---------- */
+.p-one { display: flex; flex-direction: column; }
+.p-one-head { display: flex; align-items: center; justify-content: space-between; gap: 6mm; background: linear-gradient(115deg, var(--navy) 0%, var(--navy-2) 70%, #0d3b44 100%); border-radius: 4mm; padding: 5mm 7mm; color: #fff; }
+.p-one-head img { height: 15mm; }
+.p-one-titles { text-align: right; }
+.p-one-head h1 { font: 800 22pt/1.05 'Saira'; margin: 1.4mm 0 0; color: #fff; }
+.p-one-lead { margin: 4mm 0 2mm; font-size: 9.8pt; }
+.p-one .mn-callout { margin-top: 1mm; }
+.p-one-foot { margin-top: 4mm; display: flex; justify-content: space-between; font: 500 7.6pt/1 'Saira'; letter-spacing: .06em; color: var(--light); border-top: .25mm solid var(--border); padding-top: 2.4mm; }
+
+.mn-platform .mn-ui { white-space: normal; }

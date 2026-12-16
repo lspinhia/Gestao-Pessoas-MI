@@ -63,6 +63,14 @@ async function main() {
   for (const kind of CONTENT.order) {
     const m = CONTENT.manuals[kind];
     const q = 'm=' + kind + '&v=' + encodeURIComponent(VERSION) + '&d=' + encodeURIComponent(DATE_PT);
+    if (m.onePage) {
+      const out1 = path.join(OUT, m.file);
+      await render(page, BASE + 'manuais/print.html?part=body&' + q, out1, {});
+      const n1 = Number((execFileSync('pdfinfo', [out1]).toString().match(/Pages:\s+(\d+)/) || [])[1] || 0);
+      if (n1 !== 1) console.warn('Atenção: o guia de uma página tem ' + n1 + ' páginas.');
+      console.log('OK', m.file, '—', n1, 'página(s)');
+      continue;
+    }
     const cover = path.join(tmp, kind + '-capa.pdf');
     const body1 = path.join(tmp, kind + '-1.pdf');
     const body2 = path.join(tmp, kind + '-2.pdf');

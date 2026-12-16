@@ -26,7 +26,11 @@
     warn: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line>',
     download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>',
     search: '<circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>',
-    chevron: '<polyline points="6 9 12 15 18 9"></polyline>'
+    chevron: '<polyline points="6 9 12 15 18 9"></polyline>',
+    monitor: '<rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line>',
+    laptop: '<rect x="4" y="4" width="16" height="11" rx="1.5"></rect><path d="M2 19h20l-1.5-4h-17z"></path>',
+    phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"></rect><line x1="11" y1="18" x2="13" y2="18"></line>',
+    tablet: '<rect x="4" y="2" width="16" height="20" rx="2.5"></rect><line x1="11" y1="18" x2="13" y2="18"></line>'
   };
 
   function icon(name, size) {
@@ -90,6 +94,16 @@
           b.head.map(function (h) { return '<th>' + inline(h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
           b.rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + inline(c) + '</td>'; }).join('') + '</tr>'; }).join('') +
           '</tbody></table></div>';
+      case 'platform':
+        return '<div class="mn-platform"><div class="mn-platform-head"><span class="mn-card-ico">' + icon(b.icon || 'monitor', 20) + '</span>' +
+          '<span><strong>' + esc(b.title) + '</strong>' + (b.sub ? '<span>' + esc(b.sub) + '</span>' : '') + '</span></div>' +
+          '<ol class="mn-steps">' + b.steps.map(function (i) { return '<li><span>' + inline(i) + '</span></li>'; }).join('') + '</ol></div>';
+      case 'platforms':
+        return '<div class="mn-platforms">' + b.items.map(function (p) { return renderBlock(p, opts); }).join('') + '</div>';
+      case 'qr':
+        return '<div class="mn-qr"><img src="' + esc(imgSrc(b.src, opts.imgBase)) + '" alt="Código QR do endereço da app">' +
+          '<div><a class="mn-qr-url" href="' + esc(b.url) + '" target="_blank" rel="noopener noreferrer">' + esc(b.url.replace(/^https:\/\//, '').replace(/\/$/, '')) + '</a>' +
+          (b.x ? '<span>' + inline(b.x) + '</span>' : '') + '</div></div>';
       case 'cards':
         return '<div class="mn-cards">' + b.items.map(function (c) {
           return '<div class="mn-card"><div class="mn-card-ico">' + icon(c.icon || 'note', 20) + '</div><div><strong>' + inline(c.title) + '</strong><span>' + inline(c.x) + '</span></div></div>';
@@ -116,7 +130,12 @@
       if (b.x) parts.push(b.x);
       if (b.title) parts.push(b.title);
       if (b.cap) parts.push(b.cap);
-      (b.items || []).forEach(function (i) { parts.push(typeof i === 'string' ? i : (i.title + ' ' + i.x)); });
+      if (b.url) parts.push(b.url);
+      if (b.steps) parts.push(b.sub || '', b.steps.join(' '));
+      (b.items || []).forEach(function (i) {
+        if (typeof i === 'string') parts.push(i);
+        else parts.push(i.title || '', i.x || '', i.sub || '', (i.steps || []).join(' '));
+      });
       if (b.head) parts.push(b.head.join(' '));
       (b.rows || []).forEach(function (r) { parts.push(r.join(' ')); });
     });
@@ -452,6 +471,19 @@
 
     var audNote = '<p class="p-aud-note"><span class="p-aud">Gestão</span> assinala conteúdos para Administradores, Coordenadores de Área e Gestores de Sector; ' +
       '<span class="p-aud">Administradores</span>, conteúdos só para Administradores. As imagens usam dados fictícios.</p>';
+
+    if (m.onePage) {
+      var ch0 = m.chapters[0];
+      return {
+        cover: '',
+        body: '<div class="p-one">' +
+          '<header class="p-one-head"><img src="../assets/logotipo.png" alt=""><div class="p-one-titles"><div class="p-ch-kicker">' + esc(m.subtitle) + '</div><h1>' + esc(m.title) + '</h1></div></header>' +
+          '<p class="p-one-lead">' + inline(ch0.lead || '') + '</p>' +
+          ch0.sections.map(function (sec) { return renderBlocks(sec.blocks, { imgBase: imgBase }); }).join('') +
+          '<footer class="p-one-foot"><span>Gestão de Pessoas MI · v' + esc(ver) + (date ? ' · ' + esc(date) : '') + '</span><span>ULS Santa Maria · Serviço de Medicina Interna</span></footer>' +
+          '</div>'
+      };
+    }
 
     return {
       cover: (
