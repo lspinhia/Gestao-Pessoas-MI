@@ -1401,6 +1401,51 @@ async function testNonTeamUsersAndScopes() {
   assert.ok(/role !== 'administrador'/.test(fn) && /inviteUserByEmail/.test(fn) && !/SERVICE_ROLE_KEY['"]?\s*[:=]\s*['"]ey/.test(fn), 'Invite function checks admin and never embeds keys');
 }
 
+async function testCoordinatorReadOnlyOtherAreas() {
+  const sampleData = {
+    members: [
+      { id: 'adm', name: 'Admin', sector: 'Direção', category: 'Especialista', role: 'administrador', active: true },
+      { id: 'cA', name: 'Coord A', sector: 'Coord. A', category: 'Especialista', role: 'coordenador', active: true },
+      { id: 'iA', name: 'Interno A', sector: 'Med. 3-B', category: 'Interno Formação Específica', role: 'membro', active: true },
+      { id: 'iB', name: 'Interno B', sector: 'Med. 1-A', category: 'Interno Formação Específica', role: 'membro', active: true },
+      { id: 'sA', name: 'Aluno A', sector: 'Med. 3-C', category: 'Aluno', role: 'sem_acesso', active: true },
+      { id: 'sB', name: 'Aluno B', sector: 'Med. 2-B', category: 'Aluno', role: 'sem_acesso', active: true }
+    ],
+    absences: [],
+    internRotations: [
+      { id: 'rA', memberId: 'iA', title: 'Cardiologia', startDate: '2026-12-01', endDate: '2026-12-31', rotationType: 'externo', location: '' },
+      { id: 'rB', memberId: 'iB', title: 'Nefrologia', startDate: '2026-12-01', endDate: '2026-12-31', rotationType: 'externo', location: '' }
+    ],
+    internEvaluations: [], studentEvaluations: [], coverageRules: [],
+    settings: { customHolidays: [], alertOnlyWorkingDays: true },
+    demoUserId: 'cA'
+  };
+  const { sandbox, load } = createAppSandbox({ gpmi_dados_v1: JSON.stringify(sampleData) });
+  load('js/views/internos.js');
+  load('js/views/alunos.js');
+  const App = sandbox.App;
+  App.Cloud.loadSavedConfig = function () { return null; };
+  App.UI = { getTheme: function () { return 'light'; }, getPalette: function () { return 'teal'; }, getFont: function () { return 'system'; }, toast: function () {} };
+  const S = App.Store;
+  S.init();
+  const attrIds = function (html, attr) { const re = new RegExp(attr + '="([^"]+)"', 'g'); const out = []; let m; while ((m = re.exec(html))) out.push(m[1]); return Array.from(new Set(out)).sort(); };
+  App.Views.Interns.setSubTab('lista');
+  const iHtml = App.Views.Interns.render();
+  assert.deepStrictEqual(attrIds(iHtml, 'data-edit-intern'), ['iA'], 'Coordinator edits interns of own area only');
+  assert.deepStrictEqual(attrIds(iHtml, 'data-delete-intern'), ['iA'], 'Coordinator removes interns of own area only');
+  assert(iHtml.indexOf('Interno B') >= 0 && iHtml.indexOf('Só consulta') >= 0, 'Interns of other areas are shown read-only');
+  App.Views.Interns.setSubTab('estagios');
+  assert.deepStrictEqual(attrIds(App.Views.Interns.render(), 'data-del-rot'), ['rA'], 'Coordinator manages rotations of own area only');
+  App.Views.Students.setSubTab('lista');
+  const sHtml = App.Views.Students.render();
+  assert.deepStrictEqual(attrIds(sHtml, 'data-edit-student'), ['sA'], 'Coordinator edits students of own area only');
+  assert.deepStrictEqual(attrIds(sHtml, 'data-delete-student'), ['sA'], 'Coordinator removes students of own area only');
+  assert(sHtml.indexOf('Aluno B') >= 0, 'Students of other areas are visible');
+  await assert.rejects(S.saveMember({ id: 'sB', name: 'Aluno B2', sector: 'Med. 2-B', category: 'Aluno', role: 'sem_acesso' }), /Sem permissão/);
+  S.setDemoUser('adm');
+  assert.deepStrictEqual(attrIds(App.Views.Students.render(), 'data-edit-student'), ['sA', 'sB'], 'Administrator edits every student');
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -1419,7 +1464,8 @@ const tests = [
   ['Area filters (memory), placement history in counts, Service view privacy and 2.3.0 texts', testAreaFilterHistoryAndServiceView],
   ['Create, remove and reactivate areas (Administrators)', testCreateAndRemoveAreas],
   ['Service backup warning (Administrators) and admin changes in coordinators\' audit', testBackupWarningAndAdminAudit],
-  ['Invitations, users outside the team and multiple access scopes', testNonTeamUsersAndScopes]
+  ['Invitations, users outside the team and multiple access scopes', testNonTeamUsersAndScopes],
+  ['Coordinators: read-only interns and students of other areas', testCoordinatorReadOnlyOtherAreas]
 ];
 
 (async function runAll() {

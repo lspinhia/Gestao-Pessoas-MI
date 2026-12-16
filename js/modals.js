@@ -532,6 +532,10 @@
     var Perm = App.Store.Permissions;
     var me = App.Store.getCurrentUser();
     var editingSelf = !isNew && existing.id === me.id;
+    if (existing && !editingSelf && !Perm.canManageMember(existing)) {
+      if (App.UI && App.UI.toast) App.UI.toast('Só pode consultar esta pessoa: pertence a outra área ou tem um perfil de gestão.', 'warning');
+      return;
+    }
     var assignableSectors = Perm.getAssignableSectors();
     if (!assignableSectors.length) assignableSectors = App.CONFIG.SECTORS.slice();
     var defaultSector = (assignableSectors.find(function (sx) { return !sx.isCoordination; }) || assignableSectors[0] || {}).id || '';
@@ -1281,6 +1285,10 @@
 
   function openInternModal(memberId) {
     var existing = memberId ? App.Store.getMemberById(memberId) : null;
+    if (existing && !App.Store.Permissions.canManageMember(existing)) {
+      if (App.UI && App.UI.toast) App.UI.toast('Só pode consultar esta pessoa: pertence a outra área ou tem um perfil de gestão.', 'warning');
+      return;
+    }
     var isNew = !existing;
     var m = existing || {
       title: '',
@@ -1354,7 +1362,7 @@
       '</form>'
     );
 
-    var canDel = !isNew && App.Store.Permissions.canManageInterns() && existing.id !== App.Store.getCurrentUser().id;
+    var canDel = !isNew && App.Store.Permissions.canManageInterns() && App.Store.Permissions.canManageMember(existing) && existing.id !== App.Store.getCurrentUser().id;
     var leftFooter = canDel ? '<button type="button" class="btn btn-danger btn-sm" id="int-delete">Remover Interno</button>' : '';
     var footerHtml = '<div>' + leftFooter + '</div><div style="display:flex;gap:8px;"><button type="button" class="btn btn-secondary" id="int-cancel">Cancelar</button><button type="button" class="btn btn-primary" id="int-save">Guardar Interno</button></div>';
 
@@ -1417,6 +1425,10 @@
     opts = opts || {};
     var state = App.Store.getState();
     var existing = opts.rotationId ? state.internRotations.find(function (r) { return r.id === opts.rotationId; }) : null;
+    if (existing && !App.Store.Permissions.canManageRotation(existing.memberId)) {
+      App.UI.toast((existing.title || 'Estágio') + ': ' + D.formatDatePT(existing.startDate) + ' a ' + D.formatDatePT(existing.endDate) + ' (só consulta: interno de outra área ou enfermaria).', 'info');
+      return;
+    }
     var isNew = !existing;
     var interns = App.Store.getInterns().filter(function (m) {
       return App.Store.Permissions.canManageRotation(m.id);
@@ -1546,6 +1558,10 @@
     opts = opts || {};
     var state = App.Store.getState();
     var existing = opts.evaluationId ? state.internEvaluations.find(function (e) { return e.id === opts.evaluationId; }) : null;
+    if (existing && !App.Store.Permissions.canManageEvaluation(existing.memberId)) {
+      App.UI.toast('Só pode consultar esta avaliação: interno de outra área ou enfermaria.', 'info');
+      return;
+    }
     var isNew = !existing;
     var interns = App.Store.getInterns().filter(function (m) {
       return App.Store.Permissions.canManageEvaluation(m.id);
@@ -1737,6 +1753,10 @@
 
   function openStudentModal(memberId) {
     var existing = memberId ? App.Store.getMemberById(memberId) : null;
+    if (existing && !App.Store.Permissions.canManageMember(existing)) {
+      if (App.UI && App.UI.toast) App.UI.toast('Só pode consultar esta pessoa: pertence a outra área ou tem um perfil de gestão.', 'warning');
+      return;
+    }
     var isNew = !existing;
     var m = existing || {
       title: '',
@@ -1805,7 +1825,7 @@
       schoolDatalist + stuYearDatalist
     );
 
-    var canDel = !isNew && App.Store.Permissions.canManageStudents() && existing.id !== App.Store.getCurrentUser().id;
+    var canDel = !isNew && App.Store.Permissions.canManageStudents() && App.Store.Permissions.canManageMember(existing) && existing.id !== App.Store.getCurrentUser().id;
     var leftFooter = canDel ? '<button type="button" class="btn btn-danger btn-sm" id="stu-delete">Remover Aluno</button>' : '';
     var footerHtml = '<div>' + leftFooter + '</div><div style="display:flex;gap:8px;"><button type="button" class="btn btn-secondary" id="stu-cancel">Cancelar</button><button type="button" class="btn btn-primary" id="stu-save">Guardar Aluno</button></div>';
 
@@ -1867,6 +1887,10 @@
     opts = opts || {};
     var state = App.Store.getState();
     var existing = opts.evaluationId ? (state.studentEvaluations || []).find(function (e) { return e.id === opts.evaluationId; }) : null;
+    if (existing && !App.Store.Permissions.canManageStudentEvaluation(existing.memberId)) {
+      App.UI.toast('Só pode consultar esta avaliação: aluno de outra área ou enfermaria.', 'info');
+      return;
+    }
     var isNew = !existing;
     var students = App.Store.getStudents().filter(function (m) {
       return App.Store.Permissions.canManageStudentEvaluation(m.id);

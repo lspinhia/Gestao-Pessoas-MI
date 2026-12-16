@@ -255,6 +255,7 @@
       var schoolTxt = (m.medicalSchool || App.CONFIG.DEFAULT_MEDICAL_SCHOOL).trim();
       var yearTxt = (m.curricularYear || App.CONFIG.DEFAULT_STUDENT_YEAR).trim();
       var canEval = App.Store.Permissions.canManageStudentEvaluation(m.id);
+      var canEditM = canManage && App.Store.Permissions.canManageMember(m);
 
       var evalSummaryHtml = '<span style="color:var(--text-light);font-size:12px;">Sem avaliações</span>';
       if (myEvals.length > 0) {
@@ -281,11 +282,11 @@
         '<td>' + evalSummaryHtml + '</td>' +
         '<td style="white-space:nowrap;">' +
         (canEval ? '<button type="button" class="btn btn-secondary btn-xs" data-add-stu-eval-member="' + App.escapeHtml(m.id) + '">+ Avaliação</button> ' : '') +
-        (canManage ? '<button type="button" class="btn btn-secondary btn-xs" data-edit-student="' + App.escapeHtml(m.id) + '">Editar</button> ' : '') +
-        (canManage ? (m.id === user.id
+        (canEditM ? '<button type="button" class="btn btn-secondary btn-xs" data-edit-student="' + App.escapeHtml(m.id) + '">Editar</button> ' : '') +
+        (canEditM ? (m.id === user.id
           ? '<button type="button" class="btn btn-danger btn-xs" disabled>Remover</button>'
           : '<button type="button" class="btn btn-danger btn-xs" data-delete-student="' + App.escapeHtml(m.id) + '">Remover</button>') : '') +
-        (!canManage && !canEval ? '<span style="color:var(--text-light);font-size:12px;">Só leitura</span>' : '') +
+        (!canEditM && !canEval ? '<span style="color:var(--text-light);font-size:12px;">Só consulta</span>' : '') +
         '</td>' +
         '</tr>'
       );

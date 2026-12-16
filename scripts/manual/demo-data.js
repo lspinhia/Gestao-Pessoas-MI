@@ -105,7 +105,7 @@ async function seedDemo(opts) {
     var len = reason === 'Férias' ? 5 + (i % 6) : (reason === 'Baixa' ? 3 : 1 + (i % 2));
     try {
       await S.saveAbsence({ memberId: p.id, startDate: iso(year, m0, start), endDate: iso(year, m0, start + len - 1), reason: reason,
-        status: 'aprovada', period: (i % 11 === 0 && len === 1) ? 'am' : 'full' });
+        status: 'aprovada', period: (i % 11 === 0 && len === 1) ? 'morning' : 'full' });
     } catch (e) { console.warn(e.message); }
     if (i % 2 === 0) {
       try {

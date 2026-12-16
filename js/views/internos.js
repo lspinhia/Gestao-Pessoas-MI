@@ -273,6 +273,7 @@
       }
       var startLabel = m.internStartDate ? D.formatDatePT(m.internStartDate) : '—';
       var canRot = App.Store.Permissions.canManageRotation(m.id);
+      var canEditM = canManage && App.Store.Permissions.canManageMember(m);
       var canEval = App.Store.Permissions.canManageEvaluation(m.id);
 
       var activeRotMeta = activeRot ? (App.CONFIG.ROTATION_TYPES[activeRot.rotationType] || App.CONFIG.ROTATION_TYPES.externo) : null;
@@ -305,11 +306,11 @@
         '<td style="white-space:nowrap;">' +
         (canRot ? '<button type="button" class="btn btn-secondary btn-xs" data-add-rot-member="' + App.escapeHtml(m.id) + '">+ Estágio</button> ' : '') +
         (canEval ? '<button type="button" class="btn btn-secondary btn-xs" data-add-eval-member="' + App.escapeHtml(m.id) + '">+ Avaliação</button> ' : '') +
-        (canManage ? '<button type="button" class="btn btn-secondary btn-xs" data-edit-intern="' + App.escapeHtml(m.id) + '">Editar</button> ' : '') +
-        (canManage ? (m.id === user.id
+        (canEditM ? '<button type="button" class="btn btn-secondary btn-xs" data-edit-intern="' + App.escapeHtml(m.id) + '">Editar</button> ' : '') +
+        (canEditM ? (m.id === user.id
           ? '<button type="button" class="btn btn-danger btn-xs" disabled>Remover</button>'
           : '<button type="button" class="btn btn-danger btn-xs" data-delete-intern="' + App.escapeHtml(m.id) + '">Remover</button>') : '') +
-        (!canManage && !canRot ? '<span style="color:var(--text-light);font-size:12px;">Só leitura</span>' : '') +
+        (!canEditM && !canRot && !canEval ? '<span style="color:var(--text-light);font-size:12px;">Só consulta</span>' : '') +
         '</td>' +
         '</tr>'
       );
