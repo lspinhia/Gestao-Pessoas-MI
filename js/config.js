@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.13.1',
+    APP_VERSION: '2.14.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-16',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -246,7 +246,7 @@
         color: '#0f766e',
         bg: '#ccfbf1',
         badgeClass: 'badge-role-gestor_sector',
-        description: 'Gere e aprova ausências, estágios e avaliações dos membros do seu sector; consulta apenas o seu sector (exceto coordenadores).'
+        description: 'Acrescenta, altera e remove as pessoas do seu sector (membros, internos e alunos, com perfil até Membro Plus) e gere e aprova as respetivas ausências, estágios e avaliações; consulta apenas o seu sector (exceto coordenadores).'
       },
       membro_plus: {
         id: 'membro_plus',
@@ -254,7 +254,7 @@
         color: '#0369a1',
         bg: '#e0f2fe',
         badgeClass: 'badge-role-membro_plus',
-        description: 'Visualiza todos os elementos e calendários do seu sector (exceto coordenadores) e submete pedidos de ausência próprios.'
+        description: 'Vê os nomes das pessoas do seu sector (sem os detalhes), os estágios dos internos e os calendários com as ausências apenas como «Ausência»; submete pedidos de ausência próprios.'
       },
       membro: {
         id: 'membro',
@@ -262,7 +262,7 @@
         color: '#1d4ed8',
         bg: '#dbeafe',
         badgeClass: 'badge-role-membro',
-        description: 'Visualiza apenas os seus próprios dados individuais e os totais agregados do seu sector; submete pedidos de ausência próprios.'
+        description: 'Vê apenas os seus próprios dados e, nos calendários, os números de presenças e ausências do seu sector, sem nomes; submete pedidos de ausência próprios.'
       },
       consulta: {
         id: 'consulta',
@@ -523,7 +523,10 @@
       { id: catId, label: catId, short: catId, color: '#475569', bg: '#f1f5f9' };
   };
 
+  // «Ausência»: motivo oculto (vista Serviço, Membro Plus).
+  var MASKED_REASON = { id: 'Ausência', label: 'Ausência', color: '#64748b', bg: '#f1f5f9', text: '#334155', consumesQuota: false };
   App.getReasonMeta = function (reasonId) {
+    if (reasonId === 'Ausência') return MASKED_REASON;
     return App.CONFIG.ABSENCE_REASONS.find(function (r) { return r.id === reasonId; }) ||
       App.CONFIG.ABSENCE_REASONS[App.CONFIG.ABSENCE_REASONS.length - 1];
   };

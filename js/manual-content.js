@@ -53,9 +53,9 @@
     rows: [
       ['**Administrador**', 'Todo o Serviço.', 'Tudo: pessoas, ausências, aprovações, regras, áreas, enfermarias, feriados, perfis e convites.'],
       ['**Coordenador de Área**', 'Todo o Serviço: a sua área e, só para consulta, a informação integral das outras áreas.', 'Gere pessoas, colocações, ausências, aprovações, estágios, avaliações e regras de cobertura da sua área; nas outras áreas, apenas consulta.'],
-      ['**Gestor de Sector**', 'A sua enfermaria (exceto coordenadores).', 'Aprova e gere ausências, estágios e avaliações da enfermaria; os seus próprios pedidos são decididos pelo Coordenador.'],
-      ['**Membro Plus**', 'Todas as pessoas e calendários da sua enfermaria.', 'Submete os seus pedidos e edita-os enquanto estão pendentes.'],
-      ['**Membro Clássico**', 'Os seus registos e os totais agregados da enfermaria.', 'Submete os seus pedidos (perfil por omissão dos novos Internos).'],
+      ['**Gestor de Sector**', 'A sua enfermaria (exceto coordenadores).', 'Acrescenta, altera e remove pessoas da enfermaria (perfis Membro Plus, Membro Clássico, Consulta ou Sem Acesso); aprova e gere ausências, estágios e avaliações. Não cria Gestores nem Coordenadores nem transfere pessoas para outra enfermaria; os seus próprios pedidos são decididos pelo Coordenador.'],
+      ['**Membro Plus**', 'Os nomes das pessoas da sua enfermaria (sem detalhes), a identificação e os estágios dos internos e alunos (sem avaliações) e os calendários, com as ausências dos outros apenas como «Ausência».', 'Submete os seus pedidos e edita-os enquanto estão pendentes. Não vê o separador Análises.'],
+      ['**Membro Clássico**', 'Os seus próprios dados e, nos calendários, apenas os números de presenças e ausências da enfermaria, sem nomes.', 'Submete os seus pedidos (perfil por omissão dos novos Internos). Não vê o separador Análises.'],
       ['**Consulta**', 'Calendários, presenças, internos, alunos e análises da sua enfermaria.', 'Apenas leitura.'],
       ['**Sem Acesso**', 'Nada.', 'Não entra na app (perfil por omissão dos Alunos).']
     ]
@@ -256,7 +256,8 @@
                 '[[Internos]] e [[Alunos]]: estágios, avaliações e mapas temporais.',
                 '[[Definições & Cloud]]: regras de cobertura mínima da sua área (Coordenadores) e regras gerais (Administradores).'
               ] },
-              { t: 'note', x: 'Os Coordenadores de Área consultam a informação integral de todas as áreas, mas só alteram a sua. Na lista da Equipa, as pessoas de outras áreas surgem como «Só consulta».' }
+              { t: 'note', x: 'Os Coordenadores de Área consultam a informação integral de todas as áreas, mas só alteram a sua. Na lista da Equipa, as pessoas de outras áreas surgem como «Só consulta».' },
+              { t: 'note', x: 'Os Gestores de Sector acrescentam, alteram e removem as pessoas da sua enfermaria, com perfil até Membro Plus; as transferências para outras enfermarias são feitas pelo Coordenador.' }
             ]
           }
         ]
@@ -854,6 +855,10 @@
                 '**Administradores:** inicialmente o Diretor do Serviço e o responsável pela app; só um Administrador atribui o perfil de Administrador.',
                 '**Direção e Coordenações:** a informação destes grupos só é visível a quem lhes pertence (para consulta). Cada Coordenador edita apenas a sua área, salvo se for também Administrador.',
                 '**Outras áreas:** os Coordenadores consultam a informação integral de todas as áreas (fichas, colocações, ausências com o motivo, estágios, avaliações, regras de cobertura e auditoria), mas só alteram a sua.',
+                '**Gestor de Sector:** acrescenta, altera e remove as pessoas da sua enfermaria (membros, internos e alunos) com os perfis Membro Plus, Membro Clássico, Consulta ou Sem Acesso. Não cria Gestores nem Coordenadores e só coloca pessoas na sua enfermaria; as transferências para outras enfermarias continuam a cargo do Coordenador.',
+                '**Membro Plus:** vê apenas os nomes das pessoas da sua enfermaria; nos Internos e Alunos vê também a identificação e os estágios, mas não as avaliações. Nos calendários, as ausências dos outros aparecem só como «Ausência», sem motivo nem notas.',
+                '**Membro Clássico:** vê apenas os seus próprios dados; nos calendários, das outras pessoas vê só os números de presenças e ausências, sem nomes.',
+                '**Separador Análises:** não está disponível para os perfis Membro Plus e Membro Clássico.',
                 '**Âmbitos adicionais:** atribuídos por um Administrador (ver capítulo 9).'
               ] }
             ]

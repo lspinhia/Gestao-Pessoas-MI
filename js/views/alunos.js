@@ -196,7 +196,28 @@
     );
   }
 
+  // (v2.14.0) Membro Plus: só o nome e a identificação dos alunos da sua enfermaria.
+  function renderLimitedStudentsList() {
+    var effSector = getEffectiveSectorFilter(ui.filters.sector);
+    var students = getFilteredStudents(Object.assign({}, ui.filters, { sector: effSector }));
+    var rows = students.map(function (m) {
+      var sMeta = App.getSectorMeta(m.sector);
+      var idParts = [];
+      if (m.medicalSchool) idParts.push(m.medicalSchool);
+      if (m.studentNumber) idParts.push('Nº ' + m.studentNumber);
+      return '<tr><td><strong>' + App.escapeHtml(App.formatMemberName(m)) + '</strong></td>' +
+        '<td><span class="badge" style="background:' + sMeta.bg + ';color:' + sMeta.color + ';">' + App.escapeHtml(sMeta.label) + '</span></td>' +
+        '<td>' + (idParts.length ? App.escapeHtml(idParts.join(' · ')) : '<span style="color:var(--text-light);">—</span>') + '</td></tr>';
+    }).join('');
+    return '<div class="card"><div class="card-header"><h3 class="card-title">Alunos da Enfermaria (' + students.length + ')</h3></div>' +
+      '<div class="banner banner-info" style="margin-bottom:10px;"><div><strong>Perfil Membro Plus:</strong> vê os nomes e a identificação dos alunos da sua enfermaria; as avaliações e os restantes dados não estão disponíveis.</div></div>' +
+      '<div class="table-wrap"><table class="data-table"><thead><tr><th>Aluno</th><th>Enfermaria</th><th>Identificação</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="3" class="empty-state">Sem alunos na sua enfermaria.</td></tr>') +
+      '</tbody></table></div></div>';
+  }
+
   function renderStudentsListTab() {
+    if (App.Store.Permissions.isLimitedViewer()) return renderLimitedStudentsList();
     var canManage = App.Store.Permissions.canManageStudents();
     var user = App.Store.getCurrentUser();
     var effSector = getEffectiveSectorFilter(ui.filters.sector);
@@ -596,6 +617,11 @@
       { id: 'avaliacoes', label: 'Avaliações' },
       { id: 'mapa', label: 'Mapa Temporal (Gantt)' }
     ];
+    // (v2.14.0) O Membro Plus não vê as avaliações.
+    if (!App.Store.Permissions.canViewEvaluations()) {
+      tabs = tabs.filter(function (t) { return t.id !== 'avaliacoes'; });
+      if (ui.subTab === 'avaliacoes') ui.subTab = 'lista';
+    }
 
     var tabBar = (
       '<div class="toolbar-card no-print">' +

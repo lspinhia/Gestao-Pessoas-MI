@@ -615,7 +615,8 @@
       sb.from('intern_rotations').select('*').order('start_date', { ascending: false }).then(function (r) { return r; }, function () { return { data: [] }; }),
       sb.from('intern_evaluations').select('*').order('evaluation_date', { ascending: false }).then(function (r) { return r; }, function () { return { data: [] }; }),
       sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200).then(function (r) { return r; }, function () { return { data: [] }; }),
-      sb.from('student_evaluations').select('*').order('evaluation_date', { ascending: false }).then(function (r) { return r; }, function () { return { data: [] }; })
+      sb.from('student_evaluations').select('*').order('evaluation_date', { ascending: false }).then(function (r) { return r; }, function () { return { data: [] }; }),
+      sb.rpc('get_sector_directory').then(function (r) { return r; }, function () { return { data: null }; })
     ]);
 
     for (var i = 0; i < 4; i++) {
@@ -628,6 +629,7 @@
     var evaluationsRows = (results[6] && !results[6].error && Array.isArray(results[6].data)) ? results[6].data : [];
     var auditRows = (results[7] && !results[7].error && Array.isArray(results[7].data)) ? results[7].data : [];
     var studentEvalsRows = (results[8] && !results[8].error && Array.isArray(results[8].data)) ? results[8].data : [];
+    var dirData = (results[9] && !results[9].error && results[9].data) ? results[9].data : { members: [], absences: [] };
     return {
       areas: areaRows.map(function (a) { return { id: a.id, name: a.name, color: a.color, sortOrder: a.sort_order || 0, active: a.active !== false }; }),
       sectors: sectorRows.map(mapSectorFromDb),
@@ -638,6 +640,8 @@
       internEvaluations: evaluationsRows.map(mapEvaluationFromDb),
       studentEvaluations: studentEvalsRows.map(mapStudentEvaluationFromDb),
       auditLogs: auditRows.map(mapAuditFromDb),
+      directoryMembers: Array.isArray(dirData.members) ? dirData.members : [],
+      directoryAbsences: Array.isArray(dirData.absences) ? dirData.absences : [],
       anonMembers: Array.isArray(anonData.members) ? anonData.members : [],
       anonAbsences: Array.isArray(anonData.absences) ? anonData.absences : [],
       coverageRules: (results[2].data || []).map(mapRuleFromDb),

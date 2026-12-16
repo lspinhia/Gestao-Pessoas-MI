@@ -218,7 +218,33 @@
     );
   }
 
+  // (v2.14.0) Membro Plus: só o nome, a identificação e os estágios dos internos da sua enfermaria.
+  function renderLimitedInternsList() {
+    var today = D.todayISO();
+    var effSector = getEffectiveSectorFilter(ui.filters.sector);
+    var interns = getFilteredInterns(Object.assign({}, ui.filters, { sector: effSector }));
+    var allRotations = getVisibleRotations();
+    var rows = interns.map(function (m) {
+      var sMeta = App.getSectorMeta(m.sector);
+      var cMeta = App.getCategoryMeta(m.category);
+      var myRots = allRotations.filter(function (r) { return r.memberId === m.id; });
+      var activeRot = myRots.find(function (r) { return r.startDate <= today && r.endDate >= today; });
+      var idSummary = App.formatMemberIdentification ? App.formatMemberIdentification(m) : '';
+      return '<tr><td><strong>' + App.escapeHtml(App.formatMemberName(m)) + '</strong></td>' +
+        '<td><span class="badge" style="background:' + cMeta.bg + ';color:' + cMeta.color + ';">' + App.escapeHtml(cMeta.short) + '</span></td>' +
+        '<td><span class="badge" style="background:' + sMeta.bg + ';color:' + sMeta.color + ';">' + App.escapeHtml(sMeta.label) + '</span></td>' +
+        '<td>' + (idSummary ? App.escapeHtml(idSummary) : '<span style="color:var(--text-light);">—</span>') + '</td>' +
+        '<td>' + (activeRot ? 'Em curso: ' + App.escapeHtml(activeRot.title) : '<span style="color:var(--text-light);font-size:12px;">' + myRots.length + ' estágio(s)</span>') + '</td></tr>';
+    }).join('');
+    return '<div class="card"><div class="card-header"><h3 class="card-title">Internos da Enfermaria (' + interns.length + ')</h3></div>' +
+      '<div class="banner banner-info" style="margin-bottom:10px;"><div><strong>Perfil Membro Plus:</strong> vê os nomes, a identificação e os estágios dos internos da sua enfermaria; as avaliações e os restantes dados não estão disponíveis.</div></div>' +
+      '<div class="table-wrap"><table class="data-table"><thead><tr><th>Interno</th><th>Tipologia</th><th>Enfermaria</th><th>Identificação</th><th>Estágios</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="5" class="empty-state">Sem internos na sua enfermaria.</td></tr>') +
+      '</tbody></table></div></div>';
+  }
+
   function renderInternsListTab() {
+    if (App.Store.Permissions.isLimitedViewer()) return renderLimitedInternsList();
     var canManage = App.Store.Permissions.canManageInterns();
     var user = App.Store.getCurrentUser();
     var year = D.parseISO(D.todayISO()).getFullYear();
@@ -720,6 +746,11 @@
       { id: 'avaliacoes', label: 'Avaliações' },
       { id: 'mapa', label: 'Mapa Temporal (Gantt)' }
     ];
+    // (v2.14.0) O Membro Plus não vê as avaliações.
+    if (!App.Store.Permissions.canViewEvaluations()) {
+      tabs = tabs.filter(function (t) { return t.id !== 'avaliacoes'; });
+      if (ui.subTab === 'avaliacoes') ui.subTab = 'lista';
+    }
 
     var tabBar = (
       '<div class="toolbar-card no-print">' +

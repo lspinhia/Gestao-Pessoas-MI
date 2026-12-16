@@ -356,6 +356,19 @@ returns boolean language sql stable security definer set search_path = '' as $$
   );
 $$;
 
+-- (v2.14.0) O Gestor de Sector gere esta pessoa? (do seu sector, com perfil até Membro Plus, e não ele próprio)
+create or replace function private.gestor_manages(p_member text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select (select private.get_my_role()) = 'gestor_sector'
+    and p_member is distinct from (select private.get_my_member_id())
+    and exists (
+      select 1 from public.members m
+      where m.id = p_member
+        and m.role in ('membro_plus', 'membro', 'consulta', 'sem_acesso')
+        and private.my_has_sector(m.sector)
+    );
+$$;
+
 -- Direção e Coordenações (grupo «DIR»): enfermarias sem área (Direção) ou marcadas como Coordenação.
 create or replace function private.is_dir_sector(p_sector text)
 returns boolean language sql stable security definer set search_path = '' as $$
@@ -366,7 +379,7 @@ $$;
 -- Estes membros vêem (só para consulta) as pessoas e ausências da Direção e de todas as Coordenações.
 create or replace function private.i_am_dir()
 returns boolean language sql stable security definer set search_path = '' as $$
-  select coalesce((select private.get_my_role()) in ('coordenador', 'gestor_sector', 'membro_plus', 'consulta')
+  select coalesce((select private.get_my_role()) in ('coordenador', 'gestor_sector', 'consulta')
     and (
       ((select private.i_am_team()) and private.is_dir_sector((select private.get_my_sector())))
       or 'dir' = any(private.get_my_scopes())
@@ -416,7 +429,7 @@ begin
     'private.is_admin()', 'private.sector_area(text)', 'private.member_in_area(text, text, date, date)',
     'private.coord_manages(text, date, date)', 'private.coord_sees(text)', 'private.same_sector_member(text)',
     'private.get_my_scopes()', 'private.i_am_team()', 'private.get_my_areas()', 'private.my_has_area(text)',
-    'private.my_has_sector(text)', 'private.member_in_my_areas(text, date, date)'
+    'private.my_has_sector(text)', 'private.member_in_my_areas(text, date, date)', 'private.gestor_manages(text)'
   ] loop
     execute format('revoke execute on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);
@@ -602,6 +615,43 @@ $$;
 revoke execute on function public.get_anonymous_aggregates() from public, anon;
 grant execute on function public.get_anonymous_aggregates() to authenticated;
 
+-- (v2.14.0) Diretório da enfermaria para o perfil Membro Plus: pessoas do seu sector só com o nome
+-- (e, nos Internos e Alunos, os números de identificação) e as ausências apenas como «Ausência», sem motivo nem notas.
+create or replace function public.get_sector_directory()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_role text := private.get_my_role();
+  v_my_id text := private.get_my_member_id();
+begin
+  if v_role is distinct from 'membro_plus' then
+    return jsonb_build_object('members', '[]'::jsonb, 'absences', '[]'::jsonb);
+  end if;
+  return jsonb_build_object(
+    'members', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', m.id, 'title', m.title, 'name', m.name, 'sector', m.sector, 'category', m.category,
+        'stayStartDate', m.stay_start_date, 'stayEndDate', m.stay_end_date, 'active', m.active,
+        'internStartDate', case when m.category in ('Interno Formação Específica', 'Interno Formação Geral') then m.intern_start_date end,
+        'mecanografico', case when m.category in ('Interno Formação Específica', 'Interno Formação Geral', 'Aluno') then m.mecanografico else '' end,
+        'omNumber', case when m.category in ('Interno Formação Específica', 'Interno Formação Geral', 'Aluno') then m.om_number else '' end,
+        'studentNumber', case when m.category = 'Aluno' then m.student_number else '' end,
+        'medicalSchool', case when m.category = 'Aluno' then m.medical_school else '' end,
+        'isLimited', true) order by m.name)
+      from public.members m
+      where m.team_member and m.role not in ('administrador', 'coordenador')
+        and private.my_has_sector(m.sector) and m.id is distinct from v_my_id), '[]'::jsonb),
+    'absences', coalesce((
+      select jsonb_agg(jsonb_build_object('id', a.id, 'memberId', a.member_id, 'startDate', a.start_date, 'endDate', a.end_date,
+        'period', a.period, 'reason', 'Ausência', 'status', a.status, 'notes', '', 'isMasked', true))
+      from public.absences a join public.members m on m.id = a.member_id
+      where a.status <> 'rejeitada' and m.team_member and m.role not in ('administrador', 'coordenador')
+        and private.my_has_sector(m.sector) and m.id is distinct from v_my_id), '[]'::jsonb)
+  );
+end;
+$$;
+revoke execute on function public.get_sector_directory() from public, anon;
+grant execute on function public.get_sector_directory() to authenticated;
+
 -- Vista do Serviço para coordenadores e administradores: quem está ausente em todas as áreas.
 -- Só nome, categoria, área, enfermaria e ausências aprovadas; motivos de saúde ou licença surgem apenas como «Ausência».
 create or replace function public.get_service_overview(p_from date, p_to date)
@@ -693,11 +743,13 @@ create policy members_select on public.members for select to authenticated
     or private.coord_sees(id)
     or ((select private.i_am_dir()) and private.member_in_dir(id, current_date - 730, date '9999-12-31'))
     or (
-      (select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus')
+      (select private.get_my_role()) in ('gestor_sector', 'consulta')
       and role not in ('administrador', 'coordenador')
       and private.my_has_sector(sector)
     )
   );
+-- (v2.14.0) O Membro Plus já não lê a tabela de pessoas da enfermaria: recebe só nomes (e, nos Internos e Alunos,
+-- a identificação) através de public.get_sector_directory().
 
 -- O coordenador cria e altera pessoas da sua área com perfis até Gestor de Setor;
 -- na sua própria ficha não pode mudar de perfil nem de área.
@@ -709,6 +761,12 @@ create policy members_insert on public.members for insert to authenticated
       and private.my_has_area(private.sector_area(sector))
       and role in ('gestor_sector', 'membro_plus', 'membro', 'consulta', 'sem_acesso')
     )
+    -- (v2.14.0) O Gestor de Sector acrescenta pessoas ao seu sector, com perfis até Membro Plus.
+    or (
+      (select private.get_my_role()) = 'gestor_sector'
+      and private.my_has_sector(sector)
+      and role in ('membro_plus', 'membro', 'consulta', 'sem_acesso')
+    )
   );
 
 create policy members_update on public.members for update to authenticated
@@ -716,6 +774,7 @@ create policy members_update on public.members for update to authenticated
     (select private.is_admin())
     or id = (select private.get_my_member_id()) and (select private.get_my_role()) = 'coordenador'
     or private.coord_manages(id, current_date, current_date)
+    or private.gestor_manages(id)
   )
   with check (
     (select private.is_admin())
@@ -727,12 +786,20 @@ create policy members_update on public.members for update to authenticated
         or (id <> (select private.get_my_member_id()) and role in ('gestor_sector', 'membro_plus', 'membro', 'consulta', 'sem_acesso'))
       )
     )
+    -- (v2.14.0) O Gestor de Sector altera pessoas do seu sector (perfis até Membro Plus) e só as move dentro do seu sector.
+    or (
+      (select private.get_my_role()) = 'gestor_sector'
+      and id <> (select private.get_my_member_id())
+      and private.my_has_sector(sector)
+      and role in ('membro_plus', 'membro', 'consulta', 'sem_acesso')
+    )
   );
 
 create policy members_delete on public.members for delete to authenticated
   using (
     (select private.is_admin())
     or (id <> (select private.get_my_member_id()) and private.coord_manages(id, current_date, current_date))
+    or private.gestor_manages(id)
   );
 
 -- COLOCAÇÕES
@@ -742,7 +809,7 @@ create policy assignments_select on public.member_assignments for select to auth
     or member_id = (select private.get_my_member_id())
     or private.coord_sees(member_id)
     or ((select private.i_am_dir()) and private.member_in_dir(member_id, current_date - 730, date '9999-12-31'))
-    or ((select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus') and private.same_sector_member(member_id))
+    or ((select private.get_my_role()) in ('gestor_sector', 'consulta') and private.same_sector_member(member_id))
   );
 
 -- O coordenador regista colocações de pessoas que estão (ou estiveram) na sua área,
@@ -790,8 +857,9 @@ create policy absences_select on public.absences for select to authenticated
     or member_id = (select private.get_my_member_id())
     or (select private.get_my_role()) = 'coordenador'
     or ((select private.i_am_dir()) and private.member_in_dir(member_id, start_date, end_date))
-    or ((select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus') and private.same_sector_member(member_id))
+    or ((select private.get_my_role()) in ('gestor_sector', 'consulta') and private.same_sector_member(member_id))
   );
+-- (v2.14.0) O Membro Plus vê as ausências da enfermaria só como «Ausência», através de public.get_sector_directory().
 
 create policy absences_insert on public.absences for insert to authenticated
   with check (
@@ -870,9 +938,12 @@ begin
         using (
           (select private.is_admin())
           or private.coord_sees(member_id)
-          or ((select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus') and private.same_sector_member(member_id))
+          or ((select private.get_my_role()) in ('gestor_sector', 'consulta') and private.same_sector_member(member_id))
+          or (%3$s and (select private.get_my_role()) = 'membro_plus' and private.same_sector_member(member_id))
           or (%2$s and member_id = (select private.get_my_member_id()))
-        )$f$, t, case when t = 'student_evaluations' then 'false' else 'true' end);
+        )$f$, t, case when t = 'student_evaluations' then 'false' else 'true' end,
+        -- (v2.14.0) O Membro Plus vê os estágios da enfermaria, mas não as avaliações.
+        case when t = 'intern_rotations' then 'true' else 'false' end);
     execute format($f$
       create policy %1$s_write on public.%1$I for all to authenticated
         using (

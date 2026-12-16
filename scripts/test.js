@@ -1223,10 +1223,20 @@ async function testAreaFilterHistoryAndServiceView() {
   // A versão mais recente da função está na actualização 2.13.0 (coordenadores consultam todas as áreas).
   const mig2130 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.13.0_coordenadores_consulta_total.sql'), 'utf8');
   assert.strictEqual(fnOf(mig2130), fnOf(schema), 'Latest migration and schema.sql must define the same function');
-  ['absences_select', 'rules_select', 'audit_logs_select'].forEach(function (pol) {
-    const polOf = function (src) { const i = src.indexOf('create policy ' + pol); return src.slice(i, src.indexOf('  );', i)); };
-    assert.strictEqual(polOf(mig2130), polOf(schema), 'Migration 2.13.0 and schema.sql define the same ' + pol);
+  const polOf = function (src, pol) { const i = src.indexOf('create policy ' + pol); return src.slice(i, src.indexOf('  );', i)); };
+  ['rules_select', 'audit_logs_select'].forEach(function (pol) {
+    assert.strictEqual(polOf(mig2130, pol), polOf(schema, pol), 'Migration 2.13.0 and schema.sql define the same ' + pol);
   });
+  // 2.14.0: Gestor de Sector gere o seu sector; Membro Plus recebe só o diretório da enfermaria
+  const mig2140 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.14.0_gestor_e_membro_plus.sql'), 'utf8');
+  ['absences_select', 'members_select', 'members_insert', 'members_update', 'members_delete'].forEach(function (pol) {
+    assert.strictEqual(polOf(mig2140, pol), polOf(schema, pol), 'Migration 2.14.0 and schema.sql define the same ' + pol);
+  });
+  const fnSrc = function (src, name) { const i = src.indexOf('create or replace function ' + name); return src.slice(i, src.indexOf('$$;', i)); };
+  ['private.gestor_manages', 'public.get_sector_directory'].forEach(function (f) {
+    assert.strictEqual(fnSrc(mig2140, f), fnSrc(schema, f), 'Migration 2.14.0 and schema.sql define the same ' + f);
+  });
+  assert(!/in \('gestor_sector', 'consulta', 'membro_plus'\)/.test(polOf(schema, 'members_select')), 'Membro Plus no longer reads full member records');
   assert(/private\.coord_sees[\s\S]*?= 'coordenador', false\) and p_member is not null/.test(mig2130), 'Coordinators view every area in 2.13.0');
 }
 
@@ -1446,6 +1456,78 @@ async function testCoordinatorReadOnlyOtherAreas() {
   assert.deepStrictEqual(attrIds(App.Views.Students.render(), 'data-edit-student'), ['sA', 'sB'], 'Administrator edits every student');
 }
 
+async function testGestorAndMemberPlusProfiles() {
+  const sampleData = {
+    members: [
+      { id: 'cA', name: 'Coord A', sector: 'Coord. A', category: 'Especialista', role: 'coordenador', active: true },
+      { id: 'gs', name: 'Gestor 3B', email: 'gs@x.pt', sector: 'Med. 3-B', category: 'Especialista', role: 'gestor_sector', active: true },
+      { id: 'mp', name: 'Plus 3B', email: 'mp@x.pt', sector: 'Med. 3-B', category: 'Especialista', role: 'membro_plus', active: true },
+      { id: 'mc', name: 'Classico 3B', email: 'mc@x.pt', sector: 'Med. 3-B', category: 'Especialista', role: 'membro', active: true, mecanografico: '777' },
+      { id: 'iA', name: 'Interno 3B', email: 'i@x.pt', sector: 'Med. 3-B', category: 'Interno Formação Específica', role: 'membro', active: true, mecanografico: '4242' },
+      { id: 'oC', name: 'Outro 3C', sector: 'Med. 3-C', category: 'Especialista', role: 'membro', active: true }
+    ],
+    absences: [
+      { id: 'a1', memberId: 'mc', startDate: '2026-12-10', endDate: '2026-12-11', period: 'full', reason: 'Baixa/Atestado', notes: 'privado', status: 'aprovada' }
+    ],
+    internRotations: [{ id: 'rA', memberId: 'iA', title: 'Cardiologia', startDate: '2026-12-01', endDate: '2026-12-31', rotationType: 'externo', location: '' }],
+    internEvaluations: [{ id: 'eA', memberId: 'iA', evaluationDate: '2026-12-05', score: 17, notes: 'x' }],
+    studentEvaluations: [], coverageRules: [],
+    settings: { customHolidays: [], alertOnlyWorkingDays: true },
+    demoUserId: 'gs'
+  };
+  const { sandbox, load } = createAppSandbox({ gpmi_dados_v1: JSON.stringify(sampleData) });
+  load('js/views/internos.js');
+  const App = sandbox.App;
+  App.Cloud.loadSavedConfig = function () { return null; };
+  App.UI = { getTheme: function () { return 'light'; }, getPalette: function () { return 'teal'; }, getFont: function () { return 'system'; }, toast: function () {} };
+  const S = App.Store, P = S.Permissions;
+  S.init();
+  // Gestor de Sector
+  assert.deepStrictEqual(Array.from(P.getAssignableRoles()), ['membro_plus', 'membro', 'consulta', 'sem_acesso'], 'Gestor assigns roles up to Membro Plus');
+  assert.deepStrictEqual(Array.from(P.getAssignableSectors()).map(function (x) { return x.id; }), ['Med. 3-B'], 'Gestor assigns only own sector');
+  assert(P.canManageMember(S.getMemberById('mp')) && P.canManageMember(S.getMemberById('iA')), 'Gestor manages people of own sector');
+  assert(!P.canManageMember(S.getMemberById('gs')) && !P.canManageMember(S.getMemberById('oC')), 'Gestor does not manage self or other sectors');
+  assert(P.canViewAnalyticsTab() && P.canManageInterns(), 'Gestor keeps Análises and manages interns');
+  await S.saveMember({ name: 'Novo 3B', email: 'n@x.pt', sector: 'Med. 3-B', category: 'Especialista', role: 'membro', active: true, teamMember: true });
+  await assert.rejects(S.saveMember({ name: 'Novo 3C', sector: 'Med. 3-C', category: 'Especialista', role: 'membro', active: true, teamMember: true }), /seu sector/);
+  await assert.rejects(S.saveMember({ name: 'Novo G', sector: 'Med. 3-B', category: 'Especialista', role: 'gestor_sector', active: true, teamMember: true }));
+  await assert.rejects(S.saveMember(Object.assign({}, S.getMemberById('mc'), { sector: 'Med. 3-C' })));
+  await S.deleteMember('mc');
+  assert(!S.getMemberById('mc'), 'Gestor removes a member of own sector');
+  // Membro Plus (Modo Local: a vista é mascarada como na Cloud)
+  sampleData.demoUserId = 'mp';
+  const sb2 = createAppSandbox({ gpmi_dados_v1: JSON.stringify(sampleData) });
+  sb2.load('js/views/internos.js');
+  const A2 = sb2.sandbox.App;
+  A2.Cloud.loadSavedConfig = function () { return null; };
+  A2.UI = App.UI;
+  A2.Store.init();
+  const P2 = A2.Store.Permissions;
+  assert(P2.isLimitedViewer() && !P2.canViewAnalyticsTab() && !P2.canViewEvaluations(), 'Membro Plus: limited, no Análises, no evaluations');
+  const st2 = A2.Store.getState();
+  const abs = st2.absences.find(function (a) { return a.id === 'a1'; });
+  assert.strictEqual(abs.reason, 'Ausência', 'Membro Plus sees others\' absences only as «Ausência»');
+  assert.strictEqual(abs.notes, '', 'Membro Plus does not see absence notes');
+  assert.strictEqual(st2.internEvaluations.length, 0, 'Membro Plus sees no evaluations');
+  assert.strictEqual(A2.Store.getMemberById('mc').email, '', 'Membro Plus does not see e-mails of others');
+  assert.strictEqual(A2.Store.getMemberById('mc').mecanografico, '', 'Membro Plus does not see identification of specialists');
+  assert.strictEqual(A2.Store.getMemberById('iA').mecanografico, '4242', 'Membro Plus sees identification of interns');
+  const teamHtml = A2.Views.Team.render();
+  assert(teamHtml.indexOf('Pessoas do Sector') >= 0 && teamHtml.indexOf('mc@x.pt') < 0 && teamHtml.indexOf('Exportar') < 0, 'Membro Plus Equipa shows names only');
+  A2.Views.Interns.setSubTab('lista');
+  const iHtml = A2.Views.Interns.render();
+  assert(iHtml.indexOf('Interno 3B') >= 0 && iHtml.indexOf('4242') >= 0 && iHtml.indexOf('i@x.pt') < 0, 'Membro Plus interns list: name and identification');
+  // Membro Clássico
+  A2.Store.setDemoUser('mc');
+  assert(!A2.Store.Permissions.canViewAnalyticsTab(), 'Membro Clássico has no Análises');
+  assert(!A2.Store.Permissions.canViewMember(A2.Store.getMemberById('mp')), 'Membro Clássico does not see other members');
+  // SQL 2.14.0
+  const sql = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.14.0_gestor_e_membro_plus.sql'), 'utf8');
+  ['private.gestor_manages', 'public.get_sector_directory', 'assignments_select', 'private.i_am_dir'].forEach(function (k) {
+    assert(sql.indexOf(k) >= 0, '2.14.0 SQL contains ' + k);
+  });
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -1465,7 +1547,8 @@ const tests = [
   ['Create, remove and reactivate areas (Administrators)', testCreateAndRemoveAreas],
   ['Service backup warning (Administrators) and admin changes in coordinators\' audit', testBackupWarningAndAdminAudit],
   ['Invitations, users outside the team and multiple access scopes', testNonTeamUsersAndScopes],
-  ['Coordinators: read-only interns and students of other areas', testCoordinatorReadOnlyOtherAreas]
+  ['Coordinators: read-only interns and students of other areas', testCoordinatorReadOnlyOtherAreas],
+  ['Gestor de Sector manages own sector; Membro Plus and Membro Clássico limited views (2.14.0)', testGestorAndMemberPlusProfiles]
 ];
 
 (async function runAll() {

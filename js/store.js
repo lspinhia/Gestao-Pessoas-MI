@@ -181,8 +181,16 @@
   async function refreshFromCloud() {
     if (state.mode !== 'cloud') return;
     var data = await App.Cloud.fetchAllData();
-    state.members = (data.members || []).map(normalizeMember);
-    state.absences = data.absences;
+    // (v2.14.0) Membro Plus: as pessoas da enfermaria chegam só com o nome (diretório) e as ausências como «Ausência».
+    var dirMembers = (data.directoryMembers || []).map(function (m) {
+      return normalizeMember(Object.assign({ role: 'membro', email: '', teamMember: true, isLimited: true }, m));
+    });
+    var ownIds = {};
+    (data.members || []).forEach(function (m) { ownIds[m.id] = true; });
+    state.members = (data.members || []).map(normalizeMember).concat(dirMembers.filter(function (m) { return !ownIds[m.id]; }));
+    state.absences = (data.absences || []).concat((data.directoryAbsences || []).filter(function (a) {
+      return !(data.absences || []).some(function (x) { return x.id === a.id; });
+    }));
     state.internRotations = data.internRotations || [];
     state.internEvaluations = data.internEvaluations || [];
     state.studentEvaluations = data.studentEvaluations || [];
@@ -410,7 +418,7 @@
   // Direção e Coordenações: quem lá está (com perfil de consulta da equipa) vê, só para consulta,
   // as pessoas e ausências da Direção e de todas as Coordenações. Espelha private.i_am_dir / member_in_dir.
   function isDirViewer(user) {
-    return !!user && ['coordenador', 'gestor_sector', 'membro_plus', 'consulta'].indexOf(user.role) >= 0 &&
+    return !!user && ['coordenador', 'gestor_sector', 'consulta'].indexOf(user.role) >= 0 &&
       ((user.teamMember !== false && App.isDirSector(user.sector)) || getUserScopes(user).indexOf('dir') >= 0);
   }
 
@@ -487,6 +495,13 @@
     return coordManages(user, member, addDaysISO(todayISO(), -730), FAR_FUTURE);
   }
 
+  // (v2.14.0) Perfis que o Gestor de Sector pode atribuir e gerir no seu sector.
+  var GESTOR_ROLES = ['membro_plus', 'membro', 'consulta', 'sem_acesso'];
+  function gestorManages(user, member) {
+    return !!(user && user.role === 'gestor_sector' && member && member.id !== user.id &&
+      GESTOR_ROLES.indexOf(member.role) >= 0 && userHasSector(user, member.sector));
+  }
+
   function sameSectorMember(user, member) {
     return !!(user && member && !App.isLeadershipRole(member.role) && userHasSector(user, member.sector));
   }
@@ -520,6 +535,45 @@
     return visible;
   }
 
+  // (v2.14.0) Membro Plus: as ausências dos colegas surgem só como «Ausência», sem motivo nem notas.
+  // Na Cloud a base de dados já as entrega assim; em Modo Local aplica-se aqui a mesma regra.
+  function limitedAbsence(a) {
+    return Object.assign({}, a, { reason: 'Ausência', notes: '', decisionNote: '', isMasked: true });
+  }
+  function absencesForViewer() {
+    var user = getCurrentUser();
+    if (state.mode !== 'cloud' && user && user.role === 'membro_plus') {
+      return state.absences.map(function (a) { return a.memberId === user.id ? a : limitedAbsence(a); });
+    }
+    return state.absences;
+  }
+  function limitedMember(m) {
+    var isTrainee = App.isInternCategory ? (App.isInternCategory(m.category) || App.isStudentCategory(m.category)) : false;
+    return Object.assign({}, m, {
+      email: '', specialty: '', vacationQuota: 0, tutorId: null, originService: '', trainingNotes: '', internYear: '',
+      curricularYear: '', userId: null, isLimited: true,
+      mecanografico: isTrainee ? m.mecanografico : '', omNumber: isTrainee ? m.omNumber : '',
+      studentNumber: App.isStudentCategory(m.category) ? m.studentNumber : '', medicalSchool: App.isStudentCategory(m.category) ? m.medicalSchool : ''
+    });
+  }
+  // Pessoa tal como o utilizador a pode ver (Membro Plus em Modo Local: só o nome e a identificação de formandos).
+  function viewMember(m) {
+    if (!m || state.mode === 'cloud') return m;
+    var user = getCurrentUser();
+    return user && user.role === 'membro_plus' && m.id !== user.id ? limitedMember(m) : m;
+  }
+  // Estado tal como o utilizador o pode ver (para as vistas). Só difere do estado interno para o Membro Plus em Modo Local.
+  function getViewState() {
+    var user = getCurrentUser();
+    if (state.mode === 'cloud' || !user || user.role !== 'membro_plus') return state;
+    return Object.assign({}, state, {
+      members: state.members.map(function (m) { return m.id === user.id ? m : limitedMember(m); }),
+      absences: absencesForViewer(),
+      internEvaluations: [],
+      studentEvaluations: []
+    });
+  }
+
   function getAggregateAbsencePool() {
     if (!Permissions.hasAppAccess()) return [];
     var user = getCurrentUser();
@@ -527,7 +581,7 @@
       return state.absences.concat(state.anonAbsences || []);
     }
     if (user.role !== 'membro') {
-      return state.absences;
+      return absencesForViewer();
     }
     return state.absences.map(function (a) {
       if (a.memberId === user.id) return a;
@@ -609,13 +663,30 @@
     },
     canManageTeam: function () {
       var role = getCurrentUser().role;
-      return role === 'administrador' || role === 'coordenador';
+      return role === 'administrador' || role === 'coordenador' || role === 'gestor_sector';
+    },
+    // (v2.14.0) Análises: não disponíveis para Membro Plus e Membro Clássico.
+    canViewAnalyticsTab: function () {
+      if (!Permissions.hasAppAccess()) return false;
+      var role = getCurrentUser().role;
+      return role !== 'membro' && role !== 'membro_plus';
+    },
+    // (v2.14.0) Avaliações de Internos e Alunos: o Membro Plus não as vê.
+    canViewEvaluations: function () {
+      if (!Permissions.hasAppAccess()) return false;
+      var role = getCurrentUser().role;
+      return role !== 'membro_plus';
+    },
+    // (v2.14.0) O Membro Plus vê as pessoas da enfermaria só pelo nome e as ausências sem motivo.
+    isLimitedViewer: function () {
+      return getCurrentUser().role === 'membro_plus';
     },
     // Pode criar/alterar esta pessoa (ficha, colocações)? O servidor confirma a área e o perfil.
     canManageMember: function (member) {
       var user = getCurrentUser();
       if (isAdmin(user)) return true;
-      if (!member) return user.role === 'coordenador';
+      if (!member) return user.role === 'coordenador' || user.role === 'gestor_sector';
+      if (user.role === 'gestor_sector') return gestorManages(user, member);
       return coordManages(user, member, todayISO(), todayISO());
     },
     canManageAssignments: function (member) {
@@ -629,6 +700,7 @@
       var all = Object.keys(App.CONFIG.ROLES);
       if (isAdmin(user)) return all;
       if (user.role === 'coordenador') return all.filter(function (r) { return !App.isLeadershipRole(r); });
+      if (user.role === 'gestor_sector') return all.filter(function (r) { return GESTOR_ROLES.indexOf(r) >= 0; });
       return [];
     },
     // Enfermarias onde o utilizador pode colocar pessoas
@@ -637,6 +709,9 @@
       if (isAdmin(user)) return App.CONFIG.SECTORS.slice();
       if (user.role === 'coordenador') {
         return App.CONFIG.SECTORS.filter(function (s) { return userHasArea(user, s.areaId); });
+      }
+      if (user.role === 'gestor_sector') {
+        return App.CONFIG.SECTORS.filter(function (s) { return userHasSector(user, s.id); });
       }
       return [];
     },
@@ -701,7 +776,8 @@
       return role !== 'membro';
     },
     canManageInterns: function () {
-      return App.isLeadershipRole(getCurrentUser().role);
+      var role = getCurrentUser().role;
+      return App.isLeadershipRole(role) || role === 'gestor_sector';
     },
     canViewStudentsTab: function () {
       if (!Permissions.hasAppAccess()) return false;
@@ -709,7 +785,8 @@
       return role !== 'membro';
     },
     canManageStudents: function () {
-      return App.isLeadershipRole(getCurrentUser().role);
+      var role = getCurrentUser().role;
+      return App.isLeadershipRole(role) || role === 'gestor_sector';
     },
     canManageStudentEvaluation: function (memberId) {
       return Permissions.canManageRotation(memberId);
@@ -871,7 +948,7 @@
 
   async function saveMember(payload) {
     if (!Permissions.canManageTeam()) {
-      throw new Error('Apenas Administradores e Coordenadores podem gerir a equipa.');
+      throw new Error('Apenas Administradores, Coordenadores e Gestores de Sector podem gerir a equipa.');
     }
     if (!payload.name || !payload.name.trim()) {
       throw new Error('O nome é obrigatório.');
@@ -898,11 +975,13 @@
         }
       } else {
         if (Permissions.getAssignableRoles().indexOf(payload.role || 'membro') < 0) {
-          throw new Error('Apenas um Administrador pode atribuir o perfil «' + ((App.CONFIG.ROLES[payload.role] || {}).label || payload.role) + '».');
+          throw new Error('Não pode atribuir o perfil «' + ((App.CONFIG.ROLES[payload.role] || {}).label || payload.role) + '».');
         }
         var allowedSectors = Permissions.getAssignableSectors().map(function (x) { return x.id; });
         if (allowedSectors.indexOf(payload.sector) < 0) {
-          throw new Error('Só pode colocar pessoas em enfermarias da sua área. Para mudar alguém de área, use o histórico de colocações.');
+          throw new Error(actor.role === 'gestor_sector'
+            ? 'Só pode colocar pessoas no seu sector. As transferências para outras enfermarias são feitas pelo Coordenador da área.'
+            : 'Só pode colocar pessoas em enfermarias da sua área. Para mudar alguém de área, use o histórico de colocações.');
         }
       }
     }
@@ -1150,7 +1229,7 @@
 
   async function deleteMember(id) {
     if (!Permissions.canManageTeam()) {
-      throw new Error('Apenas Administradores e Coordenadores podem remover elementos da equipa.');
+      throw new Error('Apenas Administradores, Coordenadores e Gestores de Sector podem remover elementos da equipa.');
     }
     var target = state.members.find(function (m) { return m.id === id; });
     if (!target) {
@@ -1599,7 +1678,7 @@
 
   async function importTeamMembers(items) {
     if (!Permissions.canManageTeam()) {
-      throw new Error('Apenas um Administrador pode importar membros para a equipa.');
+      throw new Error('Apenas Administradores, Coordenadores e Gestores de Sector podem importar membros.');
     }
     if (!Array.isArray(items) || items.length === 0) {
       throw new Error('Não existem registos válidos para importar.');
@@ -1650,6 +1729,24 @@
         active: payload.active !== false
       });
     });
+
+    // (v2.14.0) Fora dos Administradores, cada registo respeita o âmbito de quem importa (como na ficha individual).
+    if (!Permissions.isAdmin()) {
+      var impRoles = Permissions.getAssignableRoles();
+      var impSectors = Permissions.getAssignableSectors().map(function (x) { return x.id; });
+      records.forEach(function (rec) {
+        var prevRec = getMemberById(rec.id);
+        if (prevRec && !Permissions.canManageMember(prevRec)) {
+          throw new Error('Sem permissão para alterar ' + rec.name + ' (fora do seu âmbito ou com perfil de gestão).');
+        }
+        if (impRoles.indexOf(rec.role) < 0) {
+          throw new Error('Não pode atribuir o perfil «' + ((App.CONFIG.ROLES[rec.role] || {}).label || rec.role) + '» (' + rec.name + ').');
+        }
+        if (impSectors.indexOf(rec.sector) < 0) {
+          throw new Error('Não pode colocar ' + rec.name + ' na enfermaria ' + rec.sector + '.');
+        }
+      });
+    }
 
     // Segunda passagem: permite resolver o Orientador/Tutor (Especialistas ou IFE para Alunos) importados no mesmo ficheiro
     var tutorLookup = {};
@@ -1984,7 +2081,7 @@
     var includePending = !!options.includePending;
     var includeAnonymous = !!options.includeAnonymous;
     var reasonFilter = App.Flt.isAll(options.reason) ? null : options.reason;
-    var source = includeAnonymous ? getAggregateAbsencePool() : state.absences;
+    var source = includeAnonymous ? getAggregateAbsencePool() : absencesForViewer();
     var anonAllowedIds = null;
     if (includeAnonymous && state.mode === 'cloud') {
       anonAllowedIds = {};
@@ -2238,8 +2335,9 @@
     var usedDays = 0;
     var pendingDays = 0;
 
-    for (var i = 0; i < state.absences.length; i++) {
-      var a = state.absences[i];
+    var viewAbs = absencesForViewer();
+    for (var i = 0; i < viewAbs.length; i++) {
+      var a = viewAbs[i];
       if (a.memberId !== memberId) continue;
       if (a.reason !== 'Férias') continue;
       if (a.status === 'rejeitada') continue;
@@ -2772,12 +2870,13 @@
   App.Store = {
     init: init,
     subscribe: subscribe,
-    getState: function () { return state; },
+    getState: getViewState,
+    getRawState: function () { return state; },
     getCurrentUser: getCurrentUser,
     isCloudProfileLinked: isCloudProfileLinked,
     setDemoUser: setDemoUser,
-    getMemberById: getMemberById,
-    getActiveMembers: getActiveMembers,
+    getMemberById: function (id) { return viewMember(getMemberById(id)); },
+    getActiveMembers: function () { return getActiveMembers().map(viewMember); },
     getAggregateActiveMembers: getAggregateActiveMembers,
     Permissions: Permissions,
     saveAbsence: saveAbsence,

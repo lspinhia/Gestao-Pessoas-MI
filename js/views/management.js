@@ -302,8 +302,38 @@
     );
   }
 
+  // (v2.14.0) Membro Plus: só os nomes das pessoas do seu sector (sem contactos, identificação, perfil nem férias).
+  function renderLimitedTeam(user) {
+    var members = sortTeamMembers(getFilteredTeamMembers(Object.assign({}, teamFilters, { kind: 'team', category: 'ALL', role: 'ALL', specialty: 'ALL' })));
+    var rows = members.map(function (m) {
+      var sMeta = App.getSectorMeta(m.sector);
+      var cMeta = App.getCategoryMeta(m.category);
+      var self = m.id === user.id;
+      return '<tr style="' + (m.active === false ? 'opacity:0.55;' : '') + '">' +
+        '<td>' + App.renderMemberLink(m) + (self ? ' <small style="color:var(--text-light);">(o próprio)</small>' : '') + '</td>' +
+        '<td><span class="badge" style="background:' + sMeta.bg + ';color:' + sMeta.color + ';">' + App.escapeHtml(sMeta.label) + '</span></td>' +
+        '<td><span class="badge" style="background:' + cMeta.bg + ';color:' + cMeta.color + ';">' + App.escapeHtml(cMeta.label) + '</span></td>' +
+        '</tr>';
+    }).join('');
+    return (
+      '<div class="stack-md">' +
+      '<div class="banner banner-info"><div><strong>Perfil Membro Plus:</strong> visualiza apenas os nomes das pessoas do seu sector (<strong>' + App.escapeHtml(user.sector) + '</strong>), sem os respetivos detalhes.</div></div>' +
+      '  <div class="card">' +
+      '    <div class="card-header"><h3 class="card-title">Pessoas do Sector (' + members.length + ')</h3></div>' +
+      '    <div class="filters-row no-print" style="margin-bottom:12px;">' +
+      '      <input type="search" class="input" id="team-search" placeholder="Pesquisar nome" aria-label="Pesquisar pessoa" value="' + App.escapeHtml(teamFilters.search || '') + '" style="min-width:260px;">' +
+      '    </div>' +
+      '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Nome</th><th>Enfermaria</th><th>Categoria</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="3" class="empty-state">Sem pessoas para mostrar.</td></tr>') +
+      '    </tbody></table></div>' +
+      '  </div>' +
+      '</div>'
+    );
+  }
+
   function renderTeam() {
     var user = App.Store.getCurrentUser();
+    if (App.Store.Permissions.isLimitedViewer()) return renderLimitedTeam(user);
     var canManage = App.Store.Permissions.canManageTeam();
     var state = App.Store.getState();
     var year = D.parseISO(D.todayISO()).getFullYear();
@@ -319,7 +349,7 @@
     } else if (user.role === 'membro_plus') {
       scopeBanner = '<div class="banner banner-info"><div><strong>Perfil Membro Plus:</strong> visualiza todos os elementos do seu sector (<strong>' + App.escapeHtml(user.sector) + '</strong>), excluindo coordenadores.</div></div>';
     } else if (user.role === 'gestor_sector') {
-      scopeBanner = '<div class="banner banner-info"><div><strong>Perfil Gestor de Sector:</strong> visualiza e gere os elementos do seu sector (<strong>' + App.escapeHtml(user.sector) + '</strong>), excluindo coordenadores.</div></div>';
+      scopeBanner = '<div class="banner banner-info"><div><strong>Perfil Gestor de Sector:</strong> acrescenta, altera e remove as pessoas do seu sector (<strong>' + App.escapeHtml(user.sector) + '</strong>), com perfil até Membro Plus. As transferências para outras enfermarias são feitas pelo Coordenador.</div></div>';
     } else if (user.role === 'coordenador') {
       var myAreasLbl = App.Store.Permissions.getMyAreas().map(function (x) { return (App.getAreaMeta(x) || {}).name || x; }).join(', ');
       scopeBanner = '<div class="banner banner-info"><div><strong>Perfil Coordenador de Área:</strong> gere a sua área' + (myAreasLbl ? ' (<strong>' + App.escapeHtml(myAreasLbl) + '</strong>)' : '') + ' e consulta, sem poder alterar, a informação das restantes áreas.</div></div>';

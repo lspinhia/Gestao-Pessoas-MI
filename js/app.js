@@ -482,7 +482,7 @@
       { title: 'Calendários · Lista', subtitle: 'Tabela pesquisável e exportações', subView: 'lista', route: 'calendarios' },
       { title: 'Serviço', subtitle: 'Ausências por área do Serviço', route: 'servico', perm: 'service' },
       { title: 'Aprovações & Auditoria', subtitle: 'Pedidos pendentes e registo de alterações', route: 'aprovacoes', perm: 'approvals' },
-      { title: 'Análises', subtitle: 'Indicadores e saldo de férias', route: 'analises' },
+      { title: 'Análises', subtitle: 'Indicadores e saldo de férias', route: 'analises', perm: 'analytics' },
       { id: 'internos', title: 'Internos (IFE/IFG)', subtitle: 'Lista, estágios, avaliações e mapa temporal', route: 'internos', perm: 'interns' },
       { title: 'Alunos', subtitle: 'Lista, avaliações e mapa temporal de permanências', route: 'alunos', perm: 'students' },
       { title: 'Equipa', subtitle: 'Membros, sectores e importação XLSX', route: 'equipa' },
@@ -492,6 +492,7 @@
     navTargets.forEach(function (t) {
       if (t.perm === 'approvals' && !App.Store.Permissions.canViewApprovalsTab()) return;
       if (t.perm === 'interns' && !App.Store.Permissions.canViewInternsTab()) return;
+      if (t.perm === 'analytics' && !App.Store.Permissions.canViewAnalyticsTab()) return;
       if (t.perm === 'students' && !App.Store.Permissions.canViewStudentsTab()) return;
       if (t.perm === 'service' && !App.Store.Permissions.canViewServiceOverview()) return;
       if (qLow && (t.title + ' ' + t.subtitle).toLowerCase().indexOf(qLow) < 0) return;
@@ -659,6 +660,8 @@
         btn.classList.toggle('hidden', !App.Store.Permissions.canViewApprovalsTab());
       } else if (r === 'internos') {
         btn.classList.toggle('hidden', !App.Store.Permissions.canViewInternsTab());
+      } else if (r === 'analises') {
+        btn.classList.toggle('hidden', !App.Store.Permissions.canViewAnalyticsTab());
       } else if (r === 'alunos') {
         btn.classList.toggle('hidden', !App.Store.Permissions.canViewStudentsTab());
       } else if (r === 'servico') {
@@ -796,6 +799,9 @@
     }
 
     if (currentRoute === 'aprovacoes' && !App.Store.Permissions.canViewApprovalsTab()) {
+      currentRoute = 'calendarios';
+    }
+    if (currentRoute === 'analises' && !App.Store.Permissions.canViewAnalyticsTab()) {
       currentRoute = 'calendarios';
     }
     if (currentRoute === 'internos' && !App.Store.Permissions.canViewInternsTab()) {
