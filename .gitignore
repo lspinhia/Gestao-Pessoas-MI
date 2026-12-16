@@ -16,6 +16,7 @@ backup_automatico_*.json
 *.xlsx
 !templates/modelo_equipa_gestao_pessoas.xlsx
 *.pdf
+!manuais/*.pdf
 
 # Desktop packaging build & dependencies
 desktop/node_modules/

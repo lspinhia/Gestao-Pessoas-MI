@@ -5,9 +5,9 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.11.0',
+    APP_VERSION: '2.11.1',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
-    APP_RELEASE_DATE: '2026-12-15',
+    APP_RELEASE_DATE: '2026-12-16',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
     // Endereço público da versão Web: destino do link de confirmação de conta
     // quando a app corre a partir de ficheiro local (App Windows / file://).
