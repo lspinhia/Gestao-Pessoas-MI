@@ -1160,7 +1160,10 @@ async function testAreaFilterHistoryAndServiceView() {
   // 3b. Direção/Coordenações: regra conjunta; gestor de enfermaria não vê coordenadores
   S.setDemoUser('dir');
   await S.saveCoverageRule('Direção', 'TOTAL', 4);
-  const snapDir = S.getDaySnapshot(iso(3), {});
+  // Dia útil a partir de hoje+3 (os alertas só contam em dias úteis; o teste não pode depender do dia da semana)
+  let dOff = 3;
+  while (App.Dates.isWeekend(iso(dOff)) || App.Dates.getHoliday(iso(dOff), [])) dOff++;
+  const snapDir = S.getDaySnapshot(iso(dOff), {});
   assert(Array.from(snapDir.coverageAlerts).some(function (al) { return al.sector === 'Direção' && al.totalInGroup === 3 && al.actualPresent === 3; }), 'Joint Direção/Coordenações rule counts dir+coordinators');
   S.setDemoUser('cB');
   assert(!S.Permissions.canManageCoverageRules('Direção'), 'Only administrators set the joint rule');
