@@ -1039,9 +1039,14 @@ async function testServiceAreasAndAssignments() {
   assert.strictEqual(S.getMemberSectorOn(S.getMemberById('mov'), iso(-50)), 'Med. 1-A');
   assert.strictEqual(S.getMemberSectorOn(S.getMemberById('mov'), iso(0)), 'Med. 2-F');
 
-  // Coordenadora A: a sua área apenas
+  // Coordenadora A (v2.13.0): consulta todas as áreas, altera só a sua
   S.setDemoUser('cA');
-  assert.deepStrictEqual(ids(S.getActiveMembers()), ['cA', 'cB', 'cD', 'dir', 'g3b', 'm3b'], 'Coord A sees own area plus Direção/Coordenações');
+  assert.deepStrictEqual(ids(S.getActiveMembers()), ['cA', 'cB', 'cD', 'dir', 'g3b', 'm3b', 'mov'], 'Coord A views every area');
+  assert(P.canViewSector('Med. 2-F') && P.canViewSector('Med. 1-A'), 'Coord A views wards of other areas');
+  assert.deepStrictEqual(Array.from(P.getVisibleAreas()).map(function (a) { return a.id; }), ['A', 'B', 'C', 'D'], 'Coord A sees every area button');
+  assert(P.canViewAbsence(abs('a_new')) && P.canViewMember(S.getMemberById('mov')), 'Coord A views people and absences of other areas');
+  assert(!P.canManageMember(S.getMemberById('mov')) && !P.canEditAbsence(abs('a_new')) && !P.canManageAssignments(S.getMemberById('mov')) && !P.canManageRotation('mov'), 'Coord A only views other areas (read-only)');
+  assert(!P.canManageCoverageRules('Med. 2-F') && P.canManageCoverageRules('Med. 3-B'), 'Coord A edits coverage rules of own area only');
   assert(P.canViewSector('Direção') && P.canViewSector('Coord. B'), 'Coordinators view Direção/Coordenações sectors');
   assert(!P.canManageMember(S.getMemberById('cB')) && !P.canEditAbsence({ id: 'x', memberId: 'cB', startDate: iso(1), endDate: iso(1), status: 'aprovada' }), 'Coord A only views other coordinators');
   assert(P.canApproveAbsence(abs('a_3b')), 'Coord A approves Med. 3-B');
@@ -1145,12 +1150,12 @@ async function testAreaFilterHistoryAndServiceView() {
   const snapPast = S.getDaySnapshot(iso(-90), {});
   assert.strictEqual(snapPast.sectorMatrix['Med. 3-B'].total, 2, 'Day snapshot uses the placement of that day');
 
-  // 3. Vista Serviço: motivos ocultos fora da própria área; mínimos de cobertura incluídos
+  // 3. Vista Serviço: coordenadores vêem os motivos de todas as áreas (baixas sempre ocultas); mínimos de cobertura incluídos
   S.setDemoUser('cA');
   const ov = await S.getServiceOverview(iso(0), iso(7));
   const r = function (id) { return Array.from(ov.absences).find(function (a) { return a.memberId === id && a.startDate === iso(id === 'p3b' ? 2 : 1); }); };
   assert.strictEqual(r('p3b').reason, 'Férias', 'Own area: holiday reason shown');
-  assert.strictEqual(r('p1a').reason, 'Ausência', 'Other area: reason hidden');
+  assert.strictEqual(r('p1a').reason, 'Férias', 'Other area: reason shown to coordinators (v2.13.0)');
   assert(Array.from(ov.absences).every(function (a) { return a.reason !== 'Baixa/Atestado'; }), 'Sick leave never shown');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(ov.rules)), [{ sector: 'Med. 3-B', category: 'TOTAL', minPresent: 2 }]);
   S.setDemoUser('dir');
@@ -1215,9 +1220,14 @@ async function testAreaFilterHistoryAndServiceView() {
   const schema = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
   assert(/private\.member_in_area\(a\.member_id, v_area/.test(mig) && /'rules'/.test(mig), 'Migration hides other-area reasons and returns rules');
   const fnOf = function (src) { return src.slice(src.indexOf('create or replace function public.get_service_overview'), src.indexOf('grant execute on function public.get_service_overview')); };
-  // A versão mais recente da função está na actualização 2.9.0 (âmbitos de acesso e utilizadores fora da equipa).
-  const mig290 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.9.0_convites_e_ambitos.sql'), 'utf8');
-  assert.strictEqual(fnOf(mig290), fnOf(schema), 'Latest migration and schema.sql must define the same function');
+  // A versão mais recente da função está na actualização 2.13.0 (coordenadores consultam todas as áreas).
+  const mig2130 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.13.0_coordenadores_consulta_total.sql'), 'utf8');
+  assert.strictEqual(fnOf(mig2130), fnOf(schema), 'Latest migration and schema.sql must define the same function');
+  ['absences_select', 'rules_select', 'audit_logs_select'].forEach(function (pol) {
+    const polOf = function (src) { const i = src.indexOf('create policy ' + pol); return src.slice(i, src.indexOf('  );', i)); };
+    assert.strictEqual(polOf(mig2130), polOf(schema), 'Migration 2.13.0 and schema.sql define the same ' + pol);
+  });
+  assert(/private\.coord_sees[\s\S]*?= 'coordenador', false\) and p_member is not null/.test(mig2130), 'Coordinators view every area in 2.13.0');
 }
 
 async function testCreateAndRemoveAreas() {
@@ -1311,7 +1321,7 @@ async function testBackupWarningAndAdminAudit() {
   st.cloudUser = { id: 'u-ca' };
   assert(!App.Backup.needsAdminWarning(), 'Coordinators never get the Service backup warning');
 
-  // Auditoria: o Coordenador vê o que o Administrador alterou na sua área, mas não as alterações gerais
+  // Auditoria (v2.13.0): o Coordenador consulta o registo de todas as áreas
   st.auditLogs = [];
   st.cloudUser = { id: 'u-dir' };
   st.auditLogs.push(
@@ -1320,7 +1330,7 @@ async function testBackupWarningAndAdminAudit() {
     { id: 'a3', actorRole: 'administrador', sector: 'Med. 1-D', area: 'C', summary: 'admin 1-D' }
   );
   st.cloudUser = { id: 'u-ca' };
-  assert.deepStrictEqual(Array.from(S.getVisibleAuditLogs()).map(e => e.id), ['a1'], 'Coord A sees admin changes in Área A only');
+  assert.deepStrictEqual(Array.from(S.getVisibleAuditLogs()).map(e => e.id), ['a1', 'a2', 'a3'], 'Coord A sees the audit log of every area');
   st.cloudUser = { id: 'u-dir' };
   assert.strictEqual(S.getVisibleAuditLogs().length, 3, 'Administrator sees everything');
 }
@@ -1365,7 +1375,7 @@ async function testNonTeamUsersAndScopes() {
   // Secretariado com perfil de Coordenador nas Áreas B e D
   S.setDemoUser('sec');
   assert.deepStrictEqual(Array.from(S.Permissions.getMyAreas()).sort(), ['B', 'D'], 'Secretary areas from scopes only');
-  assert.deepStrictEqual(ids(S.getActiveMembers()), ['gesB', 'pb', 'pd'], 'Secretary sees people of areas B and D only');
+  assert.deepStrictEqual(ids(S.getActiveMembers()), ['adm', 'gesB', 'pa', 'pb', 'pc', 'pd'], 'Secretary with Coordinator profile views every area (v2.13.0)');
   assert.strictEqual(S.Permissions.canApproveAbsence(sampleData.absences[1]), true, 'Secretary (coordinator) approves in area B');
   assert.strictEqual(S.Permissions.canApproveAbsence(sampleData.absences[2]), true, 'Secretary (coordinator) approves in area D');
   assert.strictEqual(S.Permissions.canApproveAbsence(sampleData.absences[0]), false, 'Secretary cannot approve in area A');

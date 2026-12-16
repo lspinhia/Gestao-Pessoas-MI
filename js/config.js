@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.12.0',
+    APP_VERSION: '2.13.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-16',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -238,7 +238,7 @@
         color: '#6d28d9',
         bg: '#ede9fe',
         badgeClass: 'badge-role-coordenador',
-        description: 'Gere a sua área: pessoas, colocações, ausências, aprovações, estágios, avaliações e regras de cobertura. Consulta as outras áreas (quem está ausente), sem dados pessoais.'
+        description: 'Gere a sua área: pessoas, colocações, ausências, aprovações, estágios, avaliações e regras de cobertura. Consulta, sem poder alterar, toda a informação das outras áreas.'
       },
       gestor_sector: {
         id: 'gestor_sector',

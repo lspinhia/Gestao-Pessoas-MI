@@ -470,9 +470,9 @@
   }
 
   // O coordenador vê pessoas que estiveram na sua área nos últimos 2 anos ou que lá estarão.
+  // v2.13.0: o coordenador consulta a informação integral de todas as áreas (só leitura fora da sua).
   function coordSees(user, member) {
-    if (!user || user.role !== 'coordenador' || !member) return false;
-    return memberInUserAreas(member, user, addDaysISO(todayISO(), -730), FAR_FUTURE);
+    return !!user && user.role === 'coordenador' && !!member;
   }
 
   // O coordenador gere a pessoa nessas datas (na sua área e sem perfil de coordenação/administração), ou a si próprio.
@@ -565,9 +565,7 @@
       var user = getCurrentUser();
       if (isAdmin(user)) return true;
       if (isDirViewer(user) && App.isDirSector(sectorId)) return true;
-      if (user.role === 'coordenador') {
-        return !!sectorId && ((user.teamMember !== false && sectorId === user.sector) || userHasArea(user, App.getSectorArea(sectorId)) || userHasSector(user, sectorId));
-      }
+      if (user.role === 'coordenador') return !!sectorId;
       return userHasSector(user, sectorId);
     },
     getVisibleSectors: function () {
@@ -575,17 +573,13 @@
       var user = getCurrentUser();
       if (isAdmin(user)) return App.CONFIG.SECTORS.slice();
       var dir = isDirViewer(user);
-      if (user.role === 'coordenador') {
-        return App.CONFIG.SECTORS.filter(function (s) {
-          return userHasArea(user, s.areaId) || userHasSector(user, s.id) || (user.teamMember !== false && s.id === user.sector) || (dir && App.isDirSector(s.id));
-        });
-      }
+      if (user.role === 'coordenador') return App.CONFIG.SECTORS.slice();
       return App.CONFIG.SECTORS.filter(function (s) { return userHasSector(user, s.id) || (dir && App.isDirSector(s.id)); });
     },
     getVisibleAreas: function () {
       if (!Permissions.hasAppAccess()) return [];
       var user = getCurrentUser();
-      if (isAdmin(user)) return (App.CONFIG.AREAS || []).slice();
+      if (isAdmin(user) || user.role === 'coordenador') return (App.CONFIG.AREAS || []).slice();
       var areas = getUserAreas(user);
       return (App.CONFIG.AREAS || []).filter(function (a) { return areas.indexOf(a.id) >= 0; });
     },
@@ -610,9 +604,7 @@
       var user = getCurrentUser();
       var m = getMemberById(absence.memberId);
       if (isDirViewer(user) && m && memberInDir(m, absence.startDate, absence.endDate)) return true;
-      if (user.role === 'coordenador' && m && m.id !== user.id) {
-        return memberInUserAreas(m, user, absence.startDate, absence.endDate);
-      }
+      if (user.role === 'coordenador' && m) return true;
       return Permissions.canViewMember(m);
     },
     canManageTeam: function () {
@@ -2635,14 +2627,9 @@
   function getVisibleAuditLogs() {
     var user = getCurrentUser();
     if (!user) return [];
-    if (user.role === 'administrador') {
+    // v2.13.0: os coordenadores consultam o registo de todas as áreas, como os administradores.
+    if (user.role === 'administrador' || user.role === 'coordenador') {
       return (state.auditLogs || []).slice();
-    }
-    if (user.role === 'coordenador') {
-      return (state.auditLogs || []).filter(function (entry) {
-        var area = entry && (entry.area || App.getSectorArea(entry.sector));
-        return entry && !!area && userHasArea(user, area);
-      });
     }
     if (user.role === 'gestor_sector') {
       return (state.auditLogs || []).filter(function (entry) {
@@ -2755,8 +2742,7 @@
     if (state.mode === 'cloud') {
       return App.Cloud.getServiceOverview(fromISO, toISO);
     }
-    // Motivos mostrados tal como estão na própria área (ou a administradores); baixas e licenças surgem como «Ausência».
-    // Nas outras áreas, o coordenador vê apenas «Ausência».
+    // Motivos mostrados a administradores e coordenadores (todas as áreas, v2.13.0); baixas e licenças surgem como «Ausência».
     var shownReasons = ['Férias', 'Folgas', 'Estágio', 'Descanso compensatório'];
     var user = getCurrentUser();
     var admin = isAdmin(user);
@@ -2771,7 +2757,7 @@
       absences: state.absences.filter(function (a) {
         return a.status === 'aprovada' && a.startDate <= toISO && a.endDate >= fromISO;
       }).map(function (a) {
-        var own = admin || memberInUserAreas(getMemberById(a.memberId), user, a.startDate, a.endDate);
+        var own = admin || user.role === 'coordenador';
         return { memberId: a.memberId, startDate: a.startDate, endDate: a.endDate, period: a.period,
           reason: own && shownReasons.indexOf(a.reason) >= 0 ? a.reason : 'Ausência' };
       }),

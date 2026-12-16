@@ -52,7 +52,7 @@
     head: ['Perfil', 'O que vê', 'O que pode fazer'],
     rows: [
       ['**Administrador**', 'Todo o Serviço.', 'Tudo: pessoas, ausências, aprovações, regras, áreas, enfermarias, feriados, perfis e convites.'],
-      ['**Coordenador de Área**', 'A sua área inteira; nas outras áreas, apenas quem está ausente (sem motivo nem dados pessoais).', 'Gere pessoas, colocações, ausências, aprovações, estágios, avaliações e regras de cobertura da sua área.'],
+      ['**Coordenador de Área**', 'Todo o Serviço: a sua área e, só para consulta, a informação integral das outras áreas.', 'Gere pessoas, colocações, ausências, aprovações, estágios, avaliações e regras de cobertura da sua área; nas outras áreas, apenas consulta.'],
       ['**Gestor de Sector**', 'A sua enfermaria (exceto coordenadores).', 'Aprova e gere ausências, estágios e avaliações da enfermaria; os seus próprios pedidos são decididos pelo Coordenador.'],
       ['**Membro Plus**', 'Todas as pessoas e calendários da sua enfermaria.', 'Submete os seus pedidos e edita-os enquanto estão pendentes.'],
       ['**Membro Clássico**', 'Os seus registos e os totais agregados da enfermaria.', 'Submete os seus pedidos (perfil por omissão dos novos Internos).'],
@@ -255,7 +255,8 @@
                 '[[Análises]]: taxa de presença, absentismo, férias por pessoa e dias críticos.',
                 '[[Internos]] e [[Alunos]]: estágios, avaliações e mapas temporais.',
                 '[[Definições & Cloud]]: regras de cobertura mínima da sua área (Coordenadores) e regras gerais (Administradores).'
-              ] }
+              ] },
+              { t: 'note', x: 'Os Coordenadores de Área consultam a informação integral de todas as áreas, mas só alteram a sua. Na lista da Equipa, as pessoas de outras áreas surgem como «Só consulta».' }
             ]
           }
         ]
@@ -492,10 +493,10 @@
               { t: 'table', head: ['Razão', 'Desconta nas férias?', 'Notas'], rows: [
                 ['Férias', 'Sim', 'Conta para o plafond anual de cada pessoa.'],
                 ['Folgas', 'Não', ''],
-                ['Baixa/Atestado', 'Não', 'Entra no indicador de absentismo; noutras áreas surge apenas como «Ausência».'],
+                ['Baixa/Atestado', 'Não', 'Entra no indicador de absentismo; na vista Serviço surge apenas como «Ausência».'],
                 ['Descanso compensatório', 'Não', ''],
                 ['Estágio', 'Não', 'Criado automaticamente pelos estágios externos dos Internos.'],
-                ['Licença', 'Não', 'Noutras áreas surge apenas como «Ausência».'],
+                ['Licença', 'Não', 'Na vista Serviço surge apenas como «Ausência».'],
                 ['Outro', 'Não', 'Use as Observações para precisar.']
               ] },
               { t: 'p', x: 'A duração conta **dias úteis**: excluem-se sábados, domingos, feriados nacionais, o feriado municipal de Lisboa (13 de junho) e os feriados configurados pelos Administradores. Manhã e Tarde contam meio dia. A janela mostra a duração e, para Férias, o saldo disponível antes e depois do pedido.' }
@@ -589,7 +590,7 @@
             blocks: [
               { t: 'fig', src: 'servico.jpg', cap: 'Serviço › Visão Geral: um cartão por área.' },
               { t: 'p', x: 'Escolha o intervalo (De/Até, ou [[Hoje]], [[Próximos 7 dias]], [[Próximos 30 dias]]). Cada cartão mostra a área, o número de pessoas, os ausentes no primeiro dia e a tabela das ausências aprovadas (as primeiras cinco; [[Mostrar todas]] abre as restantes). O cartão **Direção e Coordenações** surge primeiro, para quem lhe tem acesso.' },
-              { t: 'note', x: '**Privacidade:** a vista mostra apenas ausências aprovadas. Baixas e licenças surgem sempre como «Ausência»; nas áreas que não coordena, todas as ausências surgem como «Ausência», sem motivo.' }
+              { t: 'note', x: '**Privacidade:** a vista mostra apenas ausências aprovadas. Baixas e licenças surgem sempre como «Ausência»; o detalhe de cada ausência está nos Calendários.' }
             ]
           },
           {
@@ -628,7 +629,7 @@
           {
             id: 'd-ap-auditoria', title: 'Registo de auditoria', aud: 'gestao',
             blocks: [
-              { t: 'p', x: 'Todas as criações, edições, remoções e decisões ficam no **Registo de Auditoria**, com data, autor e descrição. O autor é registado pela própria base de dados e não pode ser alterado. Cada Coordenador vê também o que os Administradores alteraram na sua área. Exportável para CSV.' }
+              { t: 'p', x: 'Todas as criações, edições, remoções e decisões ficam no **Registo de Auditoria**, com data, autor e descrição. O autor é registado pela própria base de dados e não pode ser alterado. Os Coordenadores consultam o registo de todas as áreas, incluindo as alterações feitas pelos Administradores. Exportável para CSV.' }
             ]
           }
         ]
@@ -852,7 +853,7 @@
               { t: 'list', items: [
                 '**Administradores:** inicialmente o Diretor do Serviço e o responsável pela app; só um Administrador atribui o perfil de Administrador.',
                 '**Direção e Coordenações:** a informação destes grupos só é visível a quem lhes pertence (para consulta). Cada Coordenador edita apenas a sua área, salvo se for também Administrador.',
-                '**Outras áreas:** Coordenadores consultam, na vista Serviço, quem está ausente noutras áreas, sem motivo nem dados pessoais.',
+                '**Outras áreas:** os Coordenadores consultam a informação integral de todas as áreas (fichas, colocações, ausências com o motivo, estágios, avaliações, regras de cobertura e auditoria), mas só alteram a sua.',
                 '**Âmbitos adicionais:** atribuídos por um Administrador (ver capítulo 9).'
               ] }
             ]

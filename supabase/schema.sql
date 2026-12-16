@@ -338,11 +338,11 @@ returns boolean language sql stable security definer set search_path = '' as $$
     );
 $$;
 
--- Pessoas visíveis ao coordenador: na sua área nos últimos 2 anos ou no futuro
+-- Pessoas visíveis ao coordenador (v2.13.0): toda a informação de todas as áreas, só para consulta.
+-- O que o coordenador pode alterar continua limitado à sua área (private.coord_manages).
 create or replace function private.coord_sees(p_member text)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select (select private.get_my_role()) = 'coordenador'
-    and private.member_in_my_areas(p_member, (current_date - 730), date '9999-12-31');
+  select coalesce((select private.get_my_role()) = 'coordenador', false) and p_member is not null;
 $$;
 
 -- Mesmo setor (enfermaria) que a pessoa autenticada e sem perfil de coordenação/administração
@@ -629,13 +629,13 @@ begin
         'startDate', ma.start_date, 'endDate', ma.end_date))
       from public.member_assignments ma
       where ma.start_date <= p_to and (ma.end_date is null or ma.end_date >= p_from)), '[]'::jsonb),
-    -- Motivo: na própria área (ou para administradores) mostram-se férias, folgas, estágios e descansos;
-    -- baixas e licenças surgem sempre como «Ausência». Nas outras áreas, só «Ausência».
+    -- Motivo: para administradores e coordenadores (todas as áreas, v2.13.0) mostram-se férias, folgas,
+    -- estágios e descansos; baixas e licenças surgem sempre como «Ausência» nesta vista conjunta.
     'absences', coalesce((
       select jsonb_agg(jsonb_build_object('memberId', a.member_id, 'startDate', a.start_date, 'endDate', a.end_date,
         'period', a.period,
         'reason', case
-          when not (v_admin or private.member_in_my_areas(a.member_id, a.start_date, a.end_date)) then 'Ausência'
+          when not (v_admin or v_role = 'coordenador') then 'Ausência'
           when a.reason in ('Férias', 'Folgas', 'Estágio', 'Descanso compensatório') then a.reason
           else 'Ausência' end))
       from public.absences a join public.members m on m.id = a.member_id
@@ -653,7 +653,7 @@ grant execute on function public.get_service_overview(date, date) to authenticat
 -- ---------------------------------------------------------------------
 -- 6. Permissões da Data API e Row Level Security (RLS)
 -- ---------------------------------------------------------------------
--- Perfis: administrador (todo o Serviço) · coordenador (a sua área) · gestor_sector, membro_plus, consulta (a sua enfermaria)
+-- Perfis: administrador (todo o Serviço) · coordenador (altera a sua área; consulta todas) · gestor_sector, membro_plus, consulta (a sua enfermaria)
 --         · membro (apenas o próprio) · sem_acesso.
 revoke all on public.areas, public.sectors, public.members, public.member_assignments, public.absences, public.coverage_rules,
   public.app_settings, public.intern_rotations, public.intern_evaluations, public.student_evaluations, public.audit_logs from anon;
@@ -783,12 +783,12 @@ create policy assignments_delete on public.member_assignments for delete to auth
     )
   );
 
--- AUSÊNCIAS: o coordenador gere as ausências das pessoas que estavam na sua área nas datas pedidas.
+-- AUSÊNCIAS: o coordenador consulta as ausências de todas as áreas e gere as das pessoas que estavam na sua área nas datas pedidas.
 create policy absences_select on public.absences for select to authenticated
   using (
     (select private.is_admin())
     or member_id = (select private.get_my_member_id())
-    or ((select private.get_my_role()) = 'coordenador' and private.member_in_my_areas(member_id, start_date, end_date))
+    or (select private.get_my_role()) = 'coordenador'
     or ((select private.i_am_dir()) and private.member_in_dir(member_id, start_date, end_date))
     or ((select private.get_my_role()) in ('gestor_sector', 'consulta', 'membro_plus') and private.same_sector_member(member_id))
   );
@@ -831,6 +831,7 @@ create policy absences_delete on public.absences for delete to authenticated
 create policy rules_select on public.coverage_rules for select to authenticated
   using (
     (select private.is_admin())
+    or (select private.get_my_role()) = 'coordenador'
     or ((select private.i_am_dir()) and private.is_dir_sector(sector))
     or (
       (select private.get_my_role()) is not null
@@ -892,7 +893,7 @@ $$;
 create policy audit_logs_select on public.audit_logs for select to authenticated
   using (
     (select private.is_admin())
-    or ((select private.get_my_role()) = 'coordenador' and area <> '' and private.my_has_area(area))
+    or (select private.get_my_role()) = 'coordenador'
     or (
       (select private.get_my_role()) = 'gestor_sector'
       and actor_role not in ('administrador', 'coordenador')

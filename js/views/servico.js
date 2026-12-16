@@ -330,7 +330,7 @@
     return (
       '<div class="card">' +
       '  <div class="card-header"><h3 class="card-title">Serviço de Medicina Interna — ausências por área</h3></div>' +
-      '  <p style="margin:0 0 10px;color:var(--text-muted);font-size:13px;">Mostra apenas ausências aprovadas. Por privacidade, baixas e licenças surgem sempre como «Ausência»; nas áreas que não coordena, todas as ausências surgem como «Ausência», sem o motivo. Os dados detalhados de cada pessoa continuam reservados à respectiva área.</p>' +
+      '  <p style="margin:0 0 10px;color:var(--text-muted);font-size:13px;">Mostra apenas ausências aprovadas. Por privacidade, baixas e licenças surgem nesta vista sempre como «Ausência». O detalhe de cada ausência está nos Calendários.</p>' +
       '  <div class="toolbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">' +
       '    <div class="form-field"><label for="sv-start">De</label><input type="date" id="sv-start" class="input" value="' + ui.start + '"></div>' +
       '    <div class="form-field"><label for="sv-end">Até</label><input type="date" id="sv-end" class="input" value="' + ui.end + '"></div>' +

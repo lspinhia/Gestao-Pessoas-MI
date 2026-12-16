@@ -320,6 +320,9 @@
       scopeBanner = '<div class="banner banner-info"><div><strong>Perfil Membro Plus:</strong> visualiza todos os elementos do seu sector (<strong>' + App.escapeHtml(user.sector) + '</strong>), excluindo coordenadores.</div></div>';
     } else if (user.role === 'gestor_sector') {
       scopeBanner = '<div class="banner banner-info"><div><strong>Perfil Gestor de Sector:</strong> visualiza e gere os elementos do seu sector (<strong>' + App.escapeHtml(user.sector) + '</strong>), excluindo coordenadores.</div></div>';
+    } else if (user.role === 'coordenador') {
+      var myAreasLbl = App.Store.Permissions.getMyAreas().map(function (x) { return (App.getAreaMeta(x) || {}).name || x; }).join(', ');
+      scopeBanner = '<div class="banner banner-info"><div><strong>Perfil Coordenador de Área:</strong> gere a sua área' + (myAreasLbl ? ' (<strong>' + App.escapeHtml(myAreasLbl) + '</strong>)' : '') + ' e consulta, sem poder alterar, a informação das restantes áreas.</div></div>';
     } else if (user.role === 'consulta') {
       scopeBanner = '<div class="banner banner-info"><div><strong>Perfil Consulta:</strong> acesso apenas de leitura ao seu sector (<strong>' + App.escapeHtml(user.sector) + '</strong>), excluindo coordenadores.</div></div>';
     }
@@ -416,14 +419,16 @@
         '<td><span class="badge ' + App.escapeHtml(roleCls) + '">' + App.escapeHtml(roleMeta.label) + '</span></td>' +
         (m.teamMember === false ? '<td class="num">—</td>' : '<td class="num">' + D.formatNumberPT(vac.usedDays) + ' / ' + vac.quota + 'd<br><small style="color:var(--primary);">Disp.: ' + D.formatNumberPT(vac.remainingDays) + 'd</small></td>') +
         '<td>' + (m.active === false ? '<span class="badge badge-status-rejeitada">Inativo</span>' : '<span class="badge badge-status-aprovada">Ativo</span>') + '</td>' +
-        (canManage ? (
+        (canManage ? (!App.Store.Permissions.canManageMember(m) && m.id !== user.id
+          ? '<td style="white-space:nowrap;"><small style="color:var(--text-light);" data-tooltip="Pessoa de outra área ou com perfil de gestão: só para consulta.">Só consulta</small></td>'
+          : (
           '<td style="white-space:nowrap;">' +
           '<button type="button" class="btn btn-secondary btn-xs" data-edit-member="' + App.escapeHtml(m.id) + '">Editar</button> ' +
           (m.id === user.id
             ? '<button type="button" class="btn btn-danger btn-xs" disabled data-tooltip="Não pode remover o seu próprio utilizador ativo.">Remover</button>'
             : '<button type="button" class="btn btn-danger btn-xs" data-delete-member="' + App.escapeHtml(m.id) + '">Remover</button>') +
           '</td>'
-        ) : '') +
+        )) : '') +
         '</tr>'
       );
     }).join('');
@@ -962,7 +967,8 @@
       '      <li><strong>Dados tratados:</strong> identificação e contacto profissional (nome, título, email, n.º mecanográfico, n.º da Ordem dos Médicos, n.º de aluno e faculdade), enquadramento profissional (área, enfermaria e histórico de colocações, categoria, especialidade, perfil de acesso e período de permanência), ausências e férias, estágios, avaliações formativas e registo de auditoria das alterações efetuadas. Não são tratados dados clínicos de doentes.</li>' +
       '      <li><strong>Onde ficam guardados:</strong> em Modo Cloud, numa base de dados Supabase (PostgreSQL) com acesso cifrado (HTTPS) e reservado a utilizadores autenticados do Serviço; em Modo Local, apenas no próprio dispositivo. As cópias de segurança semanais são guardadas no computador dos Administradores e Coordenadores de Área.</li>' +
       '      <li><strong>Quem acede:</strong> cada pessoa acede apenas ao que o seu perfil permite (ver Perfis de Acesso), regra aplicada na própria base de dados. Os Administradores acedem a todo o Serviço; cada Coordenador de Área gere a sua área. A informação da Direção e das Coordenações só é visível a quem pertence à Direção ou a uma Coordenação (só para consulta, salvo Administradores). Só é possível criar conta com um email previamente registado por um Administrador ou Coordenador.</li>' +
-      '      <li><strong>Vista do Serviço:</strong> para planear a cobertura entre áreas, os Administradores e os Coordenadores de Área vêem, de todo o Serviço, o nome, a categoria, a enfermaria e as ausências aprovadas de cada pessoa. Nas áreas que não coordenam, as ausências surgem apenas como «Ausência», sem o motivo; baixas e licenças surgem sempre como «Ausência». Não vêem contactos, números de identificação nem avaliações de outras áreas.</li>' +
+      '      <li><strong>Vista do Serviço:</strong> para planear a cobertura entre áreas, os Administradores e os Coordenadores de Área vêem, de todo o Serviço, o nome, a categoria, a enfermaria e as ausências aprovadas de cada pessoa. Baixas e licenças surgem sempre, nesta vista, como «Ausência».</li>' +
+      '      <li><strong>Coordenadores de Área:</strong> gerem a sua área e consultam, sem poder alterar, a informação integral das outras áreas (fichas, ausências com o motivo, estágios, avaliações e registo de auditoria), para a coordenação conjunta do Serviço.</li>' +
       '      <li><strong>Conservação:</strong> os dados mantêm-se enquanto a pessoa integrar o Serviço ou durante o período necessário ao registo formativo, sendo eliminados ou anonimizados pelos Administradores ou pelo Coordenador da respetiva área quando deixarem de ser necessários.</li>' +
       '      <li><strong>Direitos dos titulares:</strong> qualquer pessoa pode pedir ao Coordenador da sua área ou à Direção do Serviço o acesso, a retificação ou a eliminação dos seus dados. Para questões sobre proteção de dados pode também contactar o Encarregado de Proteção de Dados (EPD/DPO) da ULS Santa Maria.</li>' +
       '    </ul>' +
