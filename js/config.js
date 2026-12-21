@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.17.2',
+    APP_VERSION: '2.18.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-21',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -335,6 +335,16 @@
     var meta = (App.CONFIG.SECTORS || []).find(function (s) { return s.id === sectorId; });
     if (!meta || meta.isCoordination || !meta.areaId) return 'DIR';
     return meta.areaId;
+  };
+
+  // Minutos sem atividade até a sessão Cloud terminar (v2.18.0; 0 = nunca; por omissão 30).
+  App.IDLE_LOGOUT_DEFAULT_MINUTES = 30;
+  App.idleLogoutMinutes = function (settings) {
+    var v = settings && settings.idleLogoutMinutes;
+    if (v === null || v === undefined || v === '') return App.IDLE_LOGOUT_DEFAULT_MINUTES;
+    var n = Math.round(Number(v));
+    if (!isFinite(n) || n < 0) return App.IDLE_LOGOUT_DEFAULT_MINUTES;
+    return Math.min(n, 480);
   };
 
   // Enfermaria do grupo «Direção e Coordenações»?

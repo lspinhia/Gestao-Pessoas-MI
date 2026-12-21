@@ -560,6 +560,8 @@
     var min = typeof minDays === 'number' ? minDays : (isYear ? MONTH_NAMES_MIN_DAYS : 0);
     var f = row && row.block === 'P' ? 'p' : row && row.block === 'A' ? 'a' : 't';
     return model.columns.map(function (col, ci) {
+      // Fins de semana e feriados: sem escalas, toda a equipa conta como presente; não se listam nomes.
+      if (!isYear && (col.weekend || col.holiday)) return [];
       var map = row && row.people ? row.people[ci] : null;
       if (!map) return [];
       var ini = initialsMap(model).byId;

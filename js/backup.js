@@ -5,7 +5,9 @@
   // - Modo Cloud: apenas para o perfil Coordenador (único com visão integral dos dados).
   // - Modo Local: sempre que existam dados neste dispositivo.
   // - App Windows: grava em Documentos\Gestão de Pessoas\Backups (mantém as 12 cópias mais recentes).
-  // - Versão Web: descarrega o ficheiro JSON para a pasta de Transferências do navegador.
+  // - Versão Web (v2.18.0): já não descarrega sozinha; pergunta se quer descarregar agora
+  //   («Agora não» volta a perguntar no dia seguinte). Um descarregamento silencioso podia deixar
+  //   dados pessoais esquecidos na pasta de Transferências de um computador partilhado.
 
   var App = global.App = global.App || {};
 
@@ -13,6 +15,7 @@
   var INTERVAL_DAYS = 7;
   var DAY_MS = 24 * 60 * 60 * 1000;
   var running = false;
+  var asking = false;
 
   function readMeta() {
     try {
@@ -137,6 +140,10 @@
     var state = App.Store.getState();
     if (!isEligible(state)) return null;
     if (!opts.force && !isDue(state.mode, Date.now())) return null;
+    var isDesktop = !!(global.desktopBridge && typeof global.desktopBridge.saveBackup === 'function');
+    if (!opts.force && !isDesktop) {
+      if (!opts.confirmed) return askWebBackup();
+    }
     running = true;
     try {
       var now = new Date();
@@ -149,7 +156,7 @@
       if (result.desktop) {
         notify('Cópia de segurança semanal guardada automaticamente em: ' + result.location, 'success');
       } else {
-        notify('Cópia de segurança semanal descarregada automaticamente para a pasta de Transferências. Guarde-a num local seguro.', 'success');
+        notify('Cópia de segurança descarregada para a pasta de Transferências. Guarde-a num local seguro.', 'success');
       }
       return result;
     } catch (err) {
@@ -158,6 +165,41 @@
     } finally {
       running = false;
     }
+  }
+
+  function state0Mode() {
+    var st = App.Store && App.Store.getState ? App.Store.getState() : null;
+    return st && st.mode === 'cloud' ? 'cloud' : 'local';
+  }
+
+  // Versão Web: pede confirmação antes de descarregar a cópia semanal (v2.18.0).
+  async function askWebBackup() {
+    if (asking || running) return null;
+    var meta = readMeta();
+    var snooze = Date.parse(meta.webSnoozeUntil || '');
+    if (isFinite(snooze) && Date.now() < snooze) return null;
+    // Para Administradores em modo Cloud, o aviso no topo do ecrã já trata do assunto.
+    if (needsAdminWarning()) return null;
+    if (!App.Modals || typeof App.Modals.openConfirmModal !== 'function') return null;
+    asking = true;
+    try {
+      var ok = await App.Modals.openConfirmModal({
+        title: 'Cópia de segurança semanal',
+        message: (getLastBackup(state0Mode()) ? 'Passou uma semana desde a última cópia de segurança feita neste dispositivo.' : 'Ainda não foi feita nenhuma cópia de segurança neste dispositivo.') + '\n\n' +
+          'Pretende descarregar agora o ficheiro (JSON)? Guarde-o num local seguro e não o deixe na pasta de Transferências de um computador partilhado: contém dados pessoais.',
+        confirmLabel: 'Descarregar agora',
+        cancelLabel: 'Agora não'
+      });
+      if (!ok) {
+        meta = readMeta();
+        meta.webSnoozeUntil = new Date(Date.now() + DAY_MS).toISOString();
+        writeMeta(meta);
+        return null;
+      }
+    } finally {
+      asking = false;
+    }
+    return maybeRunWeekly({ confirmed: true });
   }
 
   App.Backup = {

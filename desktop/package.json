@@ -1,6 +1,6 @@
 {
   "name": "gestao-de-pessoas-mi-desktop",
-  "version": "2.17.2",
+  "version": "2.18.0",
   "description": "Gestão de Pessoas MI — Aplicação Desktop Windows",
   "author": "Luís Filipe Pereira dos Santos Pinheiro",
   "main": "main.js",
@@ -17,8 +17,8 @@
     "build:win": "node archive-previous-dist.js && node sync-web.js && electron-builder --win nsis portable && node generate-checksums.js"
   },
   "devDependencies": {
-    "electron": "^35.0.0",
-    "electron-builder": "^25.1.8"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "pt.lspinhia.gestaodepessoasmi",

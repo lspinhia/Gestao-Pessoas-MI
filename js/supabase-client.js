@@ -451,6 +451,22 @@
     return recoveryKind;
   }
 
+  // Aviso por e-mail de um pedido de ausência novo ou decidido (Edge Function «notificar»; v2.18.0).
+  // Nunca bloqueia nem falha a gravação: um erro fica apenas na consola.
+  function notifyAbsence(absenceId, event) {
+    var sb = getClient();
+    if (!sb || !absenceId) return Promise.resolve(null);
+    return sb.functions.invoke('notificar', { body: { absenceId: absenceId, event: event } })
+      .then(function (res) {
+        if (res && res.error) console.warn('Notificação por e-mail não enviada:', res.error.message || res.error);
+        return res && res.data;
+      })
+      .catch(function (err) {
+        console.warn('Notificação por e-mail não enviada:', err && err.message ? err.message : err);
+        return null;
+      });
+  }
+
   // Convite por e-mail feito por um Administrador (Edge Function «convidar-utilizador»; v2.9.0).
   // A chave de serviço fica só no Supabase; aqui envia-se apenas a sessão de quem convida.
   async function inviteMember(memberId, resend) {
@@ -649,7 +665,9 @@
         customHolidays: (settingsRow && settingsRow.custom_holidays) || [],
         alertOnlyWorkingDays: settingsRow ? settingsRow.alert_only_working_days !== false : true,
         lastBackupAt: (settingsRow && settingsRow.last_backup_at) || null,
-        lastBackupBy: (settingsRow && settingsRow.last_backup_by) || ''
+        lastBackupBy: (settingsRow && settingsRow.last_backup_by) || '',
+        idleLogoutMinutes: settingsRow && settingsRow.idle_logout_minutes != null ? Number(settingsRow.idle_logout_minutes) : 30,
+        emailNotifications: !!(settingsRow && settingsRow.email_notifications)
       }
     };
   }
@@ -747,6 +765,14 @@
     }
   }
 
+  // Apaga do registo de auditoria as entradas com mais de N meses (só Administradores; v2.18.0).
+  async function purgeAuditLogs(months) {
+    var sb = getClient();
+    var res = await sb.rpc('purge_audit_logs', { p_months: months });
+    if (res.error) throw res.error;
+    return Number(res.data) || 0;
+  }
+
   // Regista no Supabase a última cópia de segurança completa (só Administradores; v2.7.0).
   async function recordServiceBackup() {
     var sb = getClient();
@@ -760,7 +786,9 @@
     var res = await sb.from('app_settings').upsert({
       id: 1,
       custom_holidays: settings.customHolidays || [],
-      alert_only_working_days: settings.alertOnlyWorkingDays !== false
+      alert_only_working_days: settings.alertOnlyWorkingDays !== false,
+      idle_logout_minutes: App.idleLogoutMinutes(settings),
+      email_notifications: settings.emailNotifications === true
     }).select().single();
     if (res.error) throw res.error;
     return res.data;
@@ -874,6 +902,8 @@
     insertAuditLog: insertAuditLog,
     saveSettings: saveSettings,
     recordServiceBackup: recordServiceBackup,
+    purgeAuditLogs: purgeAuditLogs,
+    notifyAbsence: notifyAbsence,
     pushLocalDataToCloud: pushLocalDataToCloud,
     subscribeRealtime: subscribeRealtime,
     unsubscribeRealtime: unsubscribeRealtime

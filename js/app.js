@@ -687,6 +687,18 @@
       badge.classList.add('hidden');
     }
 
+    // Administradores: n.º de incoerências na Verificação de Colocações (v2.18.0).
+    var pcBadge = document.getElementById('nav-placement-badge');
+    if (pcBadge) {
+      var pcCount = 0;
+      if (App.PlacementCheck && App.Store.Permissions.isAdmin()) {
+        try { pcCount = App.PlacementCheck.run().length; } catch (e) { pcCount = 0; }
+      }
+      pcBadge.textContent = String(pcCount);
+      pcBadge.classList.toggle('hidden', pcCount === 0);
+      pcBadge.setAttribute('aria-label', pcCount + (pcCount === 1 ? ' incoerência' : ' incoerências') + ' nas colocações');
+    }
+
     var approvalsLabel = document.getElementById('nav-approvals-label');
     if (approvalsLabel) {
       approvalsLabel.textContent = App.isMemberRole(user.role) ? 'Os Meus Pedidos' : 'Aprovações';
@@ -1290,6 +1302,18 @@
     initSegmentedAria();
     App.Store.subscribe(updateLoginGate);
     App.Store.subscribe(updateBackupBanner);
+    if (App.IdleLogout) {
+      App.IdleLogout.start({
+        getMinutes: function () { return App.idleLogoutMinutes(App.Store.getState().settings); },
+        isActive: function () {
+          var st = App.Store.getState();
+          return st.mode === 'cloud' && !!st.cloudUser;
+        },
+        onTimeout: function () {
+          return endCloudSession('Sessão terminada por inatividade. Volte a entrar para continuar.');
+        }
+      });
+    }
     Promise.resolve(App.Store.init()).then(function () {
       storeReady = true;
       updateLoginGate();

@@ -887,7 +887,14 @@
     );
     saveLocal();
     notify();
+    if (wasNew && record.status === 'pendente') maybeNotifyAbsence(record.id, 'novo');
     return record;
+  }
+
+  // Notificações por e-mail (v2.18.0): só em modo Cloud e se um Administrador as tiver ligado.
+  function maybeNotifyAbsence(id, event) {
+    if (state.mode !== 'cloud' || !(state.settings && state.settings.emailNotifications)) return;
+    if (App.Cloud && typeof App.Cloud.notifyAbsence === 'function') App.Cloud.notifyAbsence(id, event);
   }
 
   async function decideAbsence(id, newStatus, decisionNote) {
@@ -919,6 +926,7 @@
     );
     saveLocal();
     notify();
+    if (newStatus === 'aprovada' || newStatus === 'rejeitada') maybeNotifyAbsence(updated.id, 'decisao');
     return updated;
   }
 
@@ -2036,6 +2044,26 @@
     notify();
   }
 
+  // Limpeza do registo de auditoria: apaga as entradas com mais de N meses (mínimo 12; v2.18.0).
+  async function purgeAuditLogs(months) {
+    if (!Permissions.isAdmin()) throw new Error('Apenas os Administradores podem limpar o registo de auditoria.');
+    var m = Math.max(12, Math.round(Number(months) || 24));
+    var n;
+    if (state.mode === 'cloud') {
+      n = await App.Cloud.purgeAuditLogs(m);
+      await refreshFromCloud();
+    } else {
+      var limit = new Date();
+      limit.setMonth(limit.getMonth() - m);
+      var before = (state.auditLogs || []).length;
+      state.auditLogs = (state.auditLogs || []).filter(function (e) { return !e.createdAt || Date.parse(e.createdAt) >= limit.getTime(); });
+      n = before - state.auditLogs.length;
+      saveLocal();
+    }
+    notify();
+    return n;
+  }
+
   function clearLocalData() {
     var empty = App.createEmptyData();
     state.members = empty.members;
@@ -2984,6 +3012,7 @@
     importTeamMembers: importTeamMembers,
     saveCoverageRule: saveCoverageRule,
     updateSettings: updateSettings,
+    purgeAuditLogs: purgeAuditLogs,
     clearLocalData: clearLocalData,
     resetDemoData: clearLocalData,
     exportBackupJSON: exportBackupJSON,

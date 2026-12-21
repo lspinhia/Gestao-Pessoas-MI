@@ -1,4 +1,4 @@
-// Gestão de Pessoas MI — Edge Function «convidar-utilizador» (v2.9.0)
+// Gestão de Pessoas MI — Edge Function «convidar-utilizador» (v2.9.0; revista em v2.18.0)
 //
 // Envia o convite por e-mail a uma pessoa já registada na tabela members e liga a nova conta
 // a essa ficha (members.user_id). Só um Administrador ativo pode convidar.
@@ -23,7 +23,9 @@ function reply(body: Record<string, unknown>, status = 200) {
 }
 
 // Só aceita reencaminhar para a versão Web pública da app (evita links de convite para outros sítios).
-const ALLOWED_REDIRECT_PREFIXES = ['https://lspinhia.github.io/Gestao-Pessoas-MI/', 'http://localhost'];
+// Para testes locais só se aceita «http://localhost:<porta>» ou «http://localhost/» (v2.18.0: «http://localhost.exemplo.com»
+// deixou de ser aceite).
+const ALLOWED_REDIRECT_PREFIXES = ['https://lspinhia.github.io/Gestao-Pessoas-MI/', 'http://localhost:', 'http://localhost/'];
 
 // Chave pública do projecto (a mesma que a app usa): enviada pela app no cabeçalho «apikey».
 function publicKey(req: Request): string {
@@ -109,10 +111,8 @@ Deno.serve(async (req) => {
     : ALLOWED_REDIRECT_PREFIXES[0];
 
   // 3. Enviar o convite (cria a conta em auth.users e envia o e-mail pelo SMTP configurado).
-  const { data: inv, error: invErr } = await admin.auth.admin.inviteUserByEmail(email, {
-    redirectTo,
-    data: { name: target.name }
-  });
+  const sendInvite = () => admin.auth.admin.inviteUserByEmail(email, { redirectTo, data: { name: target.name } });
+  let { data: inv, error: invErr } = await sendInvite();
 
   let userId = inv?.user?.id || null;
   let status = 'invited';
@@ -123,8 +123,20 @@ Deno.serve(async (req) => {
       const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
       const existing = list?.users?.find((u) => String(u.email || '').toLowerCase() === email);
       if (!existing) return reply({ ok: false, error: 'Já existe uma conta com este e-mail, mas não foi possível encontrá-la.' }, 409);
-      userId = existing.id;
-      status = 'linked';
+      if (existing.email_confirmed_at) {
+        userId = existing.id;
+        status = 'linked';
+      } else {
+        // v2.18.0: uma conta cujo e-mail nunca foi confirmado não prova que pertence a esta pessoa (qualquer um
+        // pode usar «Criar Conta» com o e-mail de outro). Não se liga: apaga-se, se não estiver ligada a outra
+        // ficha, e envia-se o convite, que só funciona a partir da caixa de correio verdadeira.
+        const { data: owner } = await db.from('members').select('id').eq('user_id', existing.id).maybeSingle();
+        if (owner) return reply({ ok: false, error: 'Já existe uma conta não confirmada com este e-mail, ligada a outra ficha.' }, 409);
+        await admin.auth.admin.deleteUser(existing.id);
+        ({ data: inv, error: invErr } = await sendInvite());
+        if (invErr) return reply({ ok: false, error: 'Não foi possível enviar o convite: ' + invErr.message }, 400);
+        userId = inv?.user?.id || null;
+      }
     } else if (msg.includes('rate limit')) {
       return reply({ ok: false, error: 'Limite de envio de e-mails atingido. Tente daqui a uma hora.' }, 429);
     } else {

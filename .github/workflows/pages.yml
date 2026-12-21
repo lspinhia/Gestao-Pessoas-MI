@@ -24,11 +24,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # v2.18.0: não se publica uma versão cujos testes falhem.
+      - name: Run tests
+        run: node scripts/test.js
+
       - name: Stage static web assets
         run: |
           mkdir -p _site
           cp index.html manifest.webmanifest sw.js _site/
-          cp -r css js vendor icons assets _site/
+          cp -r css js vendor icons assets manuais _site/
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

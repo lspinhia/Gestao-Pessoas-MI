@@ -3257,3 +3257,26 @@ mark.mn-hit { background: #fde68a; color: #111827; border-radius: 3px; padding: 
 
 /* Verificação de colocações (v2.17.0) */
 .pc-actions .btn + .btn { margin-left: 4px; }
+
+/* Aviso de fim de sessão por inatividade (v2.18.0) */
+.idle-warning {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(560px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--surface, #fff);
+  border: 2px solid var(--warning, #d97706);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+  color: var(--text);
+  font-size: 13.5px;
+}
+.idle-warning-text { color: var(--text-muted); font-size: 12.5px; margin-top: 2px; }
+
+.nav-badge.nav-badge-warn { background: #dc2626; color: #fff; }

@@ -142,6 +142,7 @@
                 '[[Entrar com outra conta]]: termina a sessão e abre logo o ecrã de entrada.',
                 '[[Terminar sessão]]: sai da app (pede confirmação).'
               ] },
+              { t: 'p', x: 'Por segurança, a sessão termina sozinha ao fim de **30 minutos sem usar a app** (os Administradores podem alterar este tempo). Um minuto antes surge um aviso com o botão [[Continuar ligado]]. O que já gravou não se perde.' },
               { t: 'tip', x: 'Esqueceu-se da palavra-passe? No ecrã de entrada carregue em [[Entrar]], escreva o seu e-mail e escolha [[Esqueci-me da palavra-passe]]. Recebe um link para definir uma nova.' }
             ]
           }
@@ -421,6 +422,7 @@
             blocks: [
               { t: 'fig', src: 'menu-conta.jpg', cap: 'O menu de conta abre-se ao clicar no nome ou no símbolo do utilizador.', w: 'sm' },
               { t: 'p', x: 'O seu nome e o seu perfil estão sempre visíveis no cabeçalho. Ao clicar no nome ou no símbolo abre-se uma pequena caixa com o nome, o e-mail e três opções: [[Mudar palavra-passe]], [[Entrar com outra conta]] (útil em computadores partilhados do Serviço) e [[Terminar sessão]]. A caixa também se usa com o teclado: setas para escolher, {{Enter}} para confirmar e {{Esc}} para fechar.' },
+              { t: 'p', x: '**Fim de sessão por inatividade:** em modo Cloud, a sessão termina ao fim de 30 minutos sem usar a app (valor definido pelos Administradores; 0 = nunca). Um minuto antes aparece um aviso com contagem decrescente e o botão [[Continuar ligado]]. Qualquer clique, tecla ou movimento na app, mesmo noutro separador do navegador, conta como atividade.' },
               { t: 'tip', x: 'Em computadores partilhados, termine sempre a sessão no fim do turno.' }
             ]
           }
@@ -622,7 +624,8 @@
                 'Verifique a linha de cobertura: «Sem quebra de cobertura mínima prevista» ou a lista dos dias em risco.',
                 'Carregue em [[Aprovar]] ou [[Rejeitar]]; [[Detalhes]] abre o pedido completo.'
               ] },
-              { t: 'p', x: '**Decisões Recentes** lista o que foi decidido, por quem e quando.' }
+              { t: 'p', x: '**Decisões Recentes** lista o que foi decidido, por quem e quando.' },
+              { t: 'p', x: '**Avisos por e-mail:** se os Administradores ligarem as notificações, quem pode aprovar (Administradores, Coordenador da área e Gestor da enfermaria) recebe um e-mail a cada pedido novo, e quem pediu recebe outro quando o pedido é aprovado ou recusado.' }
             ]
           },
           {
@@ -634,7 +637,7 @@
           {
             id: 'd-ap-auditoria', title: 'Registo de auditoria', aud: 'gestao',
             blocks: [
-              { t: 'p', x: 'Todas as criações, edições, remoções e decisões ficam no **Registo de Auditoria**, com data, autor e descrição. O autor é registado pela própria base de dados e não pode ser alterado. Os Coordenadores consultam o registo de todas as áreas, incluindo as alterações feitas pelos Administradores. Exportável para CSV.' }
+              { t: 'p', x: 'Todas as criações, edições, remoções e decisões ficam no **Registo de Auditoria**, com data, autor e descrição. O autor é registado pela própria base de dados e não pode ser alterado. Os Coordenadores consultam o registo de todas as áreas, incluindo as alterações feitas pelos Administradores. Exportável para CSV. Os Administradores podem apagar as entradas com mais de 24 meses em [[Definições & Cloud]] › [[Cloud e Cópias de Segurança]] (a própria limpeza fica registada).' }
             ]
           }
         ]
@@ -838,9 +841,15 @@
             id: 'd-def-copias', title: 'Cloud e Cópias de Segurança', aud: 'gestao',
             blocks: [
               { t: 'list', items: [
-                '**Cópia semanal automática:** de 7 em 7 dias, ao abrir a app, Administradores e Coordenadores recebem uma cópia JSON. Na app Windows fica em Documentos\\Gestão de Pessoas\\Backups (12 mais recentes); na web vai para a pasta de Transferências.',
+                '**Cópia semanal:** de 7 em 7 dias, ao abrir a app, Administradores e Coordenadores recebem uma cópia JSON. Na app Windows é guardada automaticamente em Documentos\\Gestão de Pessoas\\Backups (12 mais recentes); na web a app pergunta primeiro se quer descarregar ([[Descarregar agora]] ou [[Agora não]], que volta a perguntar no dia seguinte).',
                 '**Aviso aos Administradores:** se a última cópia completa do Serviço tiver mais de 7 dias, surge um aviso com o botão [[Fazer cópia agora]].',
                 '**Exportar/Importar Backup JSON:** cópia manual completa (pessoas, ausências, estágios, avaliações, regras e feriados).'
+              ] },
+              { t: 'p', x: '**Segurança, Notificações e Auditoria** (só Administradores):' },
+              { t: 'list', items: [
+                '**Terminar sessão após inatividade:** minutos sem usar a app até a sessão terminar (30 por omissão; 0 = nunca). Protege os computadores partilhados do Serviço.',
+                '**Notificações por e-mail de pedidos de ausência:** liga ou desliga os avisos por e-mail (desligados por omissão).',
+                '[[Limpar auditoria com mais de 24 meses]]: apaga definitivamente as entradas antigas do registo de auditoria. Faça antes uma cópia de segurança.'
               ] },
               { t: 'warn', x: 'As cópias contêm dados pessoais. Guarde-as apenas em locais seguros do Serviço.' }
             ]
@@ -848,7 +857,7 @@
           {
             id: 'd-def-verificacao', title: 'Verificação de Colocações', aud: 'admin',
             blocks: [
-              { t: 'p', x: 'Compara o histórico de colocações de cada pessoa ativa com a enfermaria indicada na ficha e lista o que não bate certo, porque estas incoerências mudam a área ou a enfermaria em que a pessoa é contada nas matrizes. O número entre parênteses no nome do separador indica quantas situações há a rever.' },
+              { t: 'p', x: 'Compara o histórico de colocações de cada pessoa ativa com a enfermaria indicada na ficha e lista o que não bate certo, porque estas incoerências mudam a área ou a enfermaria em que a pessoa é contada nas matrizes. O número entre parênteses no nome do separador, e o número vermelho em [[Definições & Cloud]] na barra lateral, indicam quantas situações há a rever.' },
               { t: 'list', items: [
                 '**Mudança gravada automaticamente:** mudança criada antes da versão 2.15.1, quando alterar a enfermaria na ficha contava sempre como mudança a partir desse dia. [[Foi mudança]] confirma-a; [[Foi correção]] passa o período anterior para a nova enfermaria, como se a pessoa sempre lá tivesse estado.',
                 '**Enfermaria actual diferente do histórico:** [[Acertar ficha]] faz a ficha indicar a enfermaria da colocação em vigor.',

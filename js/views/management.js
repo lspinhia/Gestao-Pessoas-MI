@@ -740,7 +740,7 @@
         var val = found ? found.minPresent : 0;
         return (
           '<td class="num">' +
-          '<input type="number" min="0" max="50" class="input rule-input" data-rule-sector="' + App.escapeHtml(s.id) + '" data-rule-cat="' + App.escapeHtml(c) + '" value="' + val + '" style="width:68px;text-align:right;"' + (App.Store.Permissions.canManageCoverageRules(s.id) ? '' : ' disabled') + '>' +
+          '<input type="number" min="0" max="50" class="input rule-input" data-rule-sector="' + App.escapeHtml(s.id) + '" data-rule-cat="' + App.escapeHtml(c) + '" value="' + val + '" style="width:68px;text-align:right;"' + (App.Store.Permissions.canManageCoverageRules(s.id) ? '' : ' disabled') + ' aria-label="' + App.escapeHtml('Mínimo de presentes — ' + s.label + ' — ' + (c === 'TOTAL' ? 'total' : c)) + '">' +
           '</td>'
         );
       }).join('');
@@ -945,7 +945,7 @@
       '          <button type="button" class="btn btn-secondary btn-xs" id="hol-year-next" title="Ano seguinte" aria-label="Ano seguinte">▶</button>' +
       '        </div>' +
       '      </div>' +
-      (canEdit ? '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;"><input type="date" id="hol-date" class="input" value="' + App.escapeHtml(defaultHolDate) + '" aria-label="Data do feriado"><input type="text" id="hol-name" class="input" placeholder="Nome (ex.: Carnaval, Tolerância de Ponto)" style="flex:1;min-width:160px;"><label class="checkbox-label" data-tooltip="Se marcado, este feriado aplica-se automaticamente a todos os anos futuros e passados."><input type="checkbox" id="hol-recurring"> Repetir todos os anos</label><button type="button" class="btn btn-secondary btn-sm" id="btn-add-holiday">Adicionar</button></div>' : '') +
+      (canEdit ? '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;"><input type="date" id="hol-date" class="input" value="' + App.escapeHtml(defaultHolDate) + '" aria-label="Data do feriado"><input type="text" id="hol-name" class="input" aria-label="Nome do feriado" placeholder="Nome (ex.: Carnaval, Tolerância de Ponto)" style="flex:1;min-width:160px;"><label class="checkbox-label" data-tooltip="Se marcado, este feriado aplica-se automaticamente a todos os anos futuros e passados."><input type="checkbox" id="hol-recurring"> Repetir todos os anos</label><button type="button" class="btn btn-secondary btn-sm" id="btn-add-holiday">Adicionar</button></div>' : '') +
       otherYearsHtml +
       '      <div class="table-wrap" style="max-height:280px;overflow-y:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Feriado</th><th>Tipo</th><th>Ação</th></tr></thead><tbody>' + holidayRowsHtml + '</tbody></table></div>' +
       '    </div>' +
@@ -961,6 +961,7 @@
       (!isCloud ? '<button type="button" class="btn btn-danger btn-sm" id="btn-clear-local" data-tooltip="Apaga todos os dados locais guardados neste dispositivo, reiniciando a aplicação vazia.">Limpar Dados Locais</button>' : '') +
       '      </div>' +
       '    </div>' +
+      securitySettingsHtml(canEdit) +
       '</section>' +
       '</div>'
     );
@@ -1051,18 +1052,43 @@
     return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' às ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
 
+  // Segurança, notificações e registo de auditoria (só Administradores; v2.18.0).
+  function securitySettingsHtml(canEdit) {
+    if (!canEdit || !App.Store.Permissions.isAdmin()) return '';
+    var st = App.Store.getState();
+    var mins = App.idleLogoutMinutes(st.settings);
+    var notif = !!(st.settings && st.settings.emailNotifications);
+    var nLogs = (st.auditLogs || []).length;
+    return '<div class="card" id="security-settings">' +
+      '  <div class="card-header"><h3 class="card-title">Segurança, Notificações e Auditoria</h3></div>' +
+      '  <div class="form-grid">' +
+      '    <div class="form-field"><label for="set-idle-minutes"><span class="tip-label" data-tooltip="Em Modo Cloud, a sessão termina sozinha ao fim destes minutos sem usar a app; um minuto antes aparece um aviso. 0 = nunca termina. Protege os computadores partilhados.">Terminar sessão após inatividade (minutos)</span></label>' +
+      '      <input type="number" id="set-idle-minutes" class="input" min="0" max="480" step="5" value="' + mins + '" style="width:110px;"></div>' +
+      '    <div class="form-field"><label class="checkbox-label" style="margin-top:22px;"><input type="checkbox" id="set-email-notif"' + (notif ? ' checked' : '') + '> ' +
+      '      <span class="tip-label" data-tooltip="Envia um e-mail a quem aprova quando há um novo pedido de ausência e a quem pediu quando o pedido é aprovado ou recusado. Requer a função «notificar» instalada no Supabase.">Notificações por e-mail de pedidos de ausência</span></label></div>' +
+      '  </div>' +
+      '  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">' +
+      '    <button type="button" class="btn btn-primary btn-sm" id="btn-save-security">Guardar</button>' +
+      '    <button type="button" class="btn btn-secondary btn-sm" id="btn-purge-audit" data-tooltip="Apaga do registo de auditoria as entradas com mais de 24 meses. Faça antes uma cópia de segurança.">Limpar auditoria com mais de 24 meses</button>' +
+      '  </div>' +
+      '  <p style="margin:10px 0 0;color:var(--text-muted);font-size:12px;">Registo de auditoria carregado: ' + nLogs + ' entradas recentes.</p>' +
+      '</div>';
+  }
+
   function autoBackupInfoHtml() {
     if (!App.Backup) return '';
     var state = App.Store.getState();
     var isDesktop = !!(window.desktopBridge && typeof window.desktopBridge.saveBackup === 'function');
     var where = isDesktop
       ? 'na pasta Documentos\\Gestão de Pessoas\\Backups deste computador (são mantidas as 12 cópias mais recentes)'
-      : 'na pasta de Transferências do navegador';
+      : null;
     var who = state.mode === 'cloud'
       ? 'Em Modo Cloud, é criada para os perfis Administrador e Coordenador de Área.'
       : 'Em Modo Local, é criada sempre que existam dados neste dispositivo.';
     return '<div class="banner banner-info" style="margin:0 0 12px;font-size:12.5px;">' +
-      '<div><strong>Cópia de segurança automática semanal:</strong> de 7 em 7 dias, ao abrir a aplicação, é guardada automaticamente uma cópia JSON ' + App.escapeHtml(where) + '. ' + App.escapeHtml(who) +
+      (where
+        ? '<div><strong>Cópia de segurança automática semanal:</strong> de 7 em 7 dias, ao abrir a aplicação, é guardada automaticamente uma cópia JSON ' + App.escapeHtml(where) + '. ' + App.escapeHtml(who)
+        : '<div><strong>Cópia de segurança semanal:</strong> de 7 em 7 dias, ao abrir a aplicação, a versão Web pergunta se quer descarregar uma cópia JSON (não descarrega sem confirmação; «Agora não» volta a perguntar no dia seguinte). ' + App.escapeHtml(who)) +
       ' Última cópia automática neste dispositivo: <strong>' + App.escapeHtml(formatBackupDate(App.Backup.getLastBackup(state.mode))) + '</strong>. ' +
       (state.mode === 'cloud' && App.Backup.getServiceLastBackup ? 'Última cópia completa do Serviço (feita por um Administrador): <strong>' + App.escapeHtml(formatBackupDate(state.settings && state.settings.lastBackupAt)) + '</strong>' + (state.settings && state.settings.lastBackupBy ? ', por ' + App.escapeHtml(state.settings.lastBackupBy) : '') + '. Se passarem mais de 7 dias, os Administradores recebem um aviso. ' : '') +
       'Os ficheiros contêm dados pessoais: guarde-os em local seguro e não os partilhe.</div>' +
@@ -1694,6 +1720,43 @@
         await App.Cloud.signOut();
         App.Store.deactivateCloud();
         App.UI.toast('Sessão terminada. Voltou ao Modo Local.', 'info');
+      });
+    }
+
+    var saveSec = container.querySelector('#btn-save-security');
+    if (saveSec) {
+      saveSec.addEventListener('click', async function () {
+        var inp = container.querySelector('#set-idle-minutes');
+        var v = Math.round(Number(inp && inp.value));
+        if (!isFinite(v) || v < 0 || v > 480) {
+          App.UI.toast('Indique um número de minutos entre 0 e 480 (0 = nunca).', 'warning');
+          return;
+        }
+        var chk = container.querySelector('#set-email-notif');
+        try {
+          await App.Store.updateSettings({ idleLogoutMinutes: v, emailNotifications: !!(chk && chk.checked) });
+          App.UI.toast('Definições de segurança guardadas.', 'success');
+        } catch (err) {
+          App.UI.toast('Não foi possível guardar: ' + (err && err.message ? err.message : err), 'error', 8000);
+        }
+      });
+    }
+    var purgeBtn = container.querySelector('#btn-purge-audit');
+    if (purgeBtn) {
+      purgeBtn.addEventListener('click', async function () {
+        var ok = await App.Modals.openConfirmModal({
+          title: 'Limpar registo de auditoria',
+          message: 'Vão ser apagadas definitivamente as entradas do registo de auditoria com mais de 24 meses.\n\nRecomenda-se fazer antes uma cópia de segurança (Exportar Backup JSON). Continuar?',
+          confirmLabel: 'Apagar entradas antigas',
+          danger: true
+        });
+        if (!ok) return;
+        try {
+          var n = await App.Store.purgeAuditLogs(24);
+          App.UI.toast(n === 1 ? 'Foi apagada 1 entrada antiga.' : 'Foram apagadas ' + n + ' entradas antigas.', 'success');
+        } catch (err) {
+          App.UI.toast('Não foi possível limpar: ' + (err && err.message ? err.message : err), 'error', 8000);
+        }
       });
     }
 

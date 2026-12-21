@@ -46,6 +46,8 @@ function createAppSandbox(initialStorage) {
     RegExp: RegExp,
     Error: Error,
     Uint8Array: Uint8Array,
+    TextEncoder: TextEncoder,
+    TextDecoder: TextDecoder,
     ArrayBuffer: ArrayBuffer,
     DataView: DataView
   };
@@ -479,6 +481,8 @@ function testAggregatedMatrices() {
   const dayCells = [].concat.apply([], mAbs.map(function (i) { return Array.from(M.namesByColumn(mm, i)[6]); }));
   assert(dayCells.indexOf('AS') >= 0 && dayCells.some(function (x) { return x === 'BC½'; }), 'Daily initials with half-day mark: ' + dayCells.join(','));
   assert(M.initialsLegend(mm).some(function (e) { return e.initials === 'BC'; }), 'Monthly legend includes half-day people');
+  const wkCol = mm.columns.findIndex(function (c) { return c.weekend; });
+  assert(wkCol >= 0 && M.namesRowIndexes(mm).every(function (i) { return M.namesByColumn(mm, i)[wkCol].length === 0; }), 'No initials on weekends');
   delete mm.withNames;
 
   // Nomes nas exportações (2.17.0): linha «Pessoas» sob as linhas mais finas de Presentes e Ausentes.
@@ -1791,6 +1795,92 @@ async function testGestorAndMemberPlusProfiles() {
   });
 }
 
+// v2.18.0: correções da auditoria independente (segurança, inatividade, cópias, notificações, acessibilidade).
+async function testAuditFixes218() {
+  const read = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  const { sandbox, storage, load } = createAppSandbox();
+  const App = sandbox.App;
+
+  // Inatividade: valor por omissão, 0 = nunca, limites.
+  assert.strictEqual(App.idleLogoutMinutes({}), 30);
+  assert.strictEqual(App.idleLogoutMinutes({ idleLogoutMinutes: 0 }), 0);
+  assert.strictEqual(App.idleLogoutMinutes({ idleLogoutMinutes: '15' }), 15);
+  assert.strictEqual(App.idleLogoutMinutes({ idleLogoutMinutes: 999 }), 480);
+  assert.strictEqual(App.idleLogoutMinutes({ idleLogoutMinutes: -3 }), 30);
+
+  // Temporizador: aviso no último minuto e fim de sessão ao atingir o limite (relógio simulado).
+  let now = 1000000;
+  const FakeDate = function () { return new Date(now); };
+  FakeDate.now = function () { return now; };
+  sandbox.Date = Object.assign(FakeDate, { parse: Date.parse, UTC: Date.UTC });
+  sandbox.addEventListener = function () {};
+  sandbox.setInterval = function () { return 1; };
+  const appended = [];
+  sandbox.document.body = { appendChild: function (el) { appended.push(el); el.parentNode = { removeChild: function () { appended.splice(appended.indexOf(el), 1); } }; } };
+  sandbox.document.createElement = function () {
+    return { style: {}, setAttribute: function () {}, querySelector: function () { return { addEventListener: function () {}, focus: function () {}, textContent: '' }; } };
+  };
+  load('js/idle-logout.js');
+  let loggedOut = 0;
+  let active = true;
+  sandbox.App.IdleLogout.start({ getMinutes: () => 30, isActive: () => active, onTimeout: () => { loggedOut++; } });
+  now += 28 * 60000; await sandbox.App.IdleLogout.check();
+  assert.strictEqual(appended.length, 0, 'No warning before the last minute');
+  now += 90000; await sandbox.App.IdleLogout.check();
+  assert.strictEqual(appended.length, 1, 'Warning shown in the last minute');
+  sandbox.App.IdleLogout.markActivity(true);
+  assert.strictEqual(appended.length, 0, 'Activity hides the warning');
+  now += 31 * 60000; await sandbox.App.IdleLogout.check();
+  assert.strictEqual(loggedOut, 1, 'Session ends after the idle limit');
+  // Atividade noutro separador (localStorage partilhado) adia o fim de sessão.
+  now += 29 * 60000; storage[sandbox.App.IdleLogout.ACTIVITY_KEY] = String(now); now += 2 * 60000;
+  await sandbox.App.IdleLogout.check();
+  assert.strictEqual(loggedOut, 1, 'Activity in another tab keeps the session');
+  active = false; now += 120 * 60000; await sandbox.App.IdleLogout.check();
+  assert.strictEqual(loggedOut, 1, 'Local mode is never logged out');
+  sandbox.Date = Date;
+
+  // Cópia semanal na Web: pede confirmação; «Agora não» não descarrega e adia um dia.
+  load('js/backup.js');
+  App.Store.getState().members.push({ id: 'zz', name: 'X', active: true });
+  let asked = 0;
+  App.Modals = { openConfirmModal: async function () { asked++; return false; } };
+  const r = await App.Backup.maybeRunWeekly();
+  assert.strictEqual(r, null);
+  assert.strictEqual(asked, 1, 'Web asks before downloading the weekly backup');
+  const meta = JSON.parse(storage[App.Backup.META_KEY] || '{}');
+  assert.ok(meta.webSnoozeUntil && !meta.local, 'Declining snoozes and does not record a backup');
+  await App.Backup.maybeRunWeekly();
+  assert.strictEqual(asked, 1, 'No second question on the same day');
+
+  // Ficheiros: SQL, função de convites, publicação Web, acessibilidade, mapeamentos.
+  const schema = read('supabase/schema.sql');
+  const mig = read('supabase/migracoes/2.18.0_seguranca_e_definicoes.sql');
+  for (const sql of [schema, mig]) {
+    assert.ok(/email_confirmed_at is not null/.test(sql), 'claim_member_profile requires a confirmed e-mail');
+    assert.ok(/function public\.purge_audit_logs/.test(sql) && /greatest\(coalesce\(p_months, 24\), 12\)/.test(sql));
+    assert.ok(/idle_logout_minutes/.test(sql) && /email_notifications/.test(sql));
+    assert.ok(/function public\.absence_notification_payload/.test(sql) && /to service_role/.test(sql));
+  }
+  const inv = read('supabase/functions/convidar-utilizador/index.ts');
+  assert.ok(inv.includes("'http://localhost:', 'http://localhost/'") && !inv.includes("'http://localhost']"), 'Strict localhost redirect prefixes');
+  assert.ok(/existing\.email_confirmed_at/.test(inv), 'Unconfirmed accounts are not linked by invitation');
+  const notif = read('supabase/functions/notificar/index.ts');
+  assert.ok(/absence_notification_payload/.test(notif) && /secure: port === 465/.test(notif));
+  const pages = read('.github/workflows/pages.yml');
+  assert.ok(pages.indexOf('node scripts/test.js') > 0 && pages.indexOf('node scripts/test.js') < pages.indexOf('upload-pages-artifact'), 'Tests run before the Pages deploy');
+  assert.ok(/cp -r [^\n]*manuais _site\//.test(pages), 'Manuals folder published on the web');
+  const mgmt = read('js/views/management.js');
+  assert.ok(/rule-input[^\n]*aria-label="' \+ App\.escapeHtml\('Mínimo de presentes/.test(mgmt), 'Coverage inputs have aria-labels');
+  const client = read('js/supabase-client.js');
+  assert.ok(/idle_logout_minutes: App\.idleLogoutMinutes\(settings\)/.test(client) && /email_notifications: settings\.emailNotifications === true/.test(client));
+  assert.ok(read('sw.js').includes("'./js/idle-logout.js'") && read('index.html').includes('js/idle-logout.js'));
+  assert.ok(/nav-placement-badge/.test(read('index.html')));
+  assert.ok(/Version 4\./.test(read('vendor/jspdf.umd.min.js').slice(0, 400)), 'jsPDF 4.x bundled');
+  const pkg = JSON.parse(read('desktop/package.json'));
+  assert.ok(parseInt(String(pkg.devDependencies.electron).replace(/\D*/, ''), 10) >= 43, 'Supported Electron major');
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -1814,7 +1904,8 @@ const tests = [
   ['Service backup warning (Administrators) and admin changes in coordinators\' audit', testBackupWarningAndAdminAudit],
   ['Invitations, users outside the team and multiple access scopes', testNonTeamUsersAndScopes],
   ['Coordinators: read-only interns and students of other areas', testCoordinatorReadOnlyOtherAreas],
-  ['Gestor de Sector manages own sector; Membro Plus and Membro Clássico limited views (2.14.0)', testGestorAndMemberPlusProfiles]
+  ['Gestor de Sector manages own sector; Membro Plus and Membro Clássico limited views (2.14.0)', testGestorAndMemberPlusProfiles],
+  ['Audit fixes: idle logout, web backup prompt, confirmed e-mail, notifications, CI tests (2.18.0)', testAuditFixes218]
 ];
 
 (async function runAll() {
