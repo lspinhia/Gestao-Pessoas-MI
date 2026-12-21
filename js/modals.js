@@ -655,7 +655,8 @@
       '  <div class="form-field"><label for="mem-title">Título</label><select id="mem-title" class="input-select">' + titleOpts + '</select></div>' +
       '  <div class="form-field"><label for="mem-name">Nome</label><input type="text" id="mem-name" class="input" value="' + App.escapeHtml(m.name) + '" placeholder="Ex.: Ana Silva"></div>' +
       '  <div class="form-field full"><label for="mem-email"><span class="tip-label" data-tooltip="Usado para associar automaticamente a conta quando o membro inicia sessão na Cloud.">Email (para login na Cloud)</span></label><input type="email" id="mem-email" class="input" value="' + App.escapeHtml(m.email || '') + '" placeholder="ana.silva@equipa.pt"></div>' +
-      '  <div class="form-field team-only"><label for="mem-sector"><span class="tip-label" data-tooltip="Enfermaria actual. Mudar aqui regista a mudança a partir de hoje; para mudanças com datas (incluindo para outra área) use o Histórico de colocações abaixo.">Enfermaria (Sector)</span></label><select id="mem-sector" class="input-select">' + sectorOpts + '</select></div>' +
+      '  <div class="form-field team-only"><label for="mem-sector"><span class="tip-label" data-tooltip="Enfermaria actual. Ao mudá-la, indique se é uma correção ou uma mudança a partir de uma data; tudo fica no Histórico de colocações abaixo.">Enfermaria (Sector)</span></label><select id="mem-sector" class="input-select">' + sectorOpts + '</select></div>' +
+      renderSectorChangeBox('mem', existing) +
       '  <div class="form-field team-only"><label for="mem-category">Categoria</label><select id="mem-category" class="input-select">' + catOpts + '</select></div>' +
       '  <div class="form-field" id="mem-mecanografico-wrap"><label for="mem-mecanografico">Nº Mecanográfico</label><input type="text" id="mem-mecanografico" class="input" value="' + App.escapeHtml(m.mecanografico || '') + '" placeholder="Ex.: 12345"></div>' +
       '  <div class="form-field" id="mem-om-wrap"><label for="mem-om-number">Nº OM</label><input type="text" id="mem-om-number" class="input" value="' + App.escapeHtml(m.omNumber || '') + '" placeholder="Ex.: 54321"></div>' +
@@ -685,6 +686,7 @@
     openModalHtml(isNew ? 'Adicionar Pessoa ou Utilizador' : (isTeam ? 'Editar Membro' : 'Editar Utilizador'), bodyHtml, footerHtml);
 
     var root = getRoot();
+    if (existing) bindSectorChangeBox(root, 'mem', existing);
     var kindTeam = isTeam;
     var modalBox = root.querySelector('.modal-card') || root;
     function syncKind() {
@@ -824,13 +826,16 @@
         var catVal = root.querySelector('#mem-category').value;
         var isMed = App.isMedicalCategory(catVal);
         var isStu = App.isStudentCategory(catVal);
+        var memSectorVal = (isAdminUser && !kindTeam) ? (existing && existing.teamMember === false && !readScopes().length ? existing.sector : referenceSectorFor(readScopes())) : root.querySelector('#mem-sector').value;
+        var memSectorChange = (isAdminUser && !kindTeam) ? null : readSectorChange(root, 'mem', existing, memSectorVal);
         var savedRecord = await App.Store.saveMember({
+          sectorChange: memSectorChange,
           id: existing ? existing.id : null,
           userId: existing ? existing.userId : null,
           title: root.querySelector('#mem-title').value,
           name: root.querySelector('#mem-name').value,
           email: root.querySelector('#mem-email').value,
-          sector: (isAdminUser && !kindTeam) ? (existing && existing.teamMember === false && !readScopes().length ? existing.sector : referenceSectorFor(readScopes())) : root.querySelector('#mem-sector').value,
+          sector: memSectorVal,
           category: catVal,
           specialty: root.querySelector('#mem-specialty').value,
           mecanografico: isMed ? root.querySelector('#mem-mecanografico').value : '',
@@ -874,6 +879,51 @@
         doSave(invBtn.getAttribute('data-resend') ? 'resend' : 'invite');
       });
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mudança de enfermaria na ficha (Equipa, Internos, Alunos): correção ou mudança com data (v2.15.1).
+  function canChooseSectorChange(existing) {
+    return !!existing && !!App.Store.Permissions.canManageAssignments && App.Store.Permissions.canManageAssignments(existing);
+  }
+  function renderSectorChangeBox(prefix, existing) {
+    if (!canChooseSectorChange(existing)) return '';
+    var today = D.todayISO();
+    return (
+      '<div class="form-field full sector-change-box" id="' + prefix + '-secchg" style="display:none;">' +
+      '  <label>Como registar a alteração de enfermaria?</label>' +
+      '  <label class="checkbox-label"><input type="radio" name="' + prefix + '-secchg-mode" value="correction"> ' +
+      '<span><strong>Correção</strong>: a enfermaria anterior estava errada; a pessoa esteve sempre nesta (corrige a colocação actual desde o seu início).</span></label>' +
+      '  <label class="checkbox-label"><input type="radio" name="' + prefix + '-secchg-mode" value="move"> ' +
+      '<span><strong>Mudança</strong>: a pessoa passa para esta enfermaria a partir de </span>' +
+      '<input type="date" class="input" id="' + prefix + '-secchg-date" value="' + today + '" style="max-width:170px;margin-left:6px;"></label>' +
+      '  <small style="color:var(--text-light);">Fica registado no Histórico de colocações e conta nas matrizes e totais de cada dia.</small>' +
+      '</div>'
+    );
+  }
+  function bindSectorChangeBox(root, prefix, existing) {
+    var box = root.querySelector('#' + prefix + '-secchg');
+    var sel = root.querySelector('#' + prefix + '-sector');
+    if (!box || !sel) return;
+    function sync() { box.style.display = sel.value !== existing.sector ? '' : 'none'; }
+    sel.addEventListener('change', sync);
+    sync();
+    var dateEl = root.querySelector('#' + prefix + '-secchg-date');
+    if (dateEl) {
+      dateEl.addEventListener('focus', function () {
+        var mv = root.querySelector('input[name="' + prefix + '-secchg-mode"][value="move"]');
+        if (mv) mv.checked = true;
+      });
+    }
+  }
+  // Devolve { mode, date } ou null; lança erro se a enfermaria mudou e não se escolheu o tipo.
+  function readSectorChange(root, prefix, existing, newSector) {
+    if (!canChooseSectorChange(existing) || !existing.sector || newSector === existing.sector) return null;
+    var picked = root.querySelector('input[name="' + prefix + '-secchg-mode"]:checked');
+    if (!picked) throw new Error('Indique se a alteração de enfermaria é uma correção ou uma mudança a partir de uma data.');
+    var dateEl = root.querySelector('#' + prefix + '-secchg-date');
+    var date = dateEl && dateEl.value ? dateEl.value : D.todayISO();
+    return { mode: picked.value, date: date };
   }
 
   var UNLINKED_ACCOUNT_MESSAGE = 'Sessão iniciada, mas esta conta não está associada a nenhum membro ativo da equipa. ' +
@@ -1348,6 +1398,7 @@
       '  <div class="form-field"><label for="int-category">Tipologia</label><select id="int-category" class="input-select">' + catOpts + '</select></div>' +
       '  <div class="form-field"><label for="int-start-date">Data de Início do Internato</label><input type="date" id="int-start-date" class="input" value="' + App.escapeHtml(m.internStartDate || '') + '"></div>' +
       '  <div class="form-field"><label for="int-sector">Sector</label><select id="int-sector" class="input-select">' + sectorOpts + '</select></div>' +
+      renderSectorChangeBox('int', existing) +
       '  <div class="form-field"><label for="int-tutor">Orientador de Formação</label><select id="int-tutor" class="input-select">' + tutorOpts + '</select></div>' +
       '  <div class="form-field"><label for="int-mecanografico">Nº Mecanográfico</label><input type="text" id="int-mecanografico" class="input" value="' + App.escapeHtml(m.mecanografico || '') + '" placeholder="Ex.: 12345"></div>' +
       '  <div class="form-field"><label for="int-om-number">Nº OM</label><input type="text" id="int-om-number" class="input" value="' + App.escapeHtml(m.omNumber || '') + '" placeholder="Ex.: 54321"></div>' +
@@ -1369,6 +1420,7 @@
     openModalHtml(isNew ? 'Adicionar Interno' : 'Editar Interno', bodyHtml, footerHtml);
 
     var root = getRoot();
+    if (existing) bindSectorChangeBox(root, 'int', existing);
     root.querySelector('#int-cancel').addEventListener('click', closeModal);
     var delBtn = root.querySelector('#int-delete');
     if (delBtn) {
@@ -1393,6 +1445,7 @@
     root.querySelector('#int-save').addEventListener('click', async function () {
       try {
         await App.Store.saveMember({
+          sectorChange: readSectorChange(root, 'int', existing, root.querySelector('#int-sector').value),
           id: existing ? existing.id : null,
           userId: existing ? existing.userId : null,
           title: root.querySelector('#int-title').value,
@@ -1811,6 +1864,7 @@
       '  <div class="form-field"><label for="stu-name">Nome *</label><input type="text" id="stu-name" class="input" value="' + App.escapeHtml(m.name) + '" placeholder="Ex.: Beatriz Almeida"></div>' +
       '  <div class="form-field full"><label for="stu-email">Email (opcional)</label><input type="email" id="stu-email" class="input" value="' + App.escapeHtml(m.email || '') + '" placeholder="beatriz@edu.pt"></div>' +
       '  <div class="form-field"><label for="stu-sector">Sector</label><select id="stu-sector" class="input-select">' + sectorOpts + '</select></div>' +
+      renderSectorChangeBox('stu', existing) +
       '  <div class="form-field"><label for="stu-tutor">Tutor / Orientador Clínico</label><select id="stu-tutor" class="input-select">' + tutorOpts + '</select></div>' +
       '  <div class="form-field"><label for="stu-school">Faculdade de Origem</label><input type="text" id="stu-school" class="input" list="stu-school-list" value="' + App.escapeHtml(currentSchool) + '" placeholder="Ex.: FMUL"></div>' +
       '  <div class="form-field"><label for="stu-number">Nº de Aluno</label><input type="text" id="stu-number" class="input" value="' + App.escapeHtml(m.studentNumber || '') + '" placeholder="Ex.: 20261234"></div>' +
@@ -1832,6 +1886,7 @@
     openModalHtml(isNew ? 'Adicionar Aluno' : 'Editar Aluno', bodyHtml, footerHtml);
 
     var root = getRoot();
+    if (existing) bindSectorChangeBox(root, 'stu', existing);
     root.querySelector('#stu-cancel').addEventListener('click', closeModal);
     var delBtn = root.querySelector('#stu-delete');
     if (delBtn) {
@@ -1856,6 +1911,7 @@
     root.querySelector('#stu-save').addEventListener('click', async function () {
       try {
         await App.Store.saveMember({
+          sectorChange: readSectorChange(root, 'stu', existing, root.querySelector('#stu-sector').value),
           id: existing ? existing.id : null,
           userId: existing ? existing.userId : null,
           title: root.querySelector('#stu-title').value,

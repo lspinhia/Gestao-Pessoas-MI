@@ -1035,6 +1035,23 @@
       record.jobTitle = '';
     }
     var prevSector = prev ? prev.sector : null;
+    // Mudança de enfermaria com tipo escolhido (v2.15.1): «correção» (a colocação actual passa a ser a nova
+    // enfermaria, desde o seu início) ou «mudança» a partir de uma data. A ficha mantém a enfermaria anterior
+    // e a alteração faz-se no histórico de colocações, que actualiza a enfermaria actual.
+    var sectorChange = null;
+    if (prev && prevSector && record.sector !== prevSector && payload.sectorChange &&
+        (payload.sectorChange.mode === 'correction' || payload.sectorChange.mode === 'move') &&
+        Permissions.canManageAssignments(prev)) {
+      sectorChange = { mode: payload.sectorChange.mode, date: payload.sectorChange.date || todayISO(), to: record.sector };
+      if (sectorChange.mode === 'move') {
+        var curMove = currentAssignmentOf(prev.id);
+        if (curMove && sectorChange.date <= curMove.startDate) {
+          throw new Error('A data da mudança tem de ser posterior ao início da colocação actual (' + D.formatDatePT(curMove.startDate) +
+            '). Se a pessoa nunca esteve em ' + App.getSectorMeta(prevSector).label + ', escolha «Correção».');
+        }
+      }
+      record.sector = prevSector;
+    }
     if (state.mode === 'cloud') {
       record = normalizeMember(await App.Cloud.upsertMember(record));
     }
@@ -1047,6 +1064,10 @@
       if (wasNew || prevSector !== record.sector) await reloadAssignmentsFromCloud();
     } else {
       syncLocalAssignmentOnSectorChange(record, wasNew ? null : prevSector, wasNew);
+    }
+    if (sectorChange) {
+      await applySectorChange(record, sectorChange);
+      record = getMemberById(record.id) || record;
     }
     recordAudit(
       wasNew ? 'criar' : 'editar',
@@ -1108,6 +1129,37 @@
   // ---------------------------------------------------------------------------
   // Colocações (histórico de áreas/enfermarias por período)
   // ---------------------------------------------------------------------------
+  // Colocação em vigor hoje (ou, na falta dela, a mais recente já iniciada).
+  function currentAssignmentOf(memberId) {
+    var today = todayISO();
+    var list = getMemberAssignments(memberId);
+    return list.filter(function (a) { return a.startDate <= today && (!a.endDate || a.endDate >= today); }).pop() ||
+      list.filter(function (a) { return a.startDate <= today; }).pop() || null;
+  }
+
+  // Aplica uma mudança de enfermaria pedida na ficha: correção da colocação actual ou mudança a partir de uma data.
+  async function applySectorChange(member, change) {
+    var cur = currentAssignmentOf(member.id);
+    if (change.mode === 'correction') {
+      if (cur) {
+        await saveAssignment(Object.assign({}, cur, { sectorId: change.to,
+          notes: ((cur.notes ? cur.notes + ' · ' : '') + 'Corrigida (antes ' + App.getSectorMeta(cur.sectorId).label + ')').slice(0, 200) }));
+      } else {
+        await saveAssignment({ memberId: member.id, sectorId: change.to, startDate: member.stayStartDate || '2000-01-01', endDate: null, notes: 'Colocação (correção)' });
+      }
+      return;
+    }
+    var start = change.date;
+    var prevEnd = cur ? cur.endDate : null;
+    if (cur) {
+      await saveAssignment(Object.assign({}, cur, { endDate: addDaysISO(start, -1) }));
+    } else {
+      await saveAssignment({ memberId: member.id, sectorId: member.sector, startDate: member.stayStartDate && member.stayStartDate < start ? member.stayStartDate : addDaysISO(start, -365),
+        endDate: addDaysISO(start, -1), notes: 'Colocação anterior' });
+    }
+    await saveAssignment({ memberId: member.id, sectorId: change.to, startDate: start, endDate: prevEnd && prevEnd >= start ? prevEnd : null, notes: 'Mudança de enfermaria' });
+  }
+
   // Espelha em modo local os gatilhos da base de dados (after_member_sector_change / refresh_member_sector).
   function syncLocalAssignmentOnSectorChange(member, prevSector, isNew) {
     state.assignments = state.assignments || [];

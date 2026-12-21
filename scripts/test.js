@@ -473,6 +473,54 @@ function testAggregatedMatrices() {
   assert(htmlMonthAgg.indexOf('alert-cell') >= 0, 'Monthly aggregated shows alert cells');
 }
 
+async function testSectorCorrectionVsMove() {
+  const iso = function (offset) { const d = new Date(); d.setDate(d.getDate() + offset); return d.toISOString().slice(0, 10); };
+  const sampleData = {
+    members: [
+      { id: 'dir', title: 'Dr.', name: 'Director', sector: 'Direção', category: 'Especialista', role: 'administrador', active: true },
+      { id: 'cat', title: 'Dr.ª', name: 'Catarina Teste', sector: 'Med. 3-B', category: 'Especialista', role: 'membro', active: true },
+      { id: 'mov', title: 'Dr.', name: 'Rui Teste', sector: 'Med. 1-D', category: 'Especialista', role: 'membro', active: true }
+    ],
+    assignments: [
+      { id: 'c1', memberId: 'cat', sectorId: 'Med. 1-A', startDate: iso(-400), endDate: iso(-201) },
+      { id: 'c2', memberId: 'cat', sectorId: 'Med. 3-B', startDate: iso(-200), endDate: null },
+      { id: 'r1', memberId: 'mov', sectorId: 'Med. 1-D', startDate: iso(-300), endDate: null }
+    ],
+    absences: [], internRotations: [], internEvaluations: [], coverageRules: [],
+    settings: { customHolidays: [], alertOnlyWorkingDays: true },
+    demoUserId: 'dir'
+  };
+  const { sandbox } = createAppSandbox({ gpmi_dados_v1: JSON.stringify(sampleData) });
+  const S = sandbox.App.Store;
+  S.init();
+  const base = function (id, sector, change) {
+    const m = S.getMemberById(id);
+    return { id: id, title: m.title, name: m.name, sector: sector, category: m.category, role: m.role, sectorChange: change };
+  };
+  // Correção: a colocação actual passa a Med. 2-B desde o seu início; a anterior (Med. 1-A) fica intacta.
+  await S.saveMember(base('cat', 'Med. 2-B', { mode: 'correction' }));
+  const hc = S.getMemberAssignments('cat');
+  assert.strictEqual(hc.length, 2, 'Correction keeps the number of placements');
+  assert.strictEqual(hc[1].sectorId, 'Med. 2-B', 'Current placement corrected');
+  assert.strictEqual(hc[1].startDate, iso(-200), 'Corrected placement keeps its start date');
+  assert.strictEqual(hc[0].sectorId, 'Med. 1-A', 'Earlier placement untouched');
+  assert.strictEqual(S.getMemberById('cat').sector, 'Med. 2-B', 'Current ward follows the correction');
+  assert.strictEqual(S.getMemberSectorOn(S.getMemberById('cat'), iso(-30)), 'Med. 2-B', 'Past days count in the corrected ward');
+  // Mudança com data passada: até à véspera na enfermaria antiga, depois na nova.
+  await S.saveMember(base('mov', 'Med. 2-D', { mode: 'move', date: iso(-10) }));
+  const hm = S.getMemberAssignments('mov');
+  assert.strictEqual(hm.length, 2, 'Move creates a new placement');
+  assert.strictEqual(hm[0].endDate, iso(-11), 'Previous placement ends the day before');
+  assert.strictEqual(hm[1].sectorId, 'Med. 2-D');
+  assert.strictEqual(S.getMemberById('mov').sector, 'Med. 2-D');
+  assert.strictEqual(S.getMemberSectorOn(S.getMemberById('mov'), iso(-20)), 'Med. 1-D');
+  // Mudança com data anterior ao início da colocação actual é recusada.
+  await assert.rejects(S.saveMember(base('mov', 'Med. 1-A', { mode: 'move', date: iso(-50) })), /posterior ao início/);
+  // Sem escolha (compatibilidade): comporta-se como antes, mudança a partir de hoje.
+  await S.saveMember(base('mov', 'Med. 1-A'));
+  assert.strictEqual(S.getMemberSectorOn(S.getMemberById('mov'), iso(0)), 'Med. 1-A');
+}
+
 async function testMonthlySummaryXlsx() {
   const sampleData = {
     members: [
@@ -1649,6 +1697,7 @@ const tests = [
   ['Calendários features, prefs persistence, and 31-day PDF exports', testCalendarsAndPdfExports],
   ['Monthly Summary XLSX 2nd sheet (Matriz por Pessoa)', testMonthlySummaryXlsx],
   ['Aggregated matrices by Área, Sector and Categoria; annual aggregated matrix (2.15.0)', testAggregatedMatrices],
+  ['Ward change in the form: correction vs move from a date (2.15.1)', testSectorCorrectionVsMove],
   ['iCalendar (.ics) RFC 5545 export', testIcsExport],
   ['Audit log isolation and upcoming alerts panel data', testAuditAndUpcomingAlerts],
   ['About view Windows download buttons', testAboutDownloadButtons],

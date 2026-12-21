@@ -675,7 +675,8 @@
           {
             id: 'd-eq-colocacoes', title: 'Colocações por período',
             blocks: [
-              { t: 'p', x: 'Cada pessoa tem um histórico de colocações (enfermaria e datas), editável na ficha. Quando alguém muda de enfermaria ou de área, os calendários, as análises e as exportações contam-no na enfermaria onde estava em cada dia, e o Coordenador da área anterior continua a ver o período em que a pessoa lá esteve.' }
+              { t: 'p', x: 'Cada pessoa tem um histórico de colocações (enfermaria e datas), editável na ficha. Quando alguém muda de enfermaria ou de área, os calendários, as análises e as exportações contam-no na enfermaria onde estava em cada dia, e o Coordenador da área anterior continua a ver o período em que a pessoa lá esteve.' },
+              { t: 'p', x: 'Ao mudar a enfermaria na ficha (Equipa, Internos ou Alunos), a app pergunta como registar a alteração: **Correção**, quando a enfermaria anterior estava errada (a colocação actual passa a ser a nova enfermaria desde o seu início, e o passado conta logo na enfermaria certa), ou **Mudança**, quando a pessoa passa a outra enfermaria a partir de uma data (até à véspera conta na anterior).' }
             ]
           },
           {
