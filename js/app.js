@@ -1193,7 +1193,7 @@
       tipEl.style.top = Math.round(top) + 'px';
     }
 
-    function scheduleTip(target) {
+    function scheduleTip(target, delayMs) {
       var rich = target.getAttribute('data-rich-tip');
       var text = target.getAttribute('data-tooltip');
       if (!text && !rich) return;
@@ -1214,10 +1214,32 @@
         tipEl.classList.add('visible');
         tipEl.setAttribute('aria-hidden', 'false');
         positionTip(target);
-      }, rich ? 220 : 140);
+      }, typeof delayMs === 'number' ? delayMs : (rich ? 220 : 140));
     }
 
+    // Ecrãs táteis (telemóvel, tablet): não há cursor para «passar por cima».
+    // Um toque num elemento com pop-up abre-o de imediato; um segundo toque no mesmo
+    // elemento, ou um toque noutro sítio, fecha-o. Os eventos de rato que o browser
+    // simula depois do toque são ignorados, para não fecharem logo a janela.
+    var lastTouchAt = 0;
+    document.addEventListener('pointerdown', function (e) {
+      if (!e.pointerType || e.pointerType === 'mouse') return;
+      lastTouchAt = Date.now();
+      var target = e.target && e.target.closest ? e.target.closest('[data-rich-tip]') : null;
+      if (!target) {
+        if (activeTarget) hideTip();
+        return;
+      }
+      if (target === activeTarget && tipEl.classList.contains('visible')) {
+        hideTip();
+        return;
+      }
+      scheduleTip(target, 0);
+    }, true);
+    function recentTouch() { return Date.now() - lastTouchAt < 900; }
+
     document.addEventListener('mouseover', function (e) {
+      if (recentTouch()) return;
       var target = e.target && e.target.closest ? e.target.closest('[data-tooltip],[data-rich-tip]') : null;
       if (!target) {
         if (activeTarget) hideTip();
@@ -1229,7 +1251,7 @@
     });
 
     document.addEventListener('mouseout', function (e) {
-      if (!activeTarget) return;
+      if (!activeTarget || recentTouch()) return;
       var related = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('[data-tooltip],[data-rich-tip]') : null;
       if (related !== activeTarget) {
         hideTip();
@@ -1237,12 +1259,13 @@
     });
 
     document.addEventListener('focusin', function (e) {
+      if (recentTouch()) return;
       var target = e.target && e.target.closest ? e.target.closest('[data-tooltip],[data-rich-tip]') : null;
       if (target) scheduleTip(target);
     });
 
-    document.addEventListener('focusout', hideTip);
-    document.addEventListener('mousedown', hideTip);
+    document.addEventListener('focusout', function () { if (!recentTouch()) hideTip(); });
+    document.addEventListener('mousedown', function () { if (!recentTouch()) hideTip(); });
     document.addEventListener('scroll', hideTip, true);
   }
 

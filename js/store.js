@@ -1157,7 +1157,7 @@
       await saveAssignment({ memberId: member.id, sectorId: member.sector, startDate: member.stayStartDate && member.stayStartDate < start ? member.stayStartDate : addDaysISO(start, -365),
         endDate: addDaysISO(start, -1), notes: 'Colocação anterior' });
     }
-    await saveAssignment({ memberId: member.id, sectorId: change.to, startDate: start, endDate: prevEnd && prevEnd >= start ? prevEnd : null, notes: 'Mudança de enfermaria' });
+    await saveAssignment({ memberId: member.id, sectorId: change.to, startDate: start, endDate: prevEnd && prevEnd >= start ? prevEnd : null, notes: 'Mudança de enfermaria (data indicada na ficha)' });
   }
 
   // Espelha em modo local os gatilhos da base de dados (after_member_sector_change / refresh_member_sector).

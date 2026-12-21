@@ -65,6 +65,7 @@ function createAppSandbox(initialStorage) {
   load('js/holidays.js');
   load('js/seed.js');
   load('js/store.js');
+  load('js/placement-check.js');
   load('js/matrix-model.js');
   load('js/pdf-export.js');
   load('js/xlsx-export.js');
@@ -463,6 +464,13 @@ function testAggregatedMatrices() {
   const tipL = M.cellTipHtml(ym, ym.rows.indexOf(alertRow), 6);
   assert(tipL.indexOf('06/07/2026') >= 0, 'Alert-days tip lists the dates: ' + tipL);
 
+  // Nomes nas exportações (2.17.0): linha «Pessoas» sob as linhas mais finas de Presentes e Ausentes.
+  assert(M.hasNamedPeople(mm), 'Model has named people for an admin');
+  const idxs = M.namesRowIndexes(mm);
+  assert(idxs.length > 0 && idxs.every(function (i) { return ['P', 'A'].indexOf(mm.rows[i].block) >= 0; }), 'Names only under Presentes/Ausentes rows');
+  const absLeaf = idxs.find(function (i) { return mm.rows[i].block === 'A' && /Ana Silva/.test(M.peopleText(mm, i)); });
+  assert(absLeaf !== undefined && /Ana Silva \(5: Férias 5\)/.test(M.peopleText(mm, absLeaf)), 'Absent names text with days and reason: ' + (absLeaf !== undefined ? M.peopleText(mm, absLeaf) : ''));
+
   // Vista: separador anual, clique num mês abre a Matriz Mensal Agregada
   const C = App.Views.Calendars;
   C.setSubView('mensal_resumo');
@@ -533,6 +541,68 @@ async function testSectorCorrectionVsMove() {
   // Sem escolha (compatibilidade): comporta-se como antes, mudança a partir de hoje.
   await S.saveMember(base('mov', 'Med. 1-A'));
   assert.strictEqual(S.getMemberSectorOn(S.getMemberById('mov'), iso(0)), 'Med. 1-A');
+}
+
+async function testPlacementCheck() {
+  const iso = function (offset) { const d = new Date(); d.setDate(d.getDate() + offset); return d.toISOString().slice(0, 10); };
+  const sampleData = {
+    members: [
+      { id: 'dir', title: 'Dr.', name: 'Director', sector: 'Direção', category: 'Especialista', role: 'administrador', active: true },
+      { id: 'auto', title: 'Dr.ª', name: 'Auto Mudança', sector: 'Med. 2-B', category: 'Especialista', role: 'membro', active: true },
+      { id: 'conf', title: 'Dr.', name: 'Mudança Real', sector: 'Med. 2-D', category: 'Especialista', role: 'membro', active: true },
+      { id: 'diff', title: 'Dr.', name: 'Ficha Diferente', sector: 'Med. 1-A', category: 'Especialista', role: 'membro', active: true },
+      { id: 'gap', title: 'Dr.', name: 'Com Intervalo', sector: 'Med. 1-B', category: 'Especialista', role: 'membro', active: true },
+      { id: 'ok', title: 'Dr.', name: 'Tudo Certo', sector: 'Med. 1-C', category: 'Especialista', role: 'membro', active: true }
+    ],
+    assignments: [
+      { id: 'a1', memberId: 'auto', sectorId: 'Med. 3-B', startDate: iso(-300), endDate: iso(-11), notes: 'Colocação inicial' },
+      { id: 'a2', memberId: 'auto', sectorId: 'Med. 2-B', startDate: iso(-10), endDate: null, notes: 'Mudança de enfermaria' },
+      { id: 'b1', memberId: 'conf', sectorId: 'Med. 3-C', startDate: iso(-300), endDate: iso(-6), notes: '' },
+      { id: 'b2', memberId: 'conf', sectorId: 'Med. 2-D', startDate: iso(-5), endDate: null, notes: 'Mudança de enfermaria' },
+      { id: 'd1', memberId: 'diff', sectorId: 'Med. 2-F', startDate: iso(-100), endDate: null, notes: '' },
+      { id: 'g1', memberId: 'gap', sectorId: 'Med. 1-B', startDate: iso(-100), endDate: iso(-50), notes: '' },
+      { id: 'g2', memberId: 'gap', sectorId: 'Med. 1-B', startDate: iso(-40), endDate: null, notes: '' },
+      { id: 'o1', memberId: 'ok', sectorId: 'Med. 1-C', startDate: iso(-100), endDate: null, notes: 'Mudança de enfermaria (data indicada na ficha)' }
+    ],
+    absences: [], internRotations: [], internEvaluations: [], coverageRules: [],
+    settings: { customHolidays: [], alertOnlyWorkingDays: true },
+    demoUserId: 'dir'
+  };
+  const { sandbox } = createAppSandbox({ gpmi_dados_v1: JSON.stringify(sampleData) });
+  const App = sandbox.App;
+  const S = App.Store;
+  S.init();
+  S.getMemberById('diff').sector = 'Med. 1-A'; // simula ficha desfasada do histórico
+  const PC = App.PlacementCheck;
+  const issues = PC.run();
+  const byMember = function (id) { return Array.from(issues.filter(function (i) { return i.member.id === id; }).map(function (i) { return i.type; })); };
+  assert.deepStrictEqual(byMember('auto'), ['por-confirmar'], 'Automatic move flagged for confirmation');
+  assert.deepStrictEqual(byMember('diff'), ['actual-diferente'], 'Ficha vs history mismatch flagged');
+  assert.deepStrictEqual(byMember('gap'), ['intervalo'], 'Gap between placements flagged');
+  assert.deepStrictEqual(byMember('ok'), [], 'Coherent history not flagged');
+
+  // «Foi correção»: o período anterior passa à nova enfermaria e a mudança desaparece.
+  const autoIssue = issues.find(function (i) { return i.member.id === 'auto'; });
+  await PC.treatAsCorrection(autoIssue.assignmentId, autoIssue.prevId);
+  const ha = S.getMemberAssignments('auto');
+  assert.strictEqual(ha.length, 1, 'Correction merges the two placements');
+  assert.strictEqual(ha[0].sectorId, 'Med. 2-B');
+  assert.strictEqual(ha[0].endDate, null);
+  assert.strictEqual(S.getMemberSectorOn(S.getMemberById('auto'), iso(-100)), 'Med. 2-B', 'Past days now count in the corrected ward');
+
+  // «Foi mudança»: fica confirmada e deixa de ser assinalada; o histórico não muda.
+  const confIssue = PC.run().find(function (i) { return i.member.id === 'conf'; });
+  await PC.confirmMove(confIssue.assignmentId);
+  assert.strictEqual(S.getMemberSectorOn(S.getMemberById('conf'), iso(-100)), 'Med. 3-C', 'Confirmed move keeps the earlier ward');
+
+  // Fechar intervalo e acertar ficha.
+  const gapIssue = PC.run().find(function (i) { return i.member.id === 'gap'; });
+  await PC.closeGap(gapIssue.assignmentId, gapIssue.prevId);
+  const diffIssue = PC.run().find(function (i) { return i.member.id === 'diff'; });
+  await PC.syncCurrent(diffIssue.assignmentId);
+  assert.strictEqual(S.getMemberById('diff').sector, 'Med. 2-F', 'Ficha follows the current placement');
+  assert.strictEqual(PC.run().length, 0, 'No issues left after the fixes');
+
 }
 
 async function testMonthlySummaryXlsx() {
@@ -1712,6 +1782,7 @@ const tests = [
   ['Monthly Summary XLSX 2nd sheet (Matriz por Pessoa)', testMonthlySummaryXlsx],
   ['Aggregated matrices by Área, Sector and Categoria; annual aggregated matrix (2.15.0)', testAggregatedMatrices],
   ['Ward change in the form: correction vs move from a date (2.15.1)', testSectorCorrectionVsMove],
+  ['Placement check: flags and fixes incoherent placement histories (2.17.0)', testPlacementCheck],
   ['iCalendar (.ics) RFC 5545 export', testIcsExport],
   ['Audit log isolation and upcoming alerts panel data', testAuditAndUpcomingAlerts],
   ['About view Windows download buttons', testAboutDownloadButtons],

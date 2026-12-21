@@ -192,7 +192,8 @@
       else if (col.status === 'future' || col.status === 'current') hCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF64748B' } };
     });
 
-    model.rows.forEach(function (row) {
+    var namesAt = model.withNames ? App.Matrix.namesRowIndexes(model) : [];
+    model.rows.forEach(function (row, rowI) {
       if (row.type === 'section') {
         var rs = ws.addRow([row.label]);
         ws.mergeCells(rs.number, 1, rs.number, headers.length);
@@ -231,6 +232,18 @@
           if (c.tip) cell.note = c.tip;
         }
       });
+      if (namesAt.indexOf(rowI) >= 0) {
+        var txt = App.Matrix.peopleText(model, rowI);
+        if (txt) {
+          var rn = ws.addRow([App.Matrix.indentLabel({ depth: (row.depth || 0) + 1, label: 'Pessoas: ' + txt })]);
+          ws.mergeCells(rn.number, 1, rn.number, headers.length);
+          var approxCharsPerLine = isYear ? 190 : 230;
+          rn.height = Math.max(16, 13 * Math.ceil(txt.length / approxCharsPerLine) + 4);
+          rn.getCell(1).font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF475569' } };
+          rn.getCell(1).alignment = { vertical: 'top', horizontal: 'left', wrapText: true };
+          rn.getCell(1).border = THIN_BORDER;
+        }
+      }
     });
 
     ws.getColumn(1).width = 42;
@@ -247,7 +260,7 @@
     var numDays = summaryData.days.length;
     var aggModel = (options && options.aggModel) || App.Matrix.buildMonthlyAggregated(summaryData, {});
     var ws = writeAggModelSheet(wb, 'Resumo Mensal', 'Matriz Mensal Agregada - ' + monthLabel,
-      (filtersSummary ? filtersSummary + '  |  ' : '') + 'Agregação: ' + aggModel.levelsLabel + '  |  FTE, sem nomes  |  Média: ' + aggModel.workingDays + ' dias úteis', aggModel);
+      (filtersSummary ? filtersSummary + '  |  ' : '') + 'Agregação: ' + aggModel.levelsLabel + '  |  FTE, ' + (aggModel.withNames ? 'com nomes' : 'sem nomes') + '  |  Média: ' + aggModel.workingDays + ' dias úteis', aggModel);
 
     // Segunda aba: Matriz Mensal por Pessoa (grupos encaixados, como no ecrã)
     var mpOpts = options || {};

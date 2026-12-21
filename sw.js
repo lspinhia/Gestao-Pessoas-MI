@@ -1,7 +1,7 @@
 'use strict';
 
 var CACHE_PREFIX = 'gestao-pessoas-mi-';
-var CACHE_NAME = 'gestao-pessoas-mi-v21';
+var CACHE_NAME = 'gestao-pessoas-mi-v22';
 var PRECACHE_URLS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ var PRECACHE_URLS = [
   './js/supabase-client.js',
   './js/store.js',
   './js/backup.js',
+  './js/placement-check.js',
   './js/charts.js',
   './js/matrix-model.js',
   './js/pdf-export.js',

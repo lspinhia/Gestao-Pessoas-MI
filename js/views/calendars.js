@@ -18,6 +18,7 @@
     monthlyTab: 'nominal', // 'nominal' | 'agregada' | 'anual' (Mensal Resumo)
     aggLevels: ['area', 'sector', 'category'], // níveis das matrizes agregadas (mensal e anual)
     aggCollapsed: {},
+    aggExportNames: false, // incluir nomes nas exportações das matrizes agregadas
     nominalLevels: ['area', 'sector', 'category'], // níveis da Matriz Mensal Nominal
     nominalCollapsed: {},
     dailyLevels: ['category', 'sector', ''], // agrupamento das caixas Presentes/Ausentes da vista Diário
@@ -70,6 +71,7 @@
       if (Array.isArray(parsed.aggLevels)) ui.aggLevels = App.Matrix.sanitizeLevels(parsed.aggLevels);
       if (Array.isArray(parsed.nominalLevels)) ui.nominalLevels = App.Matrix.sanitizeLevels(parsed.nominalLevels);
       if (isPlainObject(parsed.aggCollapsed)) ui.aggCollapsed = sanitizeCollapsedMap(parsed.aggCollapsed);
+      ui.aggExportNames = parsed.aggExportNames === true;
       if (isPlainObject(parsed.nominalCollapsed)) ui.nominalCollapsed = sanitizeCollapsedMap(parsed.nominalCollapsed);
       if (Array.isArray(parsed.dailyLevels) && parsed.dailyLevels.length === 3 && parsed.dailyLevels.every(function (x) { return ['', 'area', 'sector', 'category'].indexOf(x) >= 0; }) && parsed.dailyLevels[0]) {
         ui.dailyLevels = parsed.dailyLevels.slice();
@@ -99,6 +101,7 @@
         monthlyTab: ui.monthlyTab,
         aggLevels: ui.aggLevels,
         aggCollapsed: ui.aggCollapsed,
+        aggExportNames: ui.aggExportNames,
         nominalLevels: ui.nominalLevels,
         nominalCollapsed: ui.nominalCollapsed,
         dailyLevels: ui.dailyLevels,
@@ -866,10 +869,11 @@
       '  <div class="card-header" style="margin-bottom:10px;">' +
       '    <div>' +
       '      <h3 class="card-title">Matriz Mensal Agregada</h3>' +
-      '      <span style="font-size:13px;color:var(--text-muted);">Presentes e ausentes por ' + App.escapeHtml(aggModel.levelsLabel) + ' (passe o cursor sobre um número para ver os nomes; clique num dia para o detalhe diário)</span>' +
+      '      <span style="font-size:13px;color:var(--text-muted);">Presentes e ausentes por ' + App.escapeHtml(aggModel.levelsLabel) + ' (passe o cursor sobre um número, ou toque nele, para ver os nomes; clique num dia para o detalhe diário)</span>' +
       '      <div style="font-size:11.5px;color:var(--text-light);margin-top:2px;"><strong>⚠ Vermelho:</strong> alerta de cobertura mínima na linha exacta da regra (sector, ou sector e categoria) · <strong>• Âmbar:</strong> alerta num subgrupo desta linha · A média considera apenas os ' + aggModel.workingDays + ' dias úteis do mês.</div>' +
       '    </div>' +
       '    <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">' +
+      renderExportNamesToggle(aggModel) +
       '      <button type="button" class="btn btn-secondary btn-sm" id="summary-export-csv">Exportar CSV</button>' +
       '      <button type="button" class="btn btn-secondary btn-sm" id="summary-export-xlsx">Exportar XLSX</button>' +
       '      <button type="button" class="btn btn-primary btn-sm" id="summary-export-pdf">Exportar PDF</button>' +
@@ -1029,6 +1033,18 @@
     return App.Matrix.buildAnnualAggregated(getAnnualSummaryData(year), { levels: ui.aggLevels, collapsed: collapsed });
   }
 
+  // Opção «Incluir nomes» nas exportações: só aparece a quem o perfil deixa ver nomes.
+  function renderExportNamesToggle(model) {
+    if (!App.Matrix.hasNamedPeople(model)) return '';
+    return '<label class="checkbox-label" style="font-size:12.5px;" data-tooltip="Acrescenta, por baixo de cada linha de Presentes e Ausentes, as pessoas contadas no período e os respetivos dias (CSV, XLSX e PDF).">' +
+      '<input type="checkbox" id="agg-export-names"' + (ui.aggExportNames ? ' checked' : '') + '> Incluir nomes nas exportações</label>';
+  }
+
+  function exportModel(model) {
+    if (ui.aggExportNames && App.Matrix.hasNamedPeople(model)) model.withNames = true;
+    return model;
+  }
+
   function renderAnnualSummaryView() {
     var model = buildAnnualModel(ui.aggCollapsed);
     return (
@@ -1038,10 +1054,11 @@
       '  <div class="card-header" style="margin-bottom:10px;">' +
       '    <div>' +
       '      <h3 class="card-title">Matriz Anual Agregada — ' + model.year + '</h3>' +
-      '      <span style="font-size:13px;color:var(--text-muted);">Média diária de presentes e ausentes em cada mês, por ' + App.escapeHtml(model.levelsLabel) + ' (passe o cursor sobre um número para ver os nomes; clique num mês para abrir a Matriz Mensal Agregada)</span>' +
+      '      <span style="font-size:13px;color:var(--text-muted);">Média diária de presentes e ausentes em cada mês, por ' + App.escapeHtml(model.levelsLabel) + ' (passe o cursor sobre um número, ou toque nele, para ver os nomes; clique num mês para abrir a Matriz Mensal Agregada)</span>' +
       '      <div style="font-size:11.5px;color:var(--text-light);margin-top:2px;">Cada mês: média dos seus dias úteis (sem fins-de-semana nem feriados). Média anual: média dos ' + model.workingDays + ' dias úteis do ano. <em>Previsão</em>/<em>em curso</em>: meses futuros, calculados com as ausências já registadas.</div>' +
       '    </div>' +
       '    <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">' +
+      renderExportNamesToggle(model) +
       '      <button type="button" class="btn btn-secondary btn-sm" id="annual-export-csv">Exportar CSV</button>' +
       '      <button type="button" class="btn btn-secondary btn-sm" id="annual-export-xlsx">Exportar XLSX</button>' +
       '      <button type="button" class="btn btn-primary btn-sm" id="annual-export-pdf">Exportar PDF</button>' +
@@ -2157,7 +2174,7 @@
         } else if (tab === 'anual') {
           spec = { key: 'cal-anual-agregada', title: 'PDF — Matriz Anual Agregada', sections: [], extras: [Object.assign({}, screenChoice, { label: 'Grupos recolhidos no ecrã', options: [{ value: 'all', label: 'Mostrar todos os grupos' }, { value: 'screen', label: 'Como no ecrã' }] })] };
           exec = function (cfg) {
-            App.PdfExport.exportAnnualAggregatedPDF(buildAnnualModel(cfg.extras.groups === 'all' ? {} : ui.aggCollapsed), opts);
+            App.PdfExport.exportAnnualAggregatedPDF(exportModel(buildAnnualModel(cfg.extras.groups === 'all' ? {} : ui.aggCollapsed)), opts);
           };
         } else {
           spec = { key: 'cal-mensal-agregada', title: 'PDF — Matriz Mensal Agregada', sections: [
@@ -2168,7 +2185,7 @@
           exec = function (cfg) {
             cfg.sections.nominal = false;
             var sData = getMonthlySummaryData();
-            opts.aggModel = App.Matrix.buildMonthlyAggregated(sData, { levels: ui.aggLevels, collapsed: cfg.extras.groups === 'all' ? {} : ui.aggCollapsed });
+            opts.aggModel = exportModel(App.Matrix.buildMonthlyAggregated(sData, { levels: ui.aggLevels, collapsed: cfg.extras.groups === 'all' ? {} : ui.aggCollapsed }));
             App.PdfExport.exportMonthlySummaryPDF(sData, opts);
           };
         }
@@ -2256,10 +2273,15 @@
         return col.kind === 'day' ? D.formatDatePT(col.iso) : col.label + (col.sub ? ' (' + col.sub + ')' : '');
       })).concat([model.avgLabel]);
       var rows = [];
-      model.rows.forEach(function (row) {
+      var namesAt = model.withNames ? App.Matrix.namesRowIndexes(model) : [];
+      model.rows.forEach(function (row, i) {
         if (row.type === 'section') { rows.push([row.label.toUpperCase()]); return; }
         var label = row.type === 'node' ? App.Matrix.indentLabel(row) : row.label;
         rows.push([label].concat(row.cells.map(function (c) { return c.text + (c.alert === 'red' ? ' (!)' : ''); })).concat([row.avg.text]));
+        if (namesAt.indexOf(i) >= 0) {
+          var txt = App.Matrix.peopleText(model, i);
+          if (txt) rows.push([App.Matrix.indentLabel({ depth: (row.depth || 0) + 1, label: 'Pessoas: ' + txt })]);
+        }
       });
       return { headers: headers, rows: rows };
     }
@@ -2268,7 +2290,7 @@
     if (sumExportBtn) {
       sumExportBtn.addEventListener('click', function () {
         var sData = getMonthlySummaryData();
-        var csv = aggModelCsv(App.Matrix.buildMonthlyAggregated(sData, { levels: ui.aggLevels, collapsed: ui.aggCollapsed }));
+        var csv = aggModelCsv(exportModel(App.Matrix.buildMonthlyAggregated(sData, { levels: ui.aggLevels, collapsed: ui.aggCollapsed })));
         App.Store.exportCSV('matriz_agregada_' + sData.year + '_' + D.pad2(sData.month + 1) + '.csv', csv.headers, csv.rows);
         App.UI.toast('Matriz mensal agregada exportada para CSV.', 'success');
       });
@@ -2280,7 +2302,7 @@
         try {
           var sData = getMonthlySummaryData();
           await App.XlsxExport.exportMonthlySummaryXLSX(sData, filtersSummaryText(), {
-            aggModel: App.Matrix.buildMonthlyAggregated(sData, { levels: ui.aggLevels, collapsed: ui.aggCollapsed }),
+            aggModel: exportModel(App.Matrix.buildMonthlyAggregated(sData, { levels: ui.aggLevels, collapsed: ui.aggCollapsed })),
             filters: getActiveFilterObj(),
             reason: ui.filters.reason,
             includePending: ui.filters.includePending,
@@ -2300,10 +2322,18 @@
     var anPdfBtn = container.querySelector('#annual-export-pdf');
     if (anPdfBtn) anPdfBtn.addEventListener('click', function () { runCurrentViewPDF('anual'); });
 
+    var namesChk = container.querySelector('#agg-export-names');
+    if (namesChk) {
+      namesChk.addEventListener('change', function () {
+        ui.aggExportNames = !!namesChk.checked;
+        saveCalendarPrefs();
+      });
+    }
+
     var anCsvBtn = container.querySelector('#annual-export-csv');
     if (anCsvBtn) {
       anCsvBtn.addEventListener('click', function () {
-        var model = buildAnnualModel(ui.aggCollapsed);
+        var model = exportModel(buildAnnualModel(ui.aggCollapsed));
         var csv = aggModelCsv(model);
         App.Store.exportCSV('matriz_anual_agregada_' + model.year + '.csv', csv.headers, csv.rows);
         App.UI.toast('Matriz anual agregada exportada para CSV.', 'success');
@@ -2313,7 +2343,7 @@
     if (anXlsxBtn) {
       anXlsxBtn.addEventListener('click', async function () {
         try {
-          await App.XlsxExport.exportAnnualAggregatedXLSX(buildAnnualModel(ui.aggCollapsed), filtersSummaryText());
+          await App.XlsxExport.exportAnnualAggregatedXLSX(exportModel(buildAnnualModel(ui.aggCollapsed)), filtersSummaryText());
           App.UI.toast('Matriz anual agregada exportada para XLSX.', 'success');
         } catch (err) {
           App.UI.toast('Erro ao exportar XLSX: ' + err.message, 'error');

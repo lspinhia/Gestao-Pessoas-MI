@@ -469,6 +469,50 @@
     }
   }
 
+  // Nomes nas exportações (v2.17.0): por baixo das linhas mais finas visíveis dos blocos Presentes e
+  // Ausentes, a lista das pessoas contadas no período (mês ou ano) com os dias de cada uma.
+  function hasNamedPeople(model) {
+    return (model.rows || []).some(function (row) {
+      var map = row.people ? row.people[model.columns.length] : null;
+      return map && Object.keys(map).some(function (k) { return !map[k].anon; });
+    });
+  }
+
+  function namesRowIndexes(model) {
+    var out = [];
+    var rows = model.rows || [];
+    rows.forEach(function (row, i) {
+      if (row.type !== 'node' || (row.block !== 'P' && row.block !== 'A')) return;
+      var next = rows[i + 1];
+      var hasVisibleChild = next && next.type === 'node' && (next.depth || 0) > (row.depth || 0);
+      if (!hasVisibleChild) out.push(i);
+    });
+    return out;
+  }
+
+  function peopleText(model, rowIdx) {
+    var row = model.rows[rowIdx];
+    if (!row || !row.people) return '';
+    var map = row.people[model.columns.length];
+    if (!map) return '';
+    var f = row.block === 'P' ? 'p' : row.block === 'A' ? 'a' : 't';
+    var people = Object.keys(map).map(function (k) { return map[k]; });
+    var anon = people.filter(function (e) { return e.anon && e[f] > 0; })[0];
+    function days(v) { return D.formatNumberPT(Math.round(v * 10) / 10); }
+    var list = people.filter(function (e) { return !e.anon && e[f] > 0; }).sort(function (x, y) {
+      return (y[f] - x[f]) || String(x.name).localeCompare(String(y.name), 'pt');
+    }).map(function (e) {
+      var t = e.name + ' (' + days(e[f]);
+      if (f === 'a') {
+        var rs = Object.keys(e.reasons || {});
+        if (rs.length) t += ': ' + rs.map(function (k) { return k + ' ' + days(e.reasons[k]); }).join(', ');
+      }
+      return t + ')';
+    });
+    if (anon) list.push('+ ' + days(anon[f]) + ' dias-pessoa sem nome visível');
+    return list.join('; ');
+  }
+
   // Texto com recuo para exportações (CSV/XLSX/PDF).
   function indentLabel(row) {
     var pad = '';
@@ -485,6 +529,9 @@
     levelsLabel: levelsLabel,
     groupDef: groupDef,
     alertMatch: alertMatch,
+    hasNamedPeople: hasNamedPeople,
+    namesRowIndexes: namesRowIndexes,
+    peopleText: peopleText,
     buildAggregated: buildAggregated,
     buildMonthlyAggregated: buildMonthlyAggregated,
     buildAnnualAggregated: buildAnnualAggregated,

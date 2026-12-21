@@ -558,7 +558,8 @@
     // Um bloco por secção (Presentes, Ausentes, Efetivo, % Presença), cada um a começar numa página nova.
     // A linha de dias com alerta (matriz anual) fica junto da % Presença.
     var groups = [];
-    model.rows.forEach(function (row) {
+    var namesAt = model.withNames ? App.Matrix.namesRowIndexes(model) : [];
+    model.rows.forEach(function (row, rowI) {
       if (row.type === 'section') {
         if (row.block !== 'L' || !groups.length) groups.push({ body: [], meta: [] });
         var gS = groups[groups.length - 1];
@@ -574,6 +575,13 @@
         return safePdfText(c.text) + (c.alert === 'red' && !isYear ? '!' : '');
       })).concat([safePdfText(row.avg.text)]));
       g.meta.push({ type: row.type, depth: row.depth || 0, cells: row.cells });
+      if (namesAt.indexOf(rowI) >= 0) {
+        var txt = App.Matrix.peopleText(model, rowI);
+        if (txt) {
+          g.body.push([{ content: safePdfText(App.Matrix.indentLabel({ depth: (row.depth || 0) + 1, label: 'Pessoas: ' + txt })), colSpan: nCols + 2 }]);
+          g.meta.push({ type: 'names' });
+        }
+      }
     });
 
     var colStyles = { 0: { halign: 'left', minCellWidth: isYear ? 60 : 46, cellPadding: { top: 1.0, right: 1.0, bottom: 1.0, left: 1.0 } } };
@@ -608,6 +616,13 @@
           return;
         }
         var rm = rowMeta[data.row.index];
+        if (rm.type === 'names') {
+          data.cell.styles.fontStyle = 'italic';
+          data.cell.styles.textColor = [71, 85, 105];
+          data.cell.styles.halign = 'left';
+          data.cell.styles.fontSize = isYear ? 6.5 : 5.5;
+          return;
+        }
         if (rm.type === 'section') {
           data.cell.styles.fillColor = [226, 232, 240];
           data.cell.styles.fontStyle = 'bold';
@@ -836,7 +851,7 @@
     stampHeaderAndFooter(
       doc,
       (onlyNominal ? 'Matriz Mensal Nominal - ' : onlyAgg ? 'Matriz Mensal Agregada - ' : 'Resumo Mensal - ') + monthLabel,
-      onlyNominal ? 'Ausências por pessoa e por dia' : onlyAgg ? safePdfText('Presentes e ausentes por ' + aggModel.levelsLabel.replace(/ › /g, ' > ') + ' (FTE), sem nomes') : 'Matriz Mensal Agregada (FTE) e Matriz Mensal Nominal',
+      onlyNominal ? 'Ausências por pessoa e por dia' : onlyAgg ? safePdfText('Presentes e ausentes por ' + aggModel.levelsLabel.replace(/ › /g, ' > ') + ' (FTE), ' + (aggModel.withNames ? 'com nomes' : 'sem nomes')) : 'Matriz Mensal Agregada (FTE) e Matriz Mensal Nominal',
       formatFiltersSummary(options)
     );
     doc.save((onlyNominal ? 'matriz_nominal_' : onlyAgg ? 'matriz_agregada_' : 'resumo_mensal_') + summaryData.year + '_' + D.pad2(summaryData.month + 1) + '.pdf');
@@ -856,7 +871,7 @@
     stampHeaderAndFooter(
       doc,
       'Matriz Anual Agregada - ' + model.year,
-      safePdfText('Média mensal de presentes e ausentes por ' + model.levelsLabel.replace(/ › /g, ' > ') + ' (FTE), sem nomes'),
+      safePdfText('Média mensal de presentes e ausentes por ' + model.levelsLabel.replace(/ › /g, ' > ') + ' (FTE), ' + (model.withNames ? 'com nomes' : 'sem nomes')),
       formatFiltersSummary(options)
     );
     doc.save('matriz_anual_agregada_' + model.year + '.pdf');

@@ -3254,3 +3254,6 @@ mark.mn-hit { background: #fde68a; color: #111827; border-radius: 3px; padding: 
 :root[data-theme="dark"] .app-tooltip .rt-muted { color: #94a3b8; }
 :root[data-theme="dark"] .app-tooltip .rt-alert { color: #fca5a5; }
 .summary-matrix td[data-rich-tip] { cursor: help; }
+
+/* Verificação de colocações (v2.17.0) */
+.pc-actions .btn + .btn { margin-left: 4px; }

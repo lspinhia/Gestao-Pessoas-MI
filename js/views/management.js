@@ -864,12 +864,14 @@
     }).join('');
 
     var orgHtml = orgCardHtml();
+    var checkHtml = placementCheckHtml();
     var tabs = [
       { id: 'aparencia', label: 'Aparência' },
       { id: 'cobertura', label: 'Regras de Cobertura' },
       orgHtml ? { id: 'organizacao', label: 'Áreas e Enfermarias' } : null,
       { id: 'feriados', label: 'Feriados' },
-      { id: 'dados', label: 'Cloud e Cópias de Segurança' }
+      { id: 'dados', label: 'Cloud e Cópias de Segurança' },
+      checkHtml ? { id: 'verificacao', label: 'Verificação de Colocações' + (lastCheckCount ? ' (' + lastCheckCount + ')' : '') } : null
     ].filter(Boolean);
     if (!tabs.some(function (t) { return t.id === settingsSubTab; })) settingsSubTab = 'aparencia';
     function pane(id) {
@@ -914,6 +916,7 @@
       '  </div>' +
       '</section>' +
       (orgHtml ? pane('organizacao') + orgHtml + '</section>' : '') +
+      (checkHtml ? pane('verificacao') + checkHtml + '</section>' : '') +
 
       pane('dados') +
       '  <div class="card">' +
@@ -961,6 +964,84 @@
       '</section>' +
       '</div>'
     );
+  }
+
+  // Verificação de colocações (só Administradores): incoerências entre o histórico e a enfermaria actual.
+  var lastCheckCount = 0;
+  function placementCheckHtml() {
+    lastCheckCount = 0;
+    if (!App.PlacementCheck || !App.Store.Permissions.isAdmin()) return '';
+    var issues = App.PlacementCheck.run();
+    lastCheckCount = issues.length;
+    var T = App.PlacementCheck.TYPES;
+    var intro = '<p style="margin:0 0 12px;color:var(--text-muted);font-size:13px;">Compara o histórico de colocações de cada pessoa activa com a enfermaria indicada na ficha. ' +
+      'Estas incoerências mudam a área ou a enfermaria em que a pessoa é contada nas matrizes e nos totais de cada dia.</p>';
+    if (!issues.length) {
+      return '<div class="card"><div class="card-header"><h3 class="card-title">Verificação de Colocações</h3><span class="badge badge-status-aprovada">Sem incoerências</span></div>' +
+        intro + '<p style="margin:0;">Todas as colocações estão coerentes.</p></div>';
+    }
+    var groups = {};
+    issues.forEach(function (it) { (groups[it.type] = groups[it.type] || []).push(it); });
+    var body = Object.keys(groups).sort(function (a, b) { return T[a].order - T[b].order; }).map(function (type) {
+      var meta = T[type];
+      var rows = groups[type].map(function (it) {
+        var m = it.member;
+        var ids = 'data-pc-a="' + App.escapeHtml(it.assignmentId || '') + '" data-pc-p="' + App.escapeHtml(it.prevId || '') + '"';
+        var actions = '';
+        if (it.fix === 'confirmar') {
+          actions += '<button type="button" class="btn btn-secondary btn-xs" data-pc-fix="confirmar" ' + ids + ' data-tooltip="Foi uma mudança real: fica registada como confirmada.">Foi mudança</button>' +
+            '<button type="button" class="btn btn-secondary btn-xs" data-pc-fix="corrigir" ' + ids + ' data-tooltip="A pessoa esteve sempre na nova enfermaria: o período anterior passa para a nova enfermaria.">Foi correção</button>';
+        } else if (it.fix === 'fechar-intervalo') {
+          actions += '<button type="button" class="btn btn-secondary btn-xs" data-pc-fix="fechar" ' + ids + ' data-tooltip="Prolonga a colocação anterior até à véspera da seguinte.">Fechar intervalo</button>';
+        } else if (it.fix === 'acertar-actual') {
+          actions += '<button type="button" class="btn btn-secondary btn-xs" data-pc-fix="acertar" ' + ids + ' data-tooltip="A ficha passa a indicar a enfermaria da colocação em vigor hoje.">Acertar ficha</button>';
+        }
+        actions += '<button type="button" class="btn btn-ghost btn-xs" data-pc-open="' + App.escapeHtml(m.id) + '">Abrir ficha</button>';
+        return '<tr><td>' + App.escapeHtml(App.formatMemberName(m)) + '<div style="font-size:11.5px;color:var(--text-muted);">' + App.escapeHtml(App.getCategoryMeta(m.category).label || m.category || '') + '</div></td>' +
+          '<td>' + App.escapeHtml(it.text) + '</td><td class="pc-actions" style="white-space:nowrap;">' + actions + '</td></tr>';
+      }).join('');
+      return '<h4 class="rules-subtitle"><span class="badge ' + (meta.level === 'error' ? 'badge-status-rejeitada' : 'badge-status-pendente') + '">' + groups[type].length + '</span> ' +
+        App.escapeHtml(meta.label) + '</h4><p style="margin:0 0 6px;color:var(--text-muted);font-size:12.5px;">' + App.escapeHtml(meta.help) + '</p>' +
+        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Pessoa</th><th>Situação</th><th>Ação</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    }).join('');
+    return '<div class="card" id="placement-check"><div class="card-header"><h3 class="card-title">Verificação de Colocações</h3><span class="badge badge-status-pendente">' +
+      issues.length + ' a rever</span></div>' + intro + body + '</div>';
+  }
+
+  function bindPlacementCheck(container, rerender) {
+    container.querySelectorAll('[data-pc-open]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var m = App.Store.getMemberById(btn.getAttribute('data-pc-open'));
+        if (!m) return;
+        if (App.isInternMember && App.isInternMember(m)) App.Modals.openInternModal(m.id);
+        else if (App.isStudentCategory(m.category)) App.Modals.openStudentModal(m.id);
+        else App.Modals.openMemberModal(m.id);
+      });
+    });
+    container.querySelectorAll('[data-pc-fix]').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        var kind = btn.getAttribute('data-pc-fix');
+        var a = btn.getAttribute('data-pc-a');
+        var p = btn.getAttribute('data-pc-p');
+        if (kind === 'corrigir') {
+          var ok = await App.Modals.openConfirmModal({ title: 'Tratar como correção',
+            message: 'A pessoa passa a contar na nova enfermaria também no período anterior a esta mudança. Continuar?', confirmLabel: 'Corrigir' });
+          if (!ok) return;
+        }
+        btn.disabled = true;
+        try {
+          if (kind === 'confirmar') await App.PlacementCheck.confirmMove(a);
+          else if (kind === 'corrigir') await App.PlacementCheck.treatAsCorrection(a, p);
+          else if (kind === 'fechar') await App.PlacementCheck.closeGap(a, p);
+          else if (kind === 'acertar') await App.PlacementCheck.syncCurrent(a);
+          App.UI.toast('Colocação actualizada.', 'success');
+          if (rerender) rerender();
+        } catch (err) {
+          btn.disabled = false;
+          App.UI.toast(err.message, 'error');
+        }
+      });
+    });
   }
 
   function formatBackupDate(iso) {
@@ -1430,6 +1511,7 @@
 
   function bindSettings(container, rerender) {
     bindOrgCard(container);
+    bindPlacementCheck(container, rerender);
     container.querySelectorAll('[data-settings-tab]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         settingsSubTab = btn.getAttribute('data-settings-tab');
