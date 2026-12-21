@@ -555,21 +555,25 @@
     var head = [(model.levelsLabel + ' / Indicador')].concat(cols.map(function (col) {
       return col.label + '\n' + (isYear ? (col.sub || '') : col.sub);
     })).concat([isYear ? 'Média anual' : 'Méd. d.ú.']);
-    var body = [];
-    var rowMeta = [];
+    // Um bloco por secção (Presentes, Ausentes, Efetivo, % Presença), cada um a começar numa página nova.
+    // A linha de dias com alerta (matriz anual) fica junto da % Presença.
+    var groups = [];
     model.rows.forEach(function (row) {
       if (row.type === 'section') {
-        body.push([{ content: safePdfText(row.label.toUpperCase()), colSpan: nCols + 2 }]);
-        rowMeta.push({ type: 'section' });
+        if (row.block !== 'L' || !groups.length) groups.push({ body: [], meta: [] });
+        var gS = groups[groups.length - 1];
+        gS.body.push([{ content: safePdfText(row.label.toUpperCase()), colSpan: nCols + 2 }]);
+        gS.meta.push({ type: 'section' });
         return;
       }
+      var g = groups[groups.length - 1];
       var label = row.type === 'node'
         ? App.Matrix.indentLabel(row) + (row.collapsible && row.collapsed ? ' (+)' : '')
         : row.label;
-      body.push([safePdfText(label)].concat(row.cells.map(function (c) {
+      g.body.push([safePdfText(label)].concat(row.cells.map(function (c) {
         return safePdfText(c.text) + (c.alert === 'red' && !isYear ? '!' : '');
       })).concat([safePdfText(row.avg.text)]));
-      rowMeta.push({ type: row.type, depth: row.depth || 0, cells: row.cells });
+      g.meta.push({ type: row.type, depth: row.depth || 0, cells: row.cells });
     });
 
     var colStyles = { 0: { halign: 'left', minCellWidth: isYear ? 60 : 46, cellPadding: { top: 1.0, right: 1.0, bottom: 1.0, left: 1.0 } } };
@@ -577,10 +581,13 @@
     colStyles[nCols + 1] = { halign: 'right', cellWidth: isYear ? 20 : 11, fontStyle: 'bold' };
     var fs = isYear ? 7 : 5.5;
 
-    doc.autoTable(Object.assign(baseTableOptions(startY), {
+    groups.forEach(function (grp, gi) {
+    if (gi > 0) doc.addPage();
+    var rowMeta = grp.meta;
+    doc.autoTable(Object.assign(baseTableOptions(gi > 0 ? 28 : startY), {
       margin: { top: 28, right: 8, bottom: 14, left: 8 },
       head: [head],
-      body: body,
+      body: grp.body,
       styles: {
         font: 'helvetica',
         fontSize: fs,
@@ -630,6 +637,7 @@
         }
       }
     }));
+    });
   }
 
   function exportMonthlySummaryPDF(summaryData, options) {

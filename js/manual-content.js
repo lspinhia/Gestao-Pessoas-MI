@@ -211,7 +211,7 @@
               { t: 'table', head: ['Vista', 'Para que serve'], rows: [
                 ['[[Anual]]', 'O ano inteiro de relance: mapa de 12 meses e linha temporal por pessoa.'],
                 ['[[Mensal]]', 'Grelha do mês, com presentes/ausentes por dia e feriados.'],
-                ['[[Mensal (Resumo)]]', 'Matriz pessoas × dias, matriz agregada mensal e matriz agregada anual (por Área, Sector e Categoria), com alertas de cobertura.'],
+                ['[[Mensal (Resumo)]]', 'Matriz pessoas × dias, matriz agregada mensal e matriz agregada anual (por Área, Sector e Categoria), com alertas de cobertura; passe o cursor sobre um número para ver os nomes.'],
                 ['[[Semanal]]', 'Pessoas × dias da semana, agrupadas por enfermaria ou categoria.'],
                 ['[[Diário]]', 'Quem está presente e quem está ausente num dia (incluindo meios-dias).'],
                 ['[[Lista]]', 'Tabela pesquisável de ausências, exportável para Excel, PDF e Outlook (.ics).']
@@ -546,9 +546,10 @@
               { t: 'fig', src: 'calendario-resumo.jpg', cap: 'Mensal (Resumo): matriz nominal agrupada.' },
               { t: 'list', items: [
                 '**Matriz Mensal Nominal:** pessoas × dias, agrupadas até três níveis à escolha (por omissão Área › Sector › Categoria; o 2.º e o 3.º podem ficar em «nenhum»). Clique num grupo para o recolher ou expandir, ou use os botões de cada nível e de «Tudo».',
-                '**Matriz Mensal Agregada:** presentes, ausentes, efetivo e % de presença em FTE, sem nomes, com os mesmos três níveis de agregação e subtotais em cada nível. Os grupos recolhem-se com a seta ▸/▾ ou pelos botões de nível. Alertas de cobertura mínima: a vermelho (⚠) na linha exata da regra (sector, ou sector e categoria) e a âmbar (•) nos subtotais acima dela. A coluna final é a média dos dias úteis do mês.',
+                '**Matriz Mensal Agregada:** presentes, ausentes, efetivo e % de presença em FTE, com os mesmos três níveis de agregação e subtotais em cada nível. Os grupos recolhem-se com a seta ▸/▾ ou pelos botões de nível. Alertas de cobertura mínima: a vermelho (⚠) na linha exata da regra (sector, ou sector e categoria) e a âmbar (•) nos subtotais acima dela. A coluna final é a média dos dias úteis do mês.',
                 '**Matriz Anual Agregada:** as mesmas linhas e níveis, com os 12 meses em colunas. Cada valor é a média diária do mês, calculada só com os dias úteis (sem fins de semana nem feriados); a última coluna é a média de todos os dias úteis do ano. Os meses futuros, e o mês em curso, aparecem em itálico com a indicação «previsão»/«em curso», porque contam apenas as ausências já registadas. A linha «Dias com alerta» mostra quantos dias de cada mês tiveram alerta de cobertura. Clique num mês para abrir a Matriz Mensal Agregada desse mês; «Anterior»/«Seguinte» mudam de ano.',
-                'As três matrizes partilham os filtros do cimo da página. Cada aba exporta para CSV, XLSX e PDF, tal como está no ecrã (grupos recolhidos incluídos; no PDF pode escolher mostrar tudo).'
+                '**Nomes por trás dos números:** nas duas matrizes agregadas, passe o cursor sobre um número para ver, numa janela, as pessoas que ele conta. Num dia, aparecem os nomes (com «manhã»/«tarde» nos meios-dias e o motivo nas ausências); num mês ou numa média, cada nome traz entre parênteses o número de dias contados. Na linha «Dias com alerta», a janela lista as datas. A janela respeita o perfil de quem consulta: quem não pode ver nomes vê apenas o número de pessoas.',
+                'As três matrizes partilham os filtros do cimo da página. Cada aba exporta para CSV, XLSX e PDF, tal como está no ecrã (grupos recolhidos incluídos; no PDF pode escolher mostrar tudo). As exportações não incluem nomes. No PDF das matrizes agregadas, cada bloco (Presentes, Ausentes, Efetivo no Período e % Presença) começa numa página nova.'
               ] },
               { t: 'fig', src: 'calendario-agregada.jpg', cap: 'Matriz Mensal Agregada por Área › Sector › Categoria (sectores recolhidos).' },
               { t: 'fig', src: 'calendario-anual-agregada.jpg', cap: 'Matriz Anual Agregada: média dos dias úteis de cada mês.' }

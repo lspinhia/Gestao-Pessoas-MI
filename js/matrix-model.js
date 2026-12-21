@@ -148,14 +148,37 @@
     var collapsed = opts.collapsed || {};
     var ord = orders();
 
+    var columns = opts.columns;
+    var avgIdxs = opts.avgIdxs || [];
+    // Cada dia contribui para as colunas onde entra (e para a coluna final), para os pop-ups com nomes.
+    var nB = columns.length + 1;
+    var snapBuckets = [];
+    for (var sb = 0; sb < n; sb++) snapBuckets.push([]);
+    columns.forEach(function (col, ci) { col.idxs.forEach(function (i) { snapBuckets[i].push(ci); }); });
+    avgIdxs.forEach(function (i) { snapBuckets[i].push(nB - 1); });
+
     function newAcc() { return { p: new Float64Array(n), a: new Float64Array(n), t: new Float64Array(n) }; }
-    var root = { key: '', depth: -1, children: {}, acc: newAcc(), c: {} };
+    function newPeople() { var arr = []; for (var b = 0; b < nB; b++) arr.push({}); return arr; }
+    function addPerson(node, mr, si) {
+      var bks = snapBuckets[si];
+      if (!bks.length) return;
+      var key = mr.id || '__anon';
+      for (var b = 0; b < bks.length; b++) {
+        var map = node.people[bks[b]];
+        var e = map[key] || (map[key] = { name: mr.name, anon: !mr.id, p: 0, a: 0, t: 0, reasons: {}, period: '' });
+        e.p += mr.present; e.a += mr.absent; e.t += 1;
+        if (mr.absent > 0 && mr.reason) e.reasons[mr.reason] = (e.reasons[mr.reason] || 0) + mr.absent;
+        if (mr.period) e.period = mr.period;
+      }
+    }
+    var root = { key: '', depth: -1, children: {}, acc: newAcc(), c: {}, people: newPeople() };
 
     snaps.forEach(function (sn, si) {
       var rowsArr = sn.memberRows || [];
       for (var r = 0; r < rowsArr.length; r++) {
         var mr = rowsArr[r];
         root.acc.p[si] += mr.present; root.acc.a[si] += mr.absent; root.acc.t[si] += 1;
+        addPerson(root, mr, si);
         var node = root;
         for (var l = 0; l < levels.length; l++) {
           var def = groupDef(levels[l], mr.sector, mr.category, ord);
@@ -163,16 +186,14 @@
           if (!child) {
             var c = Object.assign({}, node.c);
             c[def.kind] = def.id;
-            child = node.children[def.id] = { key: nodeKey(node.key, def.kind, def.id), depth: l, def: def, children: {}, acc: newAcc(), c: c };
+            child = node.children[def.id] = { key: nodeKey(node.key, def.kind, def.id), depth: l, def: def, children: {}, acc: newAcc(), c: c, people: newPeople() };
           }
           child.acc.p[si] += mr.present; child.acc.a[si] += mr.absent; child.acc.t[si] += 1;
+          addPerson(child, mr, si);
           node = child;
         }
       }
     });
-
-    var columns = opts.columns;
-    var avgIdxs = opts.avgIdxs || [];
 
     function mean(arr, idxs) {
       if (!idxs.length) return null;
@@ -243,14 +264,14 @@
             type: 'node', block: blk.id, key: child.key, depth: child.depth, kind: child.def.kind,
             groupId: child.def.id, label: child.def.label, color: child.def.color, bg: child.def.bg,
             collapsible: !isLeafLevel, collapsed: isCollapsed, fmt: blk.fmt,
-            cells: vals.cells, avg: vals.avg
+            cells: vals.cells, avg: vals.avg, people: child.people
           });
           if (!isCollapsed) walk(child);
           else if (bIdx === 0) (function collect(nd) { sortChildren(nd).forEach(function (cc) { if (cc.depth < levels.length) levelKeys[cc.depth].push(cc.key); collect(cc); }); })(child);
         });
       })(root);
       var tv = cellsFor(root.acc, blk.metric, blk.fmt, null, blk.alerts);
-      rows.push({ type: 'total', block: blk.id, label: blk.total, fmt: blk.fmt, cells: tv.cells, avg: tv.avg });
+      rows.push({ type: 'total', block: blk.id, label: blk.total, fmt: blk.fmt, cells: tv.cells, avg: tv.avg, people: root.people });
     });
 
     if (opts.alertDaysRow) {
@@ -260,7 +281,9 @@
         var cnt = 0;
         col.dayIdxs.forEach(function (i) { if ((snaps[i].coverageAlerts || []).length) cnt += 1; });
         totalAlertDays += cnt;
-        return { v: cnt, text: String(cnt), alert: cnt > 0 ? 'red' : null };
+        var dates = [];
+        col.dayIdxs.forEach(function (i) { if ((snaps[i].coverageAlerts || []).length) dates.push({ iso: snaps[i].date, alerts: snaps[i].coverageAlerts.map(alertText) }); });
+        return { v: cnt, text: String(cnt), alert: cnt > 0 ? 'red' : null, alertDates: dates };
       });
       rows.push({ type: 'total', block: 'L', label: 'Dias com alerta', fmt: 'int', cells: alCells, avg: { v: totalAlertDays, text: String(totalAlertDays) + ' (total)' } });
     }
@@ -361,6 +384,91 @@
     return { kind: 'nominal', levels: levels, levelsLabel: levelsLabel(levels), rows: rows, levelKeys: levelKeys };
   }
 
+  // ---------------------------------------------------------------------------
+  // Pop-up com os nomes por detrás de um número da matriz agregada.
+  function esc(x) { return App.escapeHtml(String(x == null ? '' : x)); }
+  var MAX_NAMES = 40;
+
+  function cellTipHtml(model, rowIdx, colIdx) {
+    var row = model.rows[rowIdx];
+    if (!row || row.type === 'section') return '';
+    var isAvg = colIdx === 'avg';
+    var col = isAvg ? null : model.columns[Number(colIdx)];
+    var cell = isAvg ? row.avg : row.cells[Number(colIdx)];
+    if (!cell) return '';
+    var isYear = model.period === 'year';
+    var single = col && col.kind === 'day';
+    var where = isAvg
+      ? (isYear ? 'Ano ' + model.year + ' · média de ' + model.workingDays + ' dias úteis' : 'Mês · média de ' + model.workingDays + ' dias úteis')
+      : (single ? D.formatDatePT(col.iso) + (col.holiday ? ' (' + col.holiday.name + ')' : '') : col.title);
+    var BLOCK = { P: 'Presentes (FTE)', A: 'Ausentes (FTE)', E: 'Efetivo no Período', R: '% Presença', L: 'Dias com alerta de cobertura' };
+    var head = '<div class="rt-title">' + esc(row.type === 'total' ? row.label : row.label + ' · ' + (BLOCK[row.block] || '')) + ': ' + esc(cell.text) + '</div>' +
+      '<div class="rt-sub">' + esc(where) + '</div>' +
+      (cell.tip ? '<div class="rt-alert">⚠ ' + esc(cell.tip) + '</div>' : '');
+
+    if (row.block === 'L') {
+      var dates = cell.alertDates || [];
+      if (isAvg) dates = [];
+      if (!dates.length) return head + (isAvg ? '' : '<div class="rt-foot">Sem alertas neste mês.</div>');
+      return head + '<ul class="rt-list">' + dates.map(function (d) {
+        return '<li><strong>' + esc(D.formatDatePT(d.iso)) + '</strong>: ' + esc(d.alerts.join('; ')) + '</li>';
+      }).join('') + '</ul>';
+    }
+
+    var bucket = isAvg ? model.columns.length : Number(colIdx);
+    var map = row.people ? row.people[bucket] : null;
+    if (!map) return head;
+    var people = Object.keys(map).map(function (k) { return map[k]; });
+    var named = people.filter(function (e) { return !e.anon; });
+    var anon = people.filter(function (e) { return e.anon; })[0];
+    var nDays = single ? 1 : (isAvg ? model.workingDays : (col.workingDays || col.idxs.length));
+    function days(v) { return D.formatNumberPT(Math.round(v * 10) / 10); }
+
+    if (row.block === 'R') {
+      var p = 0, t = 0;
+      people.forEach(function (e) { p += e.p; t += e.t; });
+      var absent = named.filter(function (e) { return e.a > 0; });
+      return head + '<div class="rt-sub">' + (single ? 'Presentes ' + days(p) + ' de ' + t + ' pessoas.' : 'Dias-pessoa presentes: ' + days(p) + ' de ' + days(t) + '.') + '</div>' +
+        (absent.length ? '<div class="rt-sub">Ausências que reduzem a presença:</div>' + listHtml(absent, 'A') : '');
+    }
+
+    var field = row.block === 'P' ? 'p' : row.block === 'A' ? 'a' : 't';
+    var list = named.filter(function (e) { return e[field] > 0; });
+    if (!list.length && !(anon && anon[field] > 0)) {
+      return head + '<div class="rt-foot">' + (row.block === 'A' ? 'Sem ausências.' : 'Sem pessoas.') + '</div>';
+    }
+    return head + listHtml(list, row.block) +
+      (anon && anon[field] > 0 ? '<div class="rt-foot">' + (single ? days(anon[field]) + ' (FTE) de pessoas sem nome visível no seu perfil.' : days(anon[field]) + ' dias-pessoa de pessoas sem nome visível no seu perfil.') + '</div>' : '') +
+      (!single ? '<div class="rt-foot">Entre parênteses: dias ' + (row.block === 'P' ? 'presentes' : row.block === 'A' ? 'de ausência' : 'colocados') + ' em ' + nDays + ' dias úteis' + (row.block === 'E' ? '' : ' (meio-dia = 0,5)') + '.</div>' : '');
+
+    function listHtml(arr, block) {
+      var f = block === 'P' ? 'p' : block === 'A' ? 'a' : 't';
+      var sorted = arr.slice().sort(function (x, y) {
+        return single ? String(x.name).localeCompare(String(y.name), 'pt') : (y[f] - x[f]) || String(x.name).localeCompare(String(y.name), 'pt');
+      });
+      var shown = sorted.slice(0, MAX_NAMES);
+      var items = shown.map(function (e) {
+        var extra = '';
+        if (single) {
+          if (block === 'P' && e.p === 0.5) extra = e.period === 'morning' ? ' (só de tarde)' : ' (só de manhã)';
+          if (block === 'A') {
+            var r = Object.keys(e.reasons);
+            extra = (r.length ? ' · ' + r.join(', ') : '') + (e.a === 0.5 ? (e.period === 'morning' ? ' (manhã)' : ' (tarde)') : '');
+          }
+        } else {
+          extra = ' (' + days(e[f]) + ')';
+          if (block === 'A') {
+            var rs = Object.keys(e.reasons);
+            if (rs.length) extra += ' · ' + rs.map(function (k) { return k + ' ' + days(e.reasons[k]); }).join(', ');
+          }
+        }
+        return '<li>' + esc(e.name) + '<span class="rt-muted">' + esc(extra) + '</span></li>';
+      }).join('');
+      return '<ul class="rt-list' + (shown.length > 12 ? ' rt-cols' : '') + '">' + items + '</ul>' +
+        (sorted.length > shown.length ? '<div class="rt-foot">+ ' + (sorted.length - shown.length) + ' pessoa(s)</div>' : '');
+    }
+  }
+
   // Texto com recuo para exportações (CSV/XLSX/PDF).
   function indentLabel(row) {
     var pad = '';
@@ -381,6 +489,7 @@
     buildMonthlyAggregated: buildMonthlyAggregated,
     buildAnnualAggregated: buildAnnualAggregated,
     buildNominal: buildNominal,
-    indentLabel: indentLabel
+    indentLabel: indentLabel,
+    cellTipHtml: cellTipHtml
   };
 })(window);

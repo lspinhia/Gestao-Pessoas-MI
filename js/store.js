@@ -2293,7 +2293,16 @@
         var fAfternoon = mAbs.some(function (x) { return x.period === 'afternoon'; });
         mAbsentFactor = (fFull || (fMorning && fAfternoon)) ? 1 : 0.5;
       }
-      memberRows.push({ sector: mSector, category: member.category, present: 1 - mAbsentFactor, absent: mAbsentFactor });
+      // Nome e motivo só para quem o utilizador pode ver (pessoas anónimas ficam sem identificação).
+      var mrPeriod = '';
+      if (mAbsentFactor === 0.5) mrPeriod = mAbs.some(function (x) { return x.period === 'morning'; }) ? 'morning' : 'afternoon';
+      memberRows.push({
+        id: member.isAnonymous ? null : member.id,
+        name: member.isAnonymous ? null : App.formatMemberName(member),
+        reason: mAbs.length && !member.isAnonymous ? (mAbs[0].isAnonymous ? '' : mAbs[0].reason) : '',
+        period: mrPeriod,
+        sector: mSector, category: member.category, present: 1 - mAbsentFactor, absent: mAbsentFactor
+      });
       var catBucket = categoryTotals[member.category] || (categoryTotals[member.category] = { total: 0, presentFull: 0, partial: 0, absentFull: 0, presentFTE: 0, absentFTE: 0 });
       catBucket.total += 1;
 

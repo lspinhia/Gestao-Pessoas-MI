@@ -866,7 +866,7 @@
       '  <div class="card-header" style="margin-bottom:10px;">' +
       '    <div>' +
       '      <h3 class="card-title">Matriz Mensal Agregada</h3>' +
-      '      <span style="font-size:13px;color:var(--text-muted);">Presentes e ausentes por ' + App.escapeHtml(aggModel.levelsLabel) + ', sem nomes (clique num dia para ver o detalhe diário)</span>' +
+      '      <span style="font-size:13px;color:var(--text-muted);">Presentes e ausentes por ' + App.escapeHtml(aggModel.levelsLabel) + ' (passe o cursor sobre um número para ver os nomes; clique num dia para o detalhe diário)</span>' +
       '      <div style="font-size:11.5px;color:var(--text-light);margin-top:2px;"><strong>⚠ Vermelho:</strong> alerta de cobertura mínima na linha exacta da regra (sector, ou sector e categoria) · <strong>• Âmbar:</strong> alerta num subgrupo desta linha · A média considera apenas os ' + aggModel.workingDays + ' dias úteis do mês.</div>' +
       '    </div>' +
       '    <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">' +
@@ -950,8 +950,20 @@
     );
   }
 
+  // Modelos das matrizes mostradas, para os pop-ups com os nomes (atributo data-rich-tip="agg:...").
+  var aggTipModels = {};
+  if (App.RichTips && App.RichTips.register) {
+    App.RichTips.register('agg', function (arg) {
+      var parts = String(arg).split('|');
+      var model = aggTipModels[parts[0]];
+      return model ? App.Matrix.cellTipHtml(model, Number(parts[1]), parts[2]) : '';
+    });
+  }
+
   // Tabela HTML de uma matriz agregada (mensal: colunas = dias; anual: colunas = meses).
   function renderAggTable(model) {
+    var tipId = model.period === 'year' ? 'y' : 'm';
+    aggTipModels[tipId] = model;
     var nCols = model.columns.length;
     var isYear = model.period === 'year';
     var head = model.columns.map(function (col) {
@@ -966,7 +978,7 @@
       return '<th class="' + cls.join(' ') + '" title="' + App.escapeHtml(col.title + (isYear ? ' — clique para abrir a Matriz Mensal Agregada' : '')) + '">' + inner + '</th>';
     }).join('');
 
-    function cellHtml(cell, col) {
+    function cellHtml(cell, col, rowIdx, colIdx) {
       var cls = [];
       if (col.today) cls.push('today');
       if (col.holiday) cls.push('holiday');
@@ -976,15 +988,16 @@
       if (cell.alert === 'red') { cls.push('alert-cell'); marker = isYear ? '' : ' ⚠'; }
       else if (cell.alert === 'amber') { cls.push('alert-cell-warn'); marker = ' •'; }
       var txt = cell.v === 0 && !cell.alert ? '<span style="color:var(--text-light);">' + App.escapeHtml(cell.text) + '</span>' : App.escapeHtml(cell.text);
-      return '<td' + (cls.length ? ' class="' + cls.join(' ') + '"' : '') + (cell.tip ? ' title="' + App.escapeHtml(cell.tip) + '"' : '') + '>' + txt + marker + '</td>';
+      // O pop-up com os nomes inclui também o texto do alerta, quando o há.
+      return '<td' + (cls.length ? ' class="' + cls.join(' ') + '"' : '') + ' data-rich-tip="agg:' + tipId + '|' + rowIdx + '|' + colIdx + '"' + '>' + txt + marker + '</td>';
     }
 
-    var body = model.rows.map(function (row) {
+    var body = model.rows.map(function (row, rowIdx) {
       if (row.type === 'section') {
         return '<tr class="group-row"><td colspan="' + (nCols + 2) + '"><span class="tip-label" data-tooltip="' + App.escapeHtml(row.tip || '') + '">' + App.escapeHtml(row.label) + '</span></td></tr>';
       }
-      var cells = row.cells.map(function (c, i) { return cellHtml(c, model.columns[i]); }).join('');
-      var avgCell = '<td class="num"><strong>' + App.escapeHtml(row.avg.text) + '</strong></td>';
+      var cells = row.cells.map(function (c, i) { return cellHtml(c, model.columns[i], rowIdx, i); }).join('');
+      var avgCell = '<td class="num" data-rich-tip="agg:' + tipId + '|' + rowIdx + '|avg"><strong>' + App.escapeHtml(row.avg.text) + '</strong></td>';
       if (row.type === 'total') {
         return '<tr class="total-row"><td class="col-cat">' + App.escapeHtml(row.label) + '</td>' + cells + avgCell + '</tr>';
       }
@@ -1025,7 +1038,7 @@
       '  <div class="card-header" style="margin-bottom:10px;">' +
       '    <div>' +
       '      <h3 class="card-title">Matriz Anual Agregada — ' + model.year + '</h3>' +
-      '      <span style="font-size:13px;color:var(--text-muted);">Média diária de presentes e ausentes em cada mês, por ' + App.escapeHtml(model.levelsLabel) + ', sem nomes (clique num mês para abrir a Matriz Mensal Agregada)</span>' +
+      '      <span style="font-size:13px;color:var(--text-muted);">Média diária de presentes e ausentes em cada mês, por ' + App.escapeHtml(model.levelsLabel) + ' (passe o cursor sobre um número para ver os nomes; clique num mês para abrir a Matriz Mensal Agregada)</span>' +
       '      <div style="font-size:11.5px;color:var(--text-light);margin-top:2px;">Cada mês: média dos seus dias úteis (sem fins-de-semana nem feriados). Média anual: média dos ' + model.workingDays + ' dias úteis do ano. <em>Previsão</em>/<em>em curso</em>: meses futuros, calculados com as ausências já registadas.</div>' +
       '    </div>' +
       '    <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">' +

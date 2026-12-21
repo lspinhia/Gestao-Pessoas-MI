@@ -372,7 +372,8 @@ function testCalendarsAndPdfExports() {
 
   assert.strictEqual(pdfWarnings.length, 0, '31-day Monthly Summary and Annual PDFs must have zero width overflow warnings: ' + pdfWarnings.join('; '));
   assert.strictEqual(savedPdfs.length, 3, 'Weekly, Monthly Summary and Annual Aggregated PDFs should generate without errors');
-  assert(savedPdfs[1].pages >= 2, 'Monthly Summary PDF should include at least 2 pages (FTE matrix + Person matrix)');
+  assert(savedPdfs[1].pages >= 5, 'Monthly Summary PDF: one page per block (4) + person matrix');
+  assert(savedPdfs[2].pages >= 4, 'Annual PDF: one page per block');
 }
 
 function testAggregatedMatrices() {
@@ -431,6 +432,15 @@ function testAggregatedMatrices() {
   const espRow = mcat.rows.find(function (r) { return r.type === 'node' && r.block === 'P' && r.key === 'category=Especialista'; });
   assert.strictEqual(espRow.cells[6].alert, 'amber', 'Category-only view marks the rule as amber');
   assert.strictEqual(M.sanitizeLevels(['sector', 'sector', 'xx']).join(','), 'sector,,', 'Levels are de-duplicated and validated');
+  // Pop-ups com nomes (2.16.0)
+  const ri = function (model, block, key) { return model.rows.findIndex(function (r) { return r.block === block && r.key === key; }); };
+  const tipP = M.cellTipHtml(mm, ri(mm, 'P', 'area=C/sector=Med. 1-D'), 6);
+  assert(tipP.indexOf('Bruno Costa') >= 0 && tipP.indexOf('só de tarde') >= 0 && tipP.indexOf('Ana Silva') < 0, 'Present tip lists Bruno (afternoon only), not Ana: ' + tipP);
+  assert(tipP.indexOf('rt-alert') >= 0, 'Tip carries the coverage alert');
+  const tipA = M.cellTipHtml(mm, ri(mm, 'A', 'area=C/sector=Med. 1-D'), 6);
+  assert(tipA.indexOf('Ana Silva') >= 0 && tipA.indexOf('Férias') >= 0 && tipA.indexOf('Bruno Costa') >= 0 && tipA.indexOf('(manhã)') >= 0, 'Absent tip lists names, reason and half day: ' + tipA);
+  const tipAvg = M.cellTipHtml(mm, ri(mm, 'A', 'area=C/sector=Med. 1-D'), 'avg');
+  assert(/Ana Silva.*\(5\)/.test(tipAvg), 'Average tip shows days per person: ' + tipAvg);
 
   // Anual
   const yDays = [];
@@ -448,6 +458,10 @@ function testAggregatedMatrices() {
   const alertRow = ym.rows.find(function (r) { return r.block === 'L' && r.type === 'total'; });
   assert(alertRow && alertRow.cells[6].v === 5, 'July shows 5 days with coverage alert');
   assert.strictEqual(alertRow.avg.v, 5, 'Annual total of alert days');
+  const tipY = M.cellTipHtml(ym, ym.rows.findIndex(function (r) { return r.block === 'A' && r.key === 'area=C/sector=Med. 1-D'; }), 6);
+  assert(/Ana Silva.*\(5\)/.test(tipY) && tipY.indexOf('Férias 5') >= 0, 'Annual month tip shows absence days and reasons: ' + tipY);
+  const tipL = M.cellTipHtml(ym, ym.rows.indexOf(alertRow), 6);
+  assert(tipL.indexOf('06/07/2026') >= 0, 'Alert-days tip lists the dates: ' + tipL);
 
   // Vista: separador anual, clique num mês abre a Matriz Mensal Agregada
   const C = App.Views.Calendars;

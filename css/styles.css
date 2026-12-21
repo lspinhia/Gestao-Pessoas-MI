@@ -3242,3 +3242,15 @@ mark.mn-hit { background: #fde68a; color: #111827; border-radius: 3px; padding: 
 .level-bar select.input-select-sm {
   min-width: 120px;
 }
+
+/* Pop-ups com nomes nas matrizes agregadas (v2.16.0) */
+.app-tooltip .rt-sub { font-size: 11.5px; color: #64748b; margin-bottom: 4px; }
+.app-tooltip .rt-alert { font-size: 11.5px; font-weight: 600; color: #b91c1c; margin: 2px 0 6px; }
+.app-tooltip .rt-list { margin: 4px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.45; }
+.app-tooltip .rt-list.rt-cols { columns: 2; column-gap: 18px; }
+.app-tooltip .rt-list li { break-inside: avoid; }
+.app-tooltip .rt-muted { color: #64748b; }
+:root[data-theme="dark"] .app-tooltip .rt-sub,
+:root[data-theme="dark"] .app-tooltip .rt-muted { color: #94a3b8; }
+:root[data-theme="dark"] .app-tooltip .rt-alert { color: #fca5a5; }
+.summary-matrix td[data-rich-tip] { cursor: help; }
