@@ -513,6 +513,61 @@
     return list.join('; ');
   }
 
+  // Matriz anual (v2.17.1): nomes mês a mês, por baixo das linhas mais finas de Presentes e Ausentes,
+  // só de quem esteve presente (ou ausente) mais de MONTH_NAMES_MIN_DAYS dias úteis nesse mês.
+  var MONTH_NAMES_MIN_DAYS = 10;
+  var TITLE_RE = /^(Dr\.ª|Dr\.|Prof\.ª|Prof\.|Enf\.ª|Enf\.º|Aluno\(a\))\s+/;
+  // Iniciais (sem título nem partículas «de/da/do/dos/das/e»); iniciais repetidas recebem um número (AD, AD2).
+  var PARTICLES = { de: 1, da: 1, do: 1, das: 1, dos: 1, e: 1, d: 1 };
+  function initialsOf(name) {
+    return String(name || '').replace(TITLE_RE, '').split(/[\s-]+/).filter(function (w) {
+      return w && !PARTICLES[w.toLowerCase().replace(/[’']/g, '')];
+    }).map(function (w) { return w.charAt(0).toUpperCase(); }).join('');
+  }
+  function initialsMap(model) {
+    if (model._initials) return model._initials;
+    var names = {};
+    (model.rows || []).forEach(function (row) {
+      (row.people || []).forEach(function (map) {
+        Object.keys(map || {}).forEach(function (k) { if (!map[k].anon) names[k] = String(map[k].name || '').replace(TITLE_RE, ''); });
+      });
+    });
+    var ids = Object.keys(names).sort(function (a, b) { return names[a].localeCompare(names[b], 'pt'); });
+    var used = {}, byId = {}, legend = [];
+    ids.forEach(function (id) {
+      var base = initialsOf(names[id]) || '?';
+      used[base] = (used[base] || 0) + 1;
+      var ini = used[base] > 1 ? base + used[base] : base;
+      byId[id] = ini;
+      legend.push({ initials: ini, name: names[id] });
+    });
+    model._initials = { byId: byId, legend: legend };
+    return model._initials;
+  }
+  // Legenda só com as iniciais que aparecem nas linhas de nomes por mês.
+  function initialsLegend(model) {
+    var map = initialsMap(model);
+    var seen = {};
+    namesRowIndexes(model).forEach(function (i) {
+      namesByColumn(model, i).forEach(function (l) { l.forEach(function (x) { seen[x] = 1; }); });
+    });
+    return map.legend.filter(function (e) { return seen[e.initials]; });
+  }
+
+  function namesByColumn(model, rowIdx, minDays) {
+    var row = model.rows[rowIdx];
+    var min = typeof minDays === 'number' ? minDays : MONTH_NAMES_MIN_DAYS;
+    var f = row && row.block === 'P' ? 'p' : row && row.block === 'A' ? 'a' : 't';
+    return model.columns.map(function (col, ci) {
+      var map = row && row.people ? row.people[ci] : null;
+      if (!map) return [];
+      var ini = initialsMap(model).byId;
+      return Object.keys(map).filter(function (k) { return !map[k].anon && map[k][f] > min; })
+        .map(function (k) { return ini[k] || initialsOf(map[k].name); })
+        .sort(function (x, y) { return x.localeCompare(y, 'pt'); });
+    });
+  }
+
   // Texto com recuo para exportações (CSV/XLSX/PDF).
   function indentLabel(row) {
     var pad = '';
@@ -532,6 +587,10 @@
     hasNamedPeople: hasNamedPeople,
     namesRowIndexes: namesRowIndexes,
     peopleText: peopleText,
+    namesByColumn: namesByColumn,
+    initialsOf: initialsOf,
+    initialsLegend: initialsLegend,
+    MONTH_NAMES_MIN_DAYS: MONTH_NAMES_MIN_DAYS,
     buildAggregated: buildAggregated,
     buildMonthlyAggregated: buildMonthlyAggregated,
     buildAnnualAggregated: buildAnnualAggregated,

@@ -464,6 +464,16 @@ function testAggregatedMatrices() {
   const tipL = M.cellTipHtml(ym, ym.rows.indexOf(alertRow), 6);
   assert(tipL.indexOf('06/07/2026') >= 0, 'Alert-days tip lists the dates: ' + tipL);
 
+  // Matriz anual com nomes (2.17.1): iniciais mês a mês, só quem tem mais de 10 dias úteis no mês.
+  assert.strictEqual(M.initialsOf('Dr.ª Maria da Silva dos Santos'), 'MSS', 'Initials skip title and particles');
+  ym.withNames = true;
+  const yLeaf = M.namesRowIndexes(ym).find(function (i) { return ym.rows[i].block === 'P' && M.namesByColumn(ym, i)[0].length; });
+  assert(yLeaf !== undefined, 'Annual names rows exist');
+  const yAbs = M.namesRowIndexes(ym).filter(function (i) { return ym.rows[i].block === 'A'; });
+  assert(yAbs.every(function (i) { return M.namesByColumn(ym, i)[6].length === 0; }), 'Absences of 5 days (≤ 10) not named in July');
+  assert(M.initialsLegend(ym).length > 0 && M.initialsLegend(ym).every(function (e) { return e.initials && e.name.indexOf('Dr') !== 0; }), 'Legend maps initials to names');
+  delete ym.withNames;
+
   // Nomes nas exportações (2.17.0): linha «Pessoas» sob as linhas mais finas de Presentes e Ausentes.
   assert(M.hasNamedPeople(mm), 'Model has named people for an admin');
   const idxs = M.namesRowIndexes(mm);

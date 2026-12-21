@@ -2278,11 +2278,23 @@
         if (row.type === 'section') { rows.push([row.label.toUpperCase()]); return; }
         var label = row.type === 'node' ? App.Matrix.indentLabel(row) : row.label;
         rows.push([label].concat(row.cells.map(function (c) { return c.text + (c.alert === 'red' ? ' (!)' : ''); })).concat([row.avg.text]));
-        if (namesAt.indexOf(i) >= 0) {
+        if (namesAt.indexOf(i) >= 0 && model.period === 'year') {
+          var perMonth = App.Matrix.namesByColumn(model, i);
+          if (perMonth.some(function (l) { return l.length; })) {
+            rows.push([App.Matrix.indentLabel({ depth: (row.depth || 0) + 1, label: 'Iniciais (> ' + App.Matrix.MONTH_NAMES_MIN_DAYS + ' dias úteis no mês)' })]
+              .concat(perMonth.map(function (l) { return l.join('; '); })).concat(['']));
+          }
+        } else if (namesAt.indexOf(i) >= 0) {
           var txt = App.Matrix.peopleText(model, i);
           if (txt) rows.push([App.Matrix.indentLabel({ depth: (row.depth || 0) + 1, label: 'Pessoas: ' + txt })]);
         }
       });
+      var legend = model.withNames && model.period === 'year' ? App.Matrix.initialsLegend(model) : [];
+      if (legend.length) {
+        rows.push([]);
+        rows.push(['LEGENDA DAS INICIAIS']);
+        legend.forEach(function (e) { rows.push([e.initials, e.name]); });
+      }
       return { headers: headers, rows: rows };
     }
 
