@@ -473,6 +473,13 @@ function testAggregatedMatrices() {
   assert(yAbs.every(function (i) { return M.namesByColumn(ym, i)[6].length === 0; }), 'Absences of 5 days (≤ 10) not named in July');
   assert(M.initialsLegend(ym).length > 0 && M.initialsLegend(ym).every(function (e) { return e.initials && e.name.indexOf('Dr') !== 0; }), 'Legend maps initials to names');
   delete ym.withNames;
+  // Matriz mensal (2.17.2): iniciais em cada dia, com ½ nos meios-dias.
+  mm.withNames = true;
+  const mAbs = M.namesRowIndexes(mm).filter(function (i) { return mm.rows[i].block === 'A'; });
+  const dayCells = [].concat.apply([], mAbs.map(function (i) { return Array.from(M.namesByColumn(mm, i)[6]); }));
+  assert(dayCells.indexOf('AS') >= 0 && dayCells.some(function (x) { return x === 'BC½'; }), 'Daily initials with half-day mark: ' + dayCells.join(','));
+  assert(M.initialsLegend(mm).some(function (e) { return e.initials === 'BC'; }), 'Monthly legend includes half-day people');
+  delete mm.withNames;
 
   // Nomes nas exportações (2.17.0): linha «Pessoas» sob as linhas mais finas de Presentes e Ausentes.
   assert(M.hasNamedPeople(mm), 'Model has named people for an admin');

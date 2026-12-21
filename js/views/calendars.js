@@ -2278,10 +2278,10 @@
         if (row.type === 'section') { rows.push([row.label.toUpperCase()]); return; }
         var label = row.type === 'node' ? App.Matrix.indentLabel(row) : row.label;
         rows.push([label].concat(row.cells.map(function (c) { return c.text + (c.alert === 'red' ? ' (!)' : ''); })).concat([row.avg.text]));
-        if (namesAt.indexOf(i) >= 0 && model.period === 'year') {
+        if (namesAt.indexOf(i) >= 0) {
           var perMonth = App.Matrix.namesByColumn(model, i);
           if (perMonth.some(function (l) { return l.length; })) {
-            rows.push([App.Matrix.indentLabel({ depth: (row.depth || 0) + 1, label: 'Iniciais (> ' + App.Matrix.MONTH_NAMES_MIN_DAYS + ' dias úteis no mês)' })]
+            rows.push([App.Matrix.indentLabel({ depth: (row.depth || 0) + 1, label: App.Matrix.namesRowLabel(model, true) })]
               .concat(perMonth.map(function (l) { return l.join('; '); })).concat(['']));
           }
         } else if (namesAt.indexOf(i) >= 0) {
@@ -2289,7 +2289,7 @@
           if (txt) rows.push([App.Matrix.indentLabel({ depth: (row.depth || 0) + 1, label: 'Pessoas: ' + txt })]);
         }
       });
-      var legend = model.withNames && model.period === 'year' ? App.Matrix.initialsLegend(model) : [];
+      var legend = model.withNames ? App.Matrix.initialsLegend(model) : [];
       if (legend.length) {
         rows.push([]);
         rows.push(['LEGENDA DAS INICIAIS']);

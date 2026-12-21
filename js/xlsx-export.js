@@ -232,10 +232,10 @@
           if (c.tip) cell.note = c.tip;
         }
       });
-      if (namesAt.indexOf(rowI) >= 0 && isYear) {
+      if (namesAt.indexOf(rowI) >= 0) {
         var perMonth = App.Matrix.namesByColumn(model, rowI);
         if (perMonth.some(function (l) { return l.length; })) {
-          var rm = ws.addRow([App.Matrix.indentLabel({ depth: (row.depth || 0) + 1, label: 'Iniciais (> ' + App.Matrix.MONTH_NAMES_MIN_DAYS + ' dias úteis no mês)' })]
+          var rm = ws.addRow([App.Matrix.indentLabel({ depth: (row.depth || 0) + 1, label: App.Matrix.namesRowLabel(model, true) })]
             .concat(perMonth.map(function (l) { return l.join('\n'); })).concat(['']));
           var maxN = Math.max.apply(null, perMonth.map(function (l) { return l.length; }));
           rm.height = Math.max(16, 13 * maxN + 4);
@@ -260,7 +260,7 @@
     });
 
     ws.getColumn(1).width = 42;
-    for (var colI = 2; colI <= nCols + 1; colI++) ws.getColumn(colI).width = isYear ? (model.withNames ? 13 : 11) : 6.5;
+    for (var colI = 2; colI <= nCols + 1; colI++) ws.getColumn(colI).width = isYear ? (model.withNames ? 13 : 11) : (model.withNames ? 8 : 6.5);
     ws.getColumn(nCols + 2).width = 14;
     addFooterRow(ws, headers.length);
     return ws;
@@ -418,6 +418,7 @@
       if (wsNom) wb.removeWorksheet(wsNom.id);
       fileBase = 'matriz_agregada_';
     }
+    if (aggModel.withNames) addInitialsLegendSheet(wb, aggModel);
     await downloadWorkbook(wb, fileBase + summaryData.year + '_' + D.pad2(summaryData.month + 1) + '.xlsx');
   }
 
@@ -426,17 +427,23 @@
     var wb = createWorkbook();
     writeAggModelSheet(wb, 'Matriz Anual ' + model.year, 'Matriz Anual Agregada - ' + model.year,
       (filtersSummary ? filtersSummary + '  |  ' : '') + 'Agregação: ' + model.levelsLabel + '  |  Média dos dias úteis de cada mês (FTE)  |  Média anual: ' + model.workingDays + ' dias úteis', model);
-    var legend = model.withNames ? App.Matrix.initialsLegend(model) : [];
+    addInitialsLegendSheet(wb, model);
+    await downloadWorkbook(wb, 'matriz_anual_agregada_' + model.year + '.xlsx');
+  }
+
+  function addInitialsLegendSheet(wb, model) {
+    var legend = model && model.withNames ? App.Matrix.initialsLegend(model) : [];
     if (legend.length) {
       var wl = wb.addWorksheet('Legenda das iniciais');
-      setupSheetHeader(wl, 'Legenda das iniciais', 'Pessoas presentes (ou ausentes) mais de ' + App.Matrix.MONTH_NAMES_MIN_DAYS + ' dias úteis no mês', 2);
+      setupSheetHeader(wl, 'Legenda das iniciais', model.period === 'year'
+        ? 'Pessoas presentes (ou ausentes) mais de ' + App.Matrix.MONTH_NAMES_MIN_DAYS + ' dias úteis no mês'
+        : 'Pessoas presentes (ou ausentes) em cada dia; ½ = meio-dia', 2);
       wl.addRow(['Iniciais', 'Nome']);
       styleHeaderRow(wl, 4);
       legend.forEach(function (e) { var r = wl.addRow([e.initials, e.name]); r.getCell(1).font = { name: 'Calibri', size: 10, bold: true }; });
       wl.getColumn(1).width = 12;
       wl.getColumn(2).width = 40;
     }
-    await downloadWorkbook(wb, 'matriz_anual_agregada_' + model.year + '.xlsx');
   }
 
   // 3. XLSX Análises Multi-aba

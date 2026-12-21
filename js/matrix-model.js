@@ -549,21 +549,22 @@
     var map = initialsMap(model);
     var seen = {};
     namesRowIndexes(model).forEach(function (i) {
-      namesByColumn(model, i).forEach(function (l) { l.forEach(function (x) { seen[x] = 1; }); });
+      namesByColumn(model, i).forEach(function (l) { l.forEach(function (x) { seen[x.replace('½', '')] = 1; }); });
     });
     return map.legend.filter(function (e) { return seen[e.initials]; });
   }
 
   function namesByColumn(model, rowIdx, minDays) {
     var row = model.rows[rowIdx];
-    var min = typeof minDays === 'number' ? minDays : MONTH_NAMES_MIN_DAYS;
+    var isYear = model.period === 'year';
+    var min = typeof minDays === 'number' ? minDays : (isYear ? MONTH_NAMES_MIN_DAYS : 0);
     var f = row && row.block === 'P' ? 'p' : row && row.block === 'A' ? 'a' : 't';
     return model.columns.map(function (col, ci) {
       var map = row && row.people ? row.people[ci] : null;
       if (!map) return [];
       var ini = initialsMap(model).byId;
       return Object.keys(map).filter(function (k) { return !map[k].anon && map[k][f] > min; })
-        .map(function (k) { return ini[k] || initialsOf(map[k].name); })
+        .map(function (k) { return (ini[k] || initialsOf(map[k].name)) + (!isYear && map[k][f] === 0.5 ? '½' : ''); })
         .sort(function (x, y) { return x.localeCompare(y, 'pt'); });
     });
   }
@@ -588,6 +589,11 @@
     namesRowIndexes: namesRowIndexes,
     peopleText: peopleText,
     namesByColumn: namesByColumn,
+    namesRowLabel: function (model, longText) {
+      return model.period === 'year'
+        ? 'Iniciais (> ' + MONTH_NAMES_MIN_DAYS + (longText ? ' dias úteis no mês)' : ' d.ú.)')
+        : 'Iniciais (½ = meio-dia)';
+    },
     initialsOf: initialsOf,
     initialsLegend: initialsLegend,
     MONTH_NAMES_MIN_DAYS: MONTH_NAMES_MIN_DAYS,

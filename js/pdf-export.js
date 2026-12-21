@@ -575,10 +575,10 @@
         return safePdfText(c.text) + (c.alert === 'red' && !isYear ? '!' : '');
       })).concat([safePdfText(row.avg.text)]));
       g.meta.push({ type: row.type, depth: row.depth || 0, cells: row.cells });
-      if (namesAt.indexOf(rowI) >= 0 && isYear) {
+      if (namesAt.indexOf(rowI) >= 0) {
         var perMonth = App.Matrix.namesByColumn(model, rowI);
         if (perMonth.some(function (l) { return l.length; })) {
-          g.body.push([safePdfText(App.Matrix.indentLabel({ depth: (row.depth || 0) + 1, label: 'Iniciais (> ' + App.Matrix.MONTH_NAMES_MIN_DAYS + ' d.ú.)' }))]
+          g.body.push([safePdfText(App.Matrix.indentLabel({ depth: (row.depth || 0) + 1, label: App.Matrix.namesRowLabel(model, false) }))]
             .concat(perMonth.map(function (l) { return safePdfText(l.join('\n')); })).concat(['']));
           g.meta.push({ type: 'names-cols' });
         }
@@ -626,7 +626,8 @@
         if (rm.type === 'names-cols') {
           data.cell.styles.fontStyle = 'italic';
           data.cell.styles.textColor = [71, 85, 105];
-          data.cell.styles.fontSize = 5.2;
+          data.cell.styles.fontSize = isYear ? 5.2 : 4.2;
+          if (data.column.index > 0) { data.cell.styles.cellPadding = { top: 0.6, right: 0.2, bottom: 0.6, left: 0.2 }; }
           data.cell.styles.valign = 'top';
           if (data.column.index > 0) data.cell.styles.halign = 'left';
           return;
@@ -863,6 +864,7 @@
       doc.setFontSize(10);
       doc.text('Sem conteúdo para as opções escolhidas.', 12, 34);
     }
+    if (wantAgg) drawInitialsLegend(doc, aggModel);
     stampHeaderAndFooter(
       doc,
       (onlyNominal ? 'Matriz Mensal Nominal - ' : onlyAgg ? 'Matriz Mensal Agregada - ' : 'Resumo Mensal - ') + monthLabel,
@@ -873,6 +875,37 @@
   }
 
   // PDF da Matriz Anual Agregada (12 meses; média dos dias úteis de cada mês).
+  // Legenda das iniciais (exportações com nomes), numa página própria no fim.
+  function drawInitialsLegend(doc, model) {
+    var legend = model && model.withNames ? App.Matrix.initialsLegend(model) : [];
+    if (!legend.length) return;
+    doc.addPage();
+    var per = Math.ceil(legend.length / 3);
+    var body = [];
+    for (var li = 0; li < per; li++) {
+      var r = [];
+      for (var c = 0; c < 3; c++) {
+        var e = legend[c * per + li];
+        r.push(e ? e.initials : '', e ? safePdfText(e.name) : '');
+      }
+      body.push(r);
+    }
+    doc.autoTable(Object.assign(baseTableOptions(28), {
+      margin: { top: 28, right: 12, bottom: 14, left: 12 },
+      head: [['Iniciais', 'Nome', 'Iniciais', 'Nome', 'Iniciais', 'Nome']],
+      body: body,
+      styles: { font: 'helvetica', fontSize: 7, cellPadding: 1 },
+      headStyles: { fillColor: SLATE_DARK, textColor: [255, 255, 255], fontStyle: 'bold' },
+      columnStyles: { 0: { fontStyle: 'bold', cellWidth: 16 }, 2: { fontStyle: 'bold', cellWidth: 16 }, 4: { fontStyle: 'bold', cellWidth: 16 } }
+    }));
+    doc.setFontSize(7.5);
+    doc.setTextColor(SLATE_MUTED[0], SLATE_MUTED[1], SLATE_MUTED[2]);
+    doc.text(safePdfText(model.period === 'year'
+      ? 'Legenda das iniciais. Por baixo de cada linha, em cada mês, aparecem as pessoas presentes (ou ausentes) mais de ' + App.Matrix.MONTH_NAMES_MIN_DAYS + ' dias úteis nesse mês.'
+      : 'Legenda das iniciais. Por baixo de cada linha, em cada dia, aparecem as pessoas presentes (ou ausentes) nesse dia; ½ = meio-dia.'),
+      12, doc.lastAutoTable.finalY + 6, { maxWidth: doc.internal.pageSize.getWidth() - 24 });
+  }
+
   function exportAnnualAggregatedPDF(model, options) {
     var doc = createDoc('landscape');
     drawAggModelTable(doc, model, 28);
@@ -883,31 +916,7 @@
     doc.setFontSize(7.5);
     doc.setTextColor(SLATE_MUTED[0], SLATE_MUTED[1], SLATE_MUTED[2]);
     doc.text(safePdfText('Cada mês: média dos dias úteis (sem fins-de-semana nem feriados). Média anual: média dos ' + model.workingDays + ' dias úteis do ano. Meses em itálico ("previsão"/"em curso"): calculados com as ausências já registadas. (+) = grupo recolhido.'), 12, y, { maxWidth: doc.internal.pageSize.getWidth() - 24 });
-    var legend = model.withNames ? App.Matrix.initialsLegend(model) : [];
-    if (legend.length) {
-      doc.addPage();
-      doc.autoTable(Object.assign(baseTableOptions(28), {
-        margin: { top: 28, right: 12, bottom: 14, left: 12 },
-        head: [['Iniciais', 'Nome', 'Iniciais', 'Nome', 'Iniciais', 'Nome']],
-        body: (function () {
-          var rowsL = [], per = Math.ceil(legend.length / 3);
-          for (var li = 0; li < per; li++) {
-            var r = [];
-            for (var c = 0; c < 3; c++) {
-              var e = legend[c * per + li];
-              r.push(e ? e.initials : '', e ? safePdfText(e.name) : '');
-            }
-            rowsL.push(r);
-          }
-          return rowsL;
-        })(),
-        styles: { font: 'helvetica', fontSize: 7, cellPadding: 1 },
-        headStyles: { fillColor: SLATE_DARK, textColor: [255, 255, 255], fontStyle: 'bold' },
-        columnStyles: { 0: { fontStyle: 'bold', cellWidth: 16 }, 2: { fontStyle: 'bold', cellWidth: 16 }, 4: { fontStyle: 'bold', cellWidth: 16 } }
-      }));
-      doc.setFontSize(7.5);
-      doc.text(safePdfText('Legenda das iniciais. Por baixo de cada linha, em cada mês, aparecem as pessoas presentes (ou ausentes) mais de ' + App.Matrix.MONTH_NAMES_MIN_DAYS + ' dias úteis nesse mês.'), 12, doc.lastAutoTable.finalY + 6, { maxWidth: doc.internal.pageSize.getWidth() - 24 });
-    }
+    drawInitialsLegend(doc, model);
     stampHeaderAndFooter(
       doc,
       'Matriz Anual Agregada - ' + model.year,
