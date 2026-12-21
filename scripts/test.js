@@ -65,6 +65,7 @@ function createAppSandbox(initialStorage) {
   load('js/holidays.js');
   load('js/seed.js');
   load('js/store.js');
+  load('js/matrix-model.js');
   load('js/pdf-export.js');
   load('js/xlsx-export.js');
   load('js/ics-export.js');
@@ -301,11 +302,22 @@ function testCalendarsAndPdfExports() {
   // Mensal (Resumo) & Semanal 2-level collapsible grouping
   C.setSubView('mensal_resumo');
   const htmlSum = C.render();
-  assert(htmlSum.indexOf('mp-group-row') >= 0 && htmlSum.indexOf('mp-subgroup-row') >= 0, 'Mensal Resumo renders 2-level groups');
+  assert(htmlSum.indexOf('mp-group-row') >= 0 && htmlSum.indexOf('mp-subgroup-row') >= 0, 'Mensal Resumo renders nested groups');
+  assert(htmlSum.indexOf('data-lvl-sel="nom|0"') >= 0, 'Nominal matrix offers level selectors');
   const cSum = makeMockContainer(htmlSum);
   C.bind(cSum, function () {});
-  cSum.querySelectorAll('[data-mp-toggle]').find(function (el) { return el.getAttribute('data-mp-toggle').indexOf(':sub:') >= 0; }).trigger('click');
+  cSum.querySelectorAll('[data-nom-toggle]').find(function (el) { return el.getAttribute('data-nom-toggle').indexOf('/sector=') >= 0; }).trigger('click');
   assert(C.render().indexOf('aria-expanded="false"') >= 0, 'Mensal Resumo subgroup collapses');
+  // Nominal: Categoria como único nível
+  const cSum2 = makeMockContainer(C.render());
+  C.bind(cSum2, function () {});
+  const nomSel1 = cSum2.querySelector('[data-lvl-sel="nom|0"]');
+  nomSel1.value = 'category'; nomSel1.trigger('change');
+  const cSum3 = makeMockContainer(C.render());
+  C.bind(cSum3, function () {});
+  ['1', '2'].forEach(function (i) { const sl = cSum3.querySelector('[data-lvl-sel="nom|' + i + '"]'); sl.value = ''; sl.trigger('change'); });
+  const htmlNomCat = C.render();
+  assert(htmlNomCat.indexOf('data-nom-toggle="category=Especialista"') >= 0 && htmlNomCat.indexOf('mp-subgroup-row') < 0, 'Nominal with a single Categoria level');
 
   C.setSubView('semanal');
   const htmlWk = C.render();
@@ -348,15 +360,117 @@ function testCalendarsAndPdfExports() {
       return '2026-07-' + String(idx + 1).padStart(2, '0');
     });
     const snapshots = days.map(function (iso) { return App.Store.getDaySnapshot(iso, { includePending: true, reason: 'ALL', filters: { sectors: ['Med. 1-D', 'Med. 2-A'], category: 'ALL', memberId: 'ALL' } }); });
-    App.PdfExport.exportMonthlySummaryPDF({ year: 2026, month: 6, days: days, snapshots: snapshots }, { filters: { sectors: ['Med. 1-D', 'Med. 2-A'], category: 'ALL', memberId: 'ALL' }, reason: 'ALL', includePending: true, groupBy: 'sector' });
+    App.PdfExport.exportMonthlySummaryPDF({ year: 2026, month: 6, days: days, snapshots: snapshots }, { filters: { sectors: ['Med. 1-D', 'Med. 2-A'], category: 'ALL', memberId: 'ALL' }, reason: 'ALL', includePending: true });
+    const yDays = [];
+    for (let dd = new Date(Date.UTC(2026, 0, 1)); dd.getUTCFullYear() === 2026; dd.setUTCDate(dd.getUTCDate() + 1)) yDays.push(dd.toISOString().slice(0, 10));
+    const ySnaps = yDays.map(function (iso) { return App.Store.getDaySnapshot(iso, { includePending: true, reason: 'ALL', filters: { sectors: ['Med. 1-D', 'Med. 2-A'], category: 'ALL', memberId: 'ALL' } }); });
+    App.PdfExport.exportAnnualAggregatedPDF(App.Matrix.buildAnnualAggregated({ year: 2026, days: yDays, snapshots: ySnaps }, {}), { filters: { sectors: ['Med. 1-D', 'Med. 2-A'], category: 'ALL', memberId: 'ALL' }, reason: 'ALL', includePending: true });
   } finally {
     sandbox.console.warn = origWarn;
     sandbox.console.log = origLog;
   }
 
-  assert.strictEqual(pdfWarnings.length, 0, '31-day Monthly Summary PDF must have zero width overflow warnings: ' + pdfWarnings.join('; '));
-  assert.strictEqual(savedPdfs.length, 2, 'Both Weekly and Monthly Summary PDFs should generate without errors');
+  assert.strictEqual(pdfWarnings.length, 0, '31-day Monthly Summary and Annual PDFs must have zero width overflow warnings: ' + pdfWarnings.join('; '));
+  assert.strictEqual(savedPdfs.length, 3, 'Weekly, Monthly Summary and Annual Aggregated PDFs should generate without errors');
   assert(savedPdfs[1].pages >= 2, 'Monthly Summary PDF should include at least 2 pages (FTE matrix + Person matrix)');
+}
+
+function testAggregatedMatrices() {
+  const sampleData = {
+    members: [
+      { id: 'm1', title: 'Dr.', name: 'Ana Silva', email: 'ana@x.pt', sector: 'Med. 1-D', category: 'Especialista', role: 'administrador', vacationAllowance: 22, active: true },
+      { id: 'm2', title: 'Dr.', name: 'Bruno Costa', email: 'bruno@x.pt', sector: 'Med. 1-D', category: 'Especialista', role: 'membro', vacationAllowance: 22, active: true },
+      { id: 'm3', title: 'Dr.ª', name: 'Carla Dias', email: 'carla@x.pt', sector: 'Med. 2-A', category: 'Especialista', role: 'membro', vacationAllowance: 22, active: true },
+      { id: 'm4', title: 'Dr.', name: 'Diogo Neves', email: 'diogo@x.pt', sector: 'Med. 3-B', category: 'Interno Formação Geral', role: 'membro', vacationAllowance: 22, active: true }
+    ],
+    absences: [
+      // Ana: férias toda a semana de 6 a 10 de Julho de 2026 (5 dias úteis); Bruno: manhã de 7/7.
+      { id: 'a1', memberId: 'm1', startDate: '2026-07-06', endDate: '2026-07-10', reason: 'Férias', period: 'full', status: 'aprovada', notes: '' },
+      { id: 'a2', memberId: 'm2', startDate: '2026-07-07', endDate: '2026-07-07', reason: 'Formação', period: 'morning', status: 'aprovada', notes: '' }
+    ],
+    internRotations: [],
+    internEvaluations: [],
+    coverageRules: [{ id: 'r1', sector: 'Med. 1-D', category: 'Especialista', minPresent: 2 }],
+    settings: { customHolidays: [], alertOnlyWorkingDays: true },
+    demoUserId: 'm1'
+  };
+  const { sandbox } = createAppSandbox({ gpmi_dados_v1: JSON.stringify(sampleData) });
+  const App = sandbox.App;
+  App.Store.init();
+  const M = App.Matrix;
+  const flt = { sectors: App.CONFIG.SECTORS.map(function (s) { return s.id; }), category: 'ALL', memberId: 'ALL' };
+  const days = Array.from({ length: 31 }, function (_, i) { return '2026-07-' + String(i + 1).padStart(2, '0'); });
+  const snaps = days.map(function (iso) { return App.Store.getDaySnapshot(iso, { includePending: true, reason: 'ALL', filters: flt }); });
+  assert(Array.isArray(snaps[0].memberRows) && snaps[0].memberRows.length === 4, 'Snapshot exposes anonymous per-person rows');
+
+  // Mensal, Área › Sector › Categoria
+  const mm = M.buildMonthlyAggregated({ year: 2026, month: 6, days: days, snapshots: snaps }, { levels: ['area', 'sector', 'category'] });
+  assert.strictEqual(mm.workingDays, 23, 'July 2026 has 23 working days');
+  const pNodes = mm.rows.filter(function (r) { return r.type === 'node' && r.block === 'P'; });
+  const secC = pNodes.find(function (r) { return r.key === 'area=C/sector=Med. 1-D'; });
+  const catC = pNodes.find(function (r) { return r.key === 'area=C/sector=Med. 1-D/category=Especialista'; });
+  const areaC = pNodes.find(function (r) { return r.key === 'area=C'; });
+  assert(secC && catC && areaC, 'Nested nodes exist for Área C › Med. 1-D › Especialista');
+  // 7 de Julho (índice 6): Ana ausente, Bruno meio-dia -> 0,5 presentes no sector
+  assert.strictEqual(secC.cells[6].v, 0.5, 'Sector present FTE on 7 July');
+  assert.strictEqual(catC.cells[6].alert, 'red', 'Exact rule row (sector + category) is red');
+  assert.strictEqual(secC.cells[6].alert, 'amber', 'Sector subtotal above the rule is amber');
+  assert.strictEqual(areaC.cells[6].alert, 'amber', 'Area subtotal is amber');
+  const areaA = pNodes.find(function (r) { return r.key === 'area=A'; });
+  assert(areaA && !areaA.cells[6].alert, 'Other areas carry no alert');
+  // Média dos dias úteis: 2 pessoas x 23 dias = 46; ausências = 5 + 0,5 -> presentes 40,5 / 23 = 1,76 -> 1,8
+  assert.strictEqual(secC.avg.v, 1.8, 'Working-day mean for the sector');
+  const totP = mm.rows.find(function (r) { return r.type === 'total' && r.block === 'P'; });
+  assert.strictEqual(totP.cells[4].v, 4, 'Weekend day counts everyone as present (raw daily value)');
+  // Recolher: a área recolhida esconde os seus sectores em todos os blocos
+  const mmC = M.buildMonthlyAggregated({ year: 2026, month: 6, days: days, snapshots: snaps }, { levels: ['area', 'sector', 'category'], collapsed: { 'area=C': true } });
+  assert(!mmC.rows.some(function (r) { return r.key && r.key.indexOf('area=C/') === 0; }), 'Collapsed area hides its children');
+  assert(mmC.levelKeys[1].indexOf('area=C/sector=Med. 1-D') >= 0, 'Level keys still list hidden groups');
+  // Só Categoria: alerta da regra fica âmbar (sem linha exacta)
+  const mcat = M.buildMonthlyAggregated({ year: 2026, month: 6, days: days, snapshots: snaps }, { levels: ['category', '', ''] });
+  const espRow = mcat.rows.find(function (r) { return r.type === 'node' && r.block === 'P' && r.key === 'category=Especialista'; });
+  assert.strictEqual(espRow.cells[6].alert, 'amber', 'Category-only view marks the rule as amber');
+  assert.strictEqual(M.sanitizeLevels(['sector', 'sector', 'xx']).join(','), 'sector,,', 'Levels are de-duplicated and validated');
+
+  // Anual
+  const yDays = [];
+  for (let dd = new Date(Date.UTC(2026, 0, 1)); dd.getUTCFullYear() === 2026; dd.setUTCDate(dd.getUTCDate() + 1)) yDays.push(dd.toISOString().slice(0, 10));
+  const ySnaps = yDays.map(function (iso) { return App.Store.getDaySnapshot(iso, { includePending: true, reason: 'ALL', filters: flt }); });
+  const ym = M.buildAnnualAggregated({ year: 2026, days: yDays, snapshots: ySnaps }, { levels: ['area', 'sector', 'category'] });
+  assert.strictEqual(ym.columns.length, 12, 'Annual matrix has 12 month columns');
+  const ySec = ym.rows.find(function (r) { return r.type === 'node' && r.block === 'P' && r.key === 'area=C/sector=Med. 1-D'; });
+  assert.strictEqual(ySec.cells[6].v, 1.8, 'July column = mean of July working days');
+  assert.strictEqual(ySec.cells[0].v, 2, 'January column without absences = 2');
+  const totalWd = ym.workingDays;
+  assert(totalWd > 240 && totalWd < 260, 'Year working days computed: ' + totalWd);
+  const expectedYear = Math.round(((2 * totalWd - 5.5) / totalWd) * 10) / 10;
+  assert.strictEqual(ySec.avg.v, expectedYear, 'Annual mean over all working days of the year');
+  const alertRow = ym.rows.find(function (r) { return r.block === 'L' && r.type === 'total'; });
+  assert(alertRow && alertRow.cells[6].v === 5, 'July shows 5 days with coverage alert');
+  assert.strictEqual(alertRow.avg.v, 5, 'Annual total of alert days');
+
+  // Vista: separador anual, clique num mês abre a Matriz Mensal Agregada
+  const C = App.Views.Calendars;
+  C.setSubView('mensal_resumo');
+  const c0 = makeMockContainer(C.render());
+  C.bind(c0, function () {});
+  c0.querySelector('[data-month-tab="anual"]').trigger('click');
+  const htmlYear = C.render();
+  assert(htmlYear.indexOf('Matriz Anual Agregada') >= 0 && htmlYear.indexOf('data-open-agg-month') >= 0, 'Annual aggregated tab renders');
+  assert(htmlYear.indexOf('Dias com alerta') >= 0, 'Annual tab shows alert-days row');
+  const c1 = makeMockContainer(htmlYear);
+  C.bind(c1, function () {});
+  c1.querySelector('[data-agg-toggle]').trigger('click');
+  assert(C.render().indexOf('aria-expanded="false"') >= 0, 'Annual group collapses');
+  const c2 = makeMockContainer(C.render());
+  C.bind(c2, function () {});
+  c2.querySelector('[data-lvl-act="agg|all|expand"]').trigger('click');
+  const c3 = makeMockContainer(C.render());
+  C.bind(c3, function () {});
+  c3.querySelectorAll('[data-open-agg-month]')[6].trigger('click');
+  const htmlMonthAgg = C.render();
+  assert(htmlMonthAgg.indexOf('Matriz Mensal Agregada</h3>') >= 0 && htmlMonthAgg.indexOf('id="summary-export-csv"') >= 0, 'Clicking a month opens the monthly aggregated tab');
+  assert(htmlMonthAgg.indexOf('alert-cell') >= 0, 'Monthly aggregated shows alert cells');
 }
 
 async function testMonthlySummaryXlsx() {
@@ -1534,6 +1648,7 @@ const tests = [
   ['Role permissions and strict sector isolation', testPermissionsAndSectorIsolation],
   ['Calendários features, prefs persistence, and 31-day PDF exports', testCalendarsAndPdfExports],
   ['Monthly Summary XLSX 2nd sheet (Matriz por Pessoa)', testMonthlySummaryXlsx],
+  ['Aggregated matrices by Área, Sector and Categoria; annual aggregated matrix (2.15.0)', testAggregatedMatrices],
   ['iCalendar (.ics) RFC 5545 export', testIcsExport],
   ['Audit log isolation and upcoming alerts panel data', testAuditAndUpcomingAlerts],
   ['About view Windows download buttons', testAboutDownloadButtons],

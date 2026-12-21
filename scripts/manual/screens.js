@@ -101,6 +101,24 @@ async function main() {
   await shot('calendario-diario', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
   await go('calendarios', () => clickText('.segmented-btn', 'Mensal (Resumo)'));
   await shot('calendario-resumo', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  // Matrizes agregadas (mensal e anual), com os sectores recolhidos para mostrar a hierarquia.
+  async function aggTab(tab) {
+    await page.click('[data-month-tab="' + tab + '"]');
+    await page.waitForTimeout(900);
+    await page.click('[data-lvl-act="agg|all|expand"]').catch(() => {});
+    await page.waitForTimeout(400);
+    await page.click('[data-lvl-act="agg|1|collapse"]').catch(() => {});
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { const el = document.querySelector('.inner-tabs'); if (el) el.scrollIntoView(); });
+    await page.waitForTimeout(300);
+  }
+  await aggTab('agregada');
+  await shot('calendario-agregada', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await aggTab('anual');
+  await shot('calendario-anual-agregada', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await page.click('[data-lvl-act="agg|all|expand"]').catch(() => {});
+  await page.click('[data-month-tab="nominal"]').catch(() => {});
+  await page.waitForTimeout(400);
   await go('calendarios', () => clickText('.segmented-btn', 'Anual'));
   await shot('calendario-anual', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
 

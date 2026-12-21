@@ -3184,3 +3184,61 @@ mark.mn-hit { background: #fde68a; color: #111827; border-radius: 3px; padding: 
 .mn-qr div { display: flex; flex-direction: column; gap: 4px; }
 .mn-qr .mn-qr-url { font: 700 16px/1.3 'MI Saira', var(--font); color: var(--primary); word-break: break-all; }
 .mn-qr span { font-size: 13px; color: var(--text-muted); }
+
+/* Matrizes agregadas por níveis (Área, Sector, Categoria) — v2.15.0 */
+.summary-matrix tr.agg-node td.col-cat {
+  white-space: nowrap;
+}
+.summary-matrix tr.agg-l0 td.col-cat {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.summary-matrix tr.agg-l0 td {
+  border-top: 1px solid var(--border-strong);
+}
+.summary-matrix tr.agg-l1 td.col-cat {
+  font-weight: 600;
+}
+.agg-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 11px;
+}
+.agg-toggle:hover,
+.agg-toggle:focus-visible {
+  background: var(--ghost-hover);
+  color: var(--text-strong);
+}
+.agg-toggle-spacer {
+  display: inline-block;
+  width: 22px;
+}
+.summary-matrix td.forecast,
+.summary-matrix th.forecast {
+  font-style: italic;
+  background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(100, 116, 139, 0.07) 6px 12px);
+}
+.summary-matrix th.forecast small {
+  color: var(--warning-text, #92400e);
+}
+.summary-matrix-year {
+  min-width: 860px;
+}
+.summary-matrix-year th button small {
+  display: block;
+  font-size: 10px;
+  font-weight: 500;
+}
+.level-bar select.input-select-sm {
+  min-width: 120px;
+}

@@ -173,146 +173,99 @@
     await downloadWorkbook(wb, 'ausencias_equipa_' + D.todayISO() + '.xlsx');
   }
 
+  // Folha de uma matriz agregada (modelo de App.Matrix), como está no ecrã.
+  function writeAggModelSheet(wb, sheetName, title, subtitle, model) {
+    var cols = model.columns;
+    var nCols = cols.length;
+    var isYear = model.period === 'year';
+    var ws = wb.addWorksheet(sheetName, { views: [{ state: 'frozen', xSplit: 1, ySplit: 4 }] });
+    var headers = [model.levelsLabel + ' / Indicador'].concat(cols.map(function (col) {
+      return isYear ? col.label + (col.sub ? ' (' + col.sub + ')' : '') : col.label + ' (' + col.sub + ')';
+    })).concat([model.avgLabel]);
+    setupSheetHeader(ws, title, subtitle, headers.length);
+    ws.addRow(headers);
+    styleHeaderRow(ws, 4);
+    cols.forEach(function (col, idx) {
+      var hCell = ws.getRow(4).getCell(idx + 2);
+      if (col.holiday) hCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB45309' } };
+      else if (col.weekend) hCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF475569' } };
+      else if (col.status === 'future' || col.status === 'current') hCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF64748B' } };
+    });
+
+    model.rows.forEach(function (row) {
+      if (row.type === 'section') {
+        var rs = ws.addRow([row.label]);
+        ws.mergeCells(rs.number, 1, rs.number, headers.length);
+        rs.height = 19;
+        rs.getCell(1).font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1E293B' } };
+        rs.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+        rs.getCell(1).border = THIN_BORDER;
+        return;
+      }
+      var label = row.type === 'node' ? App.Matrix.indentLabel(row) + (row.collapsible && row.collapsed ? ' (+)' : '') : row.label;
+      var isPct = row.fmt === 'pct';
+      var vals = row.cells.map(function (c) { return c.v === null ? '' : (isPct ? c.v / 100 : c.v); });
+      var avgVal = row.avg.v === null ? '' : (isPct ? row.avg.v / 100 : row.avg.v);
+      var r = ws.addRow([label].concat(vals).concat([avgVal]));
+      var bold = row.type === 'total' || row.depth === 0;
+      r.height = 19;
+      r.eachCell({ includeEmpty: true }, function (cell, colN) {
+        cell.border = THIN_BORDER;
+        cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF0F172A' }, bold: bold || colN === headers.length };
+        cell.alignment = { vertical: 'middle', horizontal: colN === 1 ? 'left' : 'center' };
+        if (colN > 1) cell.numFmt = row.block === 'L' ? '0' : isPct ? '0%' : (row.fmt === 'int' && !isYear && colN <= nCols + 1 ? '0' : '0.0');
+        if (row.type === 'total') cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+        if (colN >= 2 && colN <= nCols + 1) {
+          var col = cols[colN - 2];
+          var c = row.cells[colN - 2];
+          if (col.holiday) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+          else if (col.weekend) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+          else if (col.status === 'future' || col.status === 'current') cell.font = { name: 'Calibri', size: 10, italic: true, bold: bold, color: { argb: 'FF475569' } };
+          if (c.alert === 'red') {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+            cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF991B1B' } };
+          } else if (c.alert === 'amber') {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+            cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF92400E' } };
+          }
+          if (c.tip) cell.note = c.tip;
+        }
+      });
+    });
+
+    ws.getColumn(1).width = 42;
+    for (var colI = 2; colI <= nCols + 1; colI++) ws.getColumn(colI).width = isYear ? 11 : 6.5;
+    ws.getColumn(nCols + 2).width = 14;
+    addFooterRow(ws, headers.length);
+    return ws;
+  }
+
   // 2. XLSX Mensal Resumo
   async function exportMonthlySummaryXLSX(summaryData, filtersSummary, options) {
     var wb = createWorkbook();
     var monthLabel = D.MONTH_NAMES[summaryData.month] + ' ' + summaryData.year;
     var numDays = summaryData.days.length;
-    var ws = wb.addWorksheet('Resumo Mensal', { views: [{ state: 'frozen', xSplit: 1, ySplit: 4 }] });
+    var aggModel = (options && options.aggModel) || App.Matrix.buildMonthlyAggregated(summaryData, {});
+    var ws = writeAggModelSheet(wb, 'Resumo Mensal', 'Matriz Mensal Agregada - ' + monthLabel,
+      (filtersSummary ? filtersSummary + '  |  ' : '') + 'Agregação: ' + aggModel.levelsLabel + '  |  FTE, sem nomes  |  Média: ' + aggModel.workingDays + ' dias úteis', aggModel);
 
-    var headers = ['Categoria / Indicador'].concat(summaryData.days.map(function (iso, idx) {
-      return (idx + 1) + ' (' + D.WEEKDAYS_MON_SHORT[D.weekdayMon0(iso)].slice(0, 1) + ')';
-    })).concat(['Média/Dia']);
-
-    setupSheetHeader(ws, 'Resumo Mensal por Categoria - ' + monthLabel, filtersSummary || 'Matriz anónima (FTE)', headers.length);
-    ws.addRow(headers);
-    styleHeaderRow(ws, 4);
-
-    summaryData.snapshots.forEach(function (sn, idx) {
-      var hCell = ws.getRow(4).getCell(idx + 2);
-      if (sn.holiday) hCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB45309' } };
-      else if (sn.isWeekend) hCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF475569' } };
-    });
-
-    function avgVal(sum) {
-      return numDays > 0 ? Math.round((sum / numDays) * 10) / 10 : 0;
-    }
-
-    function addGroupBanner(label) {
-      var r = ws.addRow([label]);
-      ws.mergeCells(r.number, 1, r.number, headers.length);
-      r.height = 19;
-      r.getCell(1).font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1E293B' } };
-      r.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
-      r.getCell(1).border = THIN_BORDER;
-    }
-
-    function paintDayCells(row, rowType, catId) {
-      row.height = 19;
-      row.eachCell({ includeEmpty: true }, function (cell, colN) {
-        cell.border = THIN_BORDER;
-        cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF0F172A' }, bold: rowType.indexOf('total') === 0 || colN === 1 || colN === headers.length };
-        cell.alignment = { vertical: 'middle', horizontal: colN === 1 ? 'left' : 'center' };
-        if (rowType.indexOf('total') === 0) {
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-        }
-        if (colN >= 2 && colN <= numDays + 1) {
-          var sn = summaryData.snapshots[colN - 2];
-          if (sn.holiday) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
-          else if (sn.isWeekend) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-
-          if (rowType === 'cat_present') {
-            var hasCat = sn.coverageAlerts.some(function (al) { return al.category === catId; });
-            if (hasCat) {
-              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
-              cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF991B1B' } };
-            }
-          } else if (rowType === 'total_present') {
-            var hasTot = sn.coverageAlerts.some(function (al) { return al.category === 'TOTAL'; });
-            var hasAnyCat = sn.coverageAlerts.some(function (al) { return al.category !== 'TOTAL'; });
-            if (hasTot) {
-              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
-              cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF991B1B' } };
-            } else if (hasAnyCat) {
-              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
-              cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF92400E' } };
-            }
-          }
-        }
-      });
-    }
-
-    addGroupBanner('Presentes por Categoria (FTE)');
-    App.CONFIG.CATEGORIES.forEach(function (cat) {
-      var sum = 0;
-      var vals = summaryData.snapshots.map(function (sn) {
-        var v = sn.categoryTotals[cat.id] ? sn.categoryTotals[cat.id].presentFTE : 0;
-        sum += v;
-        return v;
-      });
-      var r = ws.addRow([cat.label].concat(vals).concat([avgVal(sum)]));
-      paintDayCells(r, 'cat_present', cat.id);
-    });
-
-    var sumTP = 0;
-    var rTP = ws.addRow(['Total Presentes (FTE)'].concat(summaryData.snapshots.map(function (sn) {
-      sumTP += sn.totals.presentFTE;
-      return sn.totals.presentFTE;
-    })).concat([avgVal(sumTP)]));
-    paintDayCells(rTP, 'total_present');
-
-    addGroupBanner('Ausentes por Categoria (FTE)');
-    App.CONFIG.CATEGORIES.forEach(function (cat) {
-      var sum = 0;
-      var vals = summaryData.snapshots.map(function (sn) {
-        var v = sn.categoryTotals[cat.id] ? sn.categoryTotals[cat.id].absentFTE : 0;
-        sum += v;
-        return v;
-      });
-      var r = ws.addRow([cat.label].concat(vals).concat([avgVal(sum)]));
-      paintDayCells(r, 'cat_absent', cat.id);
-    });
-
-    var sumTA = 0;
-    var rTA = ws.addRow(['Total Ausentes (FTE)'].concat(summaryData.snapshots.map(function (sn) {
-      sumTA += sn.totals.absentFTE;
-      return sn.totals.absentFTE;
-    })).concat([avgVal(sumTA)]));
-    paintDayCells(rTA, 'total_absent');
-
-    addGroupBanner('Capacidade Diária');
-    var sumEf = 0;
-    var rEf = ws.addRow(['Efetivo no Período'].concat(summaryData.snapshots.map(function (sn) {
-      sumEf += sn.totals.total;
-      return sn.totals.total;
-    })).concat([avgVal(sumEf)]));
-    paintDayCells(rEf, 'normal');
-
-    var sumRt = 0;
-    var rRt = ws.addRow(['% Presença'].concat(summaryData.snapshots.map(function (sn) {
-      sumRt += sn.totals.presenceRate;
-      return Math.round(sn.totals.presenceRate) / 100;
-    })).concat([Math.round(sumRt / Math.max(1, numDays)) / 100]));
-    paintDayCells(rRt, 'normal');
-    for (var c = 2; c <= headers.length; c++) rRt.getCell(c).numFmt = '0%';
-
-    ws.getColumn(1).width = 30;
-    for (var colI = 2; colI <= numDays + 1; colI++) ws.getColumn(colI).width = 6.5;
-    ws.getColumn(numDays + 2).width = 11;
-    addFooterRow(ws, headers.length);
-
-    // Segunda aba: Matriz Mensal por Pessoa (com sub-agrupamento hierárquico)
+    // Segunda aba: Matriz Mensal por Pessoa (grupos encaixados, como no ecrã)
     var mpOpts = options || {};
-    var mpGroupBy = mpOpts.groupBy === 'category' ? 'category' : 'sector';
     var mpMembers = numDays > 0
       ? App.Store.filterMembers(mpOpts.filters, { start: summaryData.days[0], end: summaryData.days[numDays - 1] })
       : [];
-    if (mpMembers.length > 0) {
+    var mpModel = mpOpts.nominalModel || App.Matrix.buildNominal({
+      members: mpMembers,
+      levels: mpOpts.levels,
+      collapsed: mpOpts.collapsed,
+      sectorOf: function (m) { return App.Store.getMemberMainSector(m, summaryData.days[0], summaryData.days[numDays - 1], mpOpts.filters); }
+    });
+    if (mpModel.rows.length > 0) {
       var wsP = wb.addWorksheet('Matriz por Pessoa', { views: [{ state: 'frozen', xSplit: 1, ySplit: 4 }] });
       var mpHeaders = ['Pessoa (Sector / Cat.)'].concat(summaryData.days.map(function (iso, idx) {
         return (idx + 1) + ' (' + D.WEEKDAYS_MON_SHORT[D.weekdayMon0(iso)].slice(0, 1) + ')';
       }));
-      var groupSubTitle = 'Agrupamento: ' + (mpGroupBy === 'category' ? 'Categoria > Sector' : 'Sector > Categoria');
+      var groupSubTitle = 'Agrupamento: ' + mpModel.levelsLabel;
       setupSheetHeader(wsP, 'Matriz Mensal por Pessoa - ' + monthLabel, (filtersSummary ? filtersSummary + '  |  ' : '') + groupSubTitle, mpHeaders.length);
       wsP.addRow(mpHeaders);
       styleHeaderRow(wsP, 4);
@@ -336,17 +289,6 @@
         });
       });
 
-      var isBySector = mpGroupBy !== 'category';
-      var visibleSectors = (App.Store && App.Store.Permissions && App.Store.Permissions.getVisibleSectors)
-        ? App.Store.Permissions.getVisibleSectors()
-        : App.CONFIG.SECTORS;
-      var topDefs = isBySector
-        ? visibleSectors.map(function (s) { return { id: s.id, label: 'Sector ' + s.label }; })
-        : App.CONFIG.CATEGORIES.map(function (c) { return { id: c.id, label: c.label }; });
-      var subDefs = isBySector
-        ? App.CONFIG.CATEGORIES.map(function (c) { return { id: c.id, label: c.label }; })
-        : visibleSectors.map(function (s) { return { id: s.id, label: 'Sector ' + s.label }; });
-
       function addMpBanner(label, isSub) {
         var r = wsP.addRow([label]);
         wsP.mergeCells(r.number, 1, r.number, mpHeaders.length);
@@ -356,69 +298,57 @@
         r.getCell(1).border = THIN_BORDER;
       }
 
-      var mpSecOf = function (m) { return App.Store.getMemberMainSector(m, summaryData.days[0], summaryData.days[numDays - 1], mpOpts.filters); };
-      topDefs.forEach(function (top) {
-        var topMembers = mpMembers.filter(function (m) {
-          return isBySector ? mpSecOf(m) === top.id : m.category === top.id;
+      mpModel.rows.forEach(function (row) {
+        if (row.type === 'group') {
+          addMpBanner(App.Matrix.indentLabel(row) + ' (' + row.count + ')' + (row.collapsed ? ' (+)' : ''), row.depth > 0);
+          return;
+        }
+        var m = row.member;
+        var rowLabel = App.formatMemberName(m) + ' (' + row.sector + ' · ' + App.getCategoryMeta(m.category).short + ')';
+        var rowVals = [rowLabel];
+        var cellStyles = [null];
+
+        summaryData.days.forEach(function (iso) {
+          if (!App.Store.isMemberActiveOnDate(m, iso)) {
+            rowVals.push('—');
+            cellStyles.push({ outside: true });
+            return;
+          }
+          var mAbs = absByMemberDay[m.id + '|' + iso] || [];
+          if (mAbs.length > 0) {
+            var ab = mAbs[0];
+            var rMeta = App.getReasonMeta(ab.reason);
+            var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
+            var txt = ab.status === 'pendente' ? '(P)' : (pMeta.short || rMeta.label.slice(0, 1).toUpperCase());
+            rowVals.push(txt);
+            cellStyles.push({ bg: hexArgb(rMeta.bg), fg: hexArgb(rMeta.text) });
+          } else {
+            rowVals.push('');
+            cellStyles.push(null);
+          }
         });
-        if (!topMembers.length) return;
-        addMpBanner(top.label + ' (' + topMembers.length + ')', false);
 
-        subDefs.forEach(function (sub) {
-          var subMembers = topMembers.filter(function (m) {
-            return isBySector ? m.category === sub.id : mpSecOf(m) === sub.id;
-          });
-          if (!subMembers.length) return;
-          addMpBanner('  ' + sub.label + ' (' + subMembers.length + ')', true);
-
-          subMembers.forEach(function (m) {
-            var rowLabel = App.formatMemberName(m) + ' (' + m.sector + ' · ' + App.getCategoryMeta(m.category).short + ')';
-            var rowVals = [rowLabel];
-            var cellStyles = [null];
-
-            summaryData.days.forEach(function (iso) {
-              if (!App.Store.isMemberActiveOnDate(m, iso)) {
-                rowVals.push('—');
-                cellStyles.push({ outside: true });
-                return;
-              }
-              var mAbs = absByMemberDay[m.id + '|' + iso] || [];
-              if (mAbs.length > 0) {
-                var ab = mAbs[0];
-                var rMeta = App.getReasonMeta(ab.reason);
-                var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
-                var txt = ab.status === 'pendente' ? '(P)' : (pMeta.short || rMeta.label.slice(0, 1).toUpperCase());
-                rowVals.push(txt);
-                cellStyles.push({ bg: hexArgb(rMeta.bg), fg: hexArgb(rMeta.text) });
-              } else {
-                rowVals.push('');
-                cellStyles.push(null);
-              }
-            });
-
-            var mr = wsP.addRow(rowVals);
-            mr.height = 18;
-            mr.eachCell({ includeEmpty: true }, function (cell, colN) {
-              cell.border = THIN_BORDER;
-              cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF0F172A' }, bold: colN === 1 };
-              cell.alignment = { vertical: 'middle', horizontal: colN === 1 ? 'left' : 'center' };
-              if (colN >= 2 && colN <= numDays + 1) {
-                var st = cellStyles[colN - 1];
-                var sn = summaryData.snapshots[colN - 2];
-                if (st && st.outside) {
-                  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-                  cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF94A3B8' } };
-                } else if (st && st.bg) {
-                  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: st.bg } };
-                  cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: st.fg } };
-                } else if (sn && sn.holiday) {
-                  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
-                } else if (sn && sn.isWeekend) {
-                  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
-                }
-              }
-            });
-          });
+        var mr = wsP.addRow(rowVals);
+        mr.height = 18;
+        mr.eachCell({ includeEmpty: true }, function (cell, colN) {
+          cell.border = THIN_BORDER;
+          cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF0F172A' }, bold: colN === 1 };
+          cell.alignment = { vertical: 'middle', horizontal: colN === 1 ? 'left' : 'center' };
+          if (colN >= 2 && colN <= numDays + 1) {
+            var st = cellStyles[colN - 1];
+            var sn = summaryData.snapshots[colN - 2];
+            if (st && st.outside) {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+              cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF94A3B8' } };
+            } else if (st && st.bg) {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: st.bg } };
+              cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: st.fg } };
+            } else if (sn && sn.holiday) {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+            } else if (sn && sn.isWeekend) {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+            }
+          }
         });
       });
 
@@ -463,6 +393,14 @@
       fileBase = 'matriz_agregada_';
     }
     await downloadWorkbook(wb, fileBase + summaryData.year + '_' + D.pad2(summaryData.month + 1) + '.xlsx');
+  }
+
+  // XLSX da Matriz Anual Agregada
+  async function exportAnnualAggregatedXLSX(model, filtersSummary) {
+    var wb = createWorkbook();
+    writeAggModelSheet(wb, 'Matriz Anual ' + model.year, 'Matriz Anual Agregada - ' + model.year,
+      (filtersSummary ? filtersSummary + '  |  ' : '') + 'Agregação: ' + model.levelsLabel + '  |  Média dos dias úteis de cada mês (FTE)  |  Média anual: ' + model.workingDays + ' dias úteis', model);
+    await downloadWorkbook(wb, 'matriz_anual_agregada_' + model.year + '.xlsx');
   }
 
   // 3. XLSX Análises Multi-aba
@@ -1264,6 +1202,7 @@
   App.XlsxExport = {
     exportListXLSX: exportListXLSX,
     exportMonthlySummaryXLSX: exportMonthlySummaryXLSX,
+    exportAnnualAggregatedXLSX: exportAnnualAggregatedXLSX,
     exportAnalyticsXLSX: exportAnalyticsXLSX,
     exportTeamXLSX: exportTeamXLSX,
     exportInternsXLSX: exportInternsXLSX,

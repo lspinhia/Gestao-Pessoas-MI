@@ -2227,11 +2227,21 @@
     var totalPresentFull = 0;
     var totalPartial = 0;
     var totalAbsentFull = 0;
+    // Contributo de cada pessoa (sem nome nem id) para as matrizes agregadas por Área, Sector e Categoria.
+    var memberRows = [];
 
     for (var mIdx = 0; mIdx < members.length; mIdx++) {
       var member = members[mIdx];
       var mAbs = filteredMemberAbsMap[member.id] || [];
       var mSector = getMemberSectorOn(member, isoDate);
+      var mAbsentFactor = 0;
+      if (mAbs.length) {
+        var fFull = mAbs.some(function (x) { return x.period === 'full'; });
+        var fMorning = mAbs.some(function (x) { return x.period === 'morning'; });
+        var fAfternoon = mAbs.some(function (x) { return x.period === 'afternoon'; });
+        mAbsentFactor = (fFull || (fMorning && fAfternoon)) ? 1 : 0.5;
+      }
+      memberRows.push({ sector: mSector, category: member.category, present: 1 - mAbsentFactor, absent: mAbsentFactor });
       var catBucket = categoryTotals[member.category] || (categoryTotals[member.category] = { total: 0, presentFull: 0, partial: 0, absentFull: 0, presentFTE: 0, absentFTE: 0 });
       catBucket.total += 1;
 
@@ -2306,6 +2316,7 @@
       holiday: holiday,
       isWorkingDay: !weekend && !holiday,
       membersCount: members.length,
+      memberRows: memberRows,
       presentByCategory: presentByCategory,
       absentByCategory: absentByCategory,
       partialByCategory: partialByCategory,

@@ -547,156 +547,99 @@
   }
 
   // 3. PDF MENSAL (RESUMO ANÓNIMO)
-  function exportMonthlySummaryPDF(summaryData, options) {
-    var doc = createDoc('landscape');
-    var monthLabel = D.MONTH_NAMES[summaryData.month] + ' ' + summaryData.year;
-    var numDays = summaryData.days.length;
-
-    var head = ['Categoria / Indicador'].concat(summaryData.days.map(function (iso, idx) {
-      var snap = summaryData.snapshots[idx];
-      var wd = D.WEEKDAYS_MON_SHORT[D.weekdayMon0(iso)].slice(0, 1);
-      return String(idx + 1) + '\n' + (snap.holiday ? 'F' : wd);
-    })).concat(['Méd.']);
-
-    function avg(sum) {
-      return numDays > 0 ? D.formatNumberPT(Math.round((sum / numDays) * 10) / 10) : '0';
-    }
-
+  // Tabela de uma matriz agregada (modelo de App.Matrix): mensal (colunas = dias) ou anual (colunas = meses).
+  function drawAggModelTable(doc, model, startY) {
+    var cols = model.columns;
+    var nCols = cols.length;
+    var isYear = model.period === 'year';
+    var head = [(model.levelsLabel + ' / Indicador')].concat(cols.map(function (col) {
+      return col.label + '\n' + (isYear ? (col.sub || '') : col.sub);
+    })).concat([isYear ? 'Média anual' : 'Méd. d.ú.']);
     var body = [];
     var rowMeta = [];
-
-    body.push([{ content: 'PRESENTES POR CATEGORIA (FTE)', colSpan: numDays + 2 }]);
-    rowMeta.push({ type: 'group' });
-
-    App.CONFIG.CATEGORIES.forEach(function (cat) {
-      var sum = 0;
-      var cells = summaryData.snapshots.map(function (sn) {
-        var val = sn.categoryTotals[cat.id] ? sn.categoryTotals[cat.id].presentFTE : 0;
-        sum += val;
-        var hasCatAlert = sn.coverageAlerts.some(function (al) { return al.category === cat.id; });
-        return D.formatNumberPT(val) + (hasCatAlert ? '!' : '');
-      });
-      body.push([cat.label].concat(cells).concat([avg(sum)]));
-      rowMeta.push({ type: 'cat_present', catId: cat.id });
+    model.rows.forEach(function (row) {
+      if (row.type === 'section') {
+        body.push([{ content: safePdfText(row.label.toUpperCase()), colSpan: nCols + 2 }]);
+        rowMeta.push({ type: 'section' });
+        return;
+      }
+      var label = row.type === 'node'
+        ? App.Matrix.indentLabel(row) + (row.collapsible && row.collapsed ? ' (+)' : '')
+        : row.label;
+      body.push([safePdfText(label)].concat(row.cells.map(function (c) {
+        return safePdfText(c.text) + (c.alert === 'red' && !isYear ? '!' : '');
+      })).concat([safePdfText(row.avg.text)]));
+      rowMeta.push({ type: row.type, depth: row.depth || 0, cells: row.cells });
     });
 
-    var sumTP = 0;
-    body.push(['Total Presentes (FTE)'].concat(summaryData.snapshots.map(function (sn) {
-      sumTP += sn.totals.presentFTE;
-      var hasTot = sn.coverageAlerts.some(function (al) { return al.category === 'TOTAL'; });
-      return D.formatNumberPT(sn.totals.presentFTE) + (hasTot ? '!' : '');
-    })).concat([avg(sumTP)]));
-    rowMeta.push({ type: 'total_present' });
+    var colStyles = { 0: { halign: 'left', minCellWidth: isYear ? 60 : 46, cellPadding: { top: 1.0, right: 1.0, bottom: 1.0, left: 1.0 } } };
+    for (var d = 1; d <= nCols; d++) colStyles[d] = { halign: 'center', cellWidth: isYear ? 15 : 6.9 };
+    colStyles[nCols + 1] = { halign: 'right', cellWidth: isYear ? 20 : 11, fontStyle: 'bold' };
+    var fs = isYear ? 7 : 5.5;
 
-    body.push([{ content: 'AUSENTES POR CATEGORIA (FTE)', colSpan: numDays + 2 }]);
-    rowMeta.push({ type: 'group' });
-
-    App.CONFIG.CATEGORIES.forEach(function (cat) {
-      var sum = 0;
-      var cells = summaryData.snapshots.map(function (sn) {
-        var val = sn.categoryTotals[cat.id] ? sn.categoryTotals[cat.id].absentFTE : 0;
-        sum += val;
-        return D.formatNumberPT(val);
-      });
-      body.push([cat.label].concat(cells).concat([avg(sum)]));
-      rowMeta.push({ type: 'cat_absent', catId: cat.id });
-    });
-
-    var sumTA = 0;
-    body.push(['Total Ausentes (FTE)'].concat(summaryData.snapshots.map(function (sn) {
-      sumTA += sn.totals.absentFTE;
-      return D.formatNumberPT(sn.totals.absentFTE);
-    })).concat([avg(sumTA)]));
-    rowMeta.push({ type: 'total_absent' });
-
-    body.push([{ content: 'CAPACIDADE DIÁRIA', colSpan: numDays + 2 }]);
-    rowMeta.push({ type: 'group' });
-
-    var sumEf = 0;
-    body.push(['Efetivo no Período'].concat(summaryData.snapshots.map(function (sn) {
-      sumEf += sn.totals.total;
-      return String(sn.totals.total);
-    })).concat([avg(sumEf)]));
-    rowMeta.push({ type: 'normal' });
-
-    var sumRt = 0;
-    body.push(['% Presença'].concat(summaryData.snapshots.map(function (sn) {
-      sumRt += sn.totals.presenceRate;
-      return Math.round(sn.totals.presenceRate) + '%';
-    })).concat([Math.round(sumRt / Math.max(1, numDays)) + '%']));
-    rowMeta.push({ type: 'normal' });
-
-    var colStyles = { 0: { halign: 'left', minCellWidth: 38, fontStyle: 'bold', cellPadding: { top: 1.0, right: 1.0, bottom: 1.0, left: 1.0 } } };
-    for (var d = 1; d <= numDays; d++) colStyles[d] = { halign: 'center', cellWidth: 7.1 };
-    colStyles[numDays + 1] = { halign: 'right', cellWidth: 11, fontStyle: 'bold' };
-
-    var wantAgg = want('agregada');
-    if (wantAgg) doc.autoTable(Object.assign(baseTableOptions(28), {
+    doc.autoTable(Object.assign(baseTableOptions(startY), {
       margin: { top: 28, right: 8, bottom: 14, left: 8 },
       head: [head],
       body: body,
       styles: {
         font: 'helvetica',
-        fontSize: 5.5,
+        fontSize: fs,
         cellPadding: { top: 1.0, right: 0.35, bottom: 1.0, left: 0.35 },
         textColor: [15, 23, 42],
         lineColor: [203, 213, 225],
         lineWidth: 0.15
       },
-      headStyles: {
-        fillColor: SLATE_DARK,
-        textColor: [255, 255, 255],
-        fontStyle: 'bold',
-        halign: 'center',
-        fontSize: 5.5
-      },
+      headStyles: { fillColor: SLATE_DARK, textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center', fontSize: fs },
+      alternateRowStyles: {},
       columnStyles: colStyles,
       didParseCell: function (data) {
-        if (data.section === 'head' && data.column.index >= 1 && data.column.index <= numDays) {
-          var snH = summaryData.snapshots[data.column.index - 1];
-          if (snH.holiday) data.cell.styles.fillColor = [180, 83, 9];
-          else if (snH.isWeekend) data.cell.styles.fillColor = [71, 85, 105];
+        var col = cols[data.column.index - 1];
+        if (data.section === 'head') {
+          if (col && col.holiday) data.cell.styles.fillColor = [180, 83, 9];
+          else if (col && col.weekend) data.cell.styles.fillColor = [71, 85, 105];
+          else if (col && (col.status === 'future' || col.status === 'current')) data.cell.styles.fillColor = [100, 116, 139];
+          return;
         }
-        if (data.section !== 'body') return;
         var rm = rowMeta[data.row.index];
-        if (rm.type === 'group') {
+        if (rm.type === 'section') {
           data.cell.styles.fillColor = [226, 232, 240];
           data.cell.styles.fontStyle = 'bold';
           data.cell.styles.textColor = [30, 41, 59];
           return;
         }
-        if (rm.type === 'total_present' || rm.type === 'total_absent') {
+        if (rm.type === 'total') {
           data.cell.styles.fillColor = [241, 245, 249];
           data.cell.styles.fontStyle = 'bold';
+        } else if (rm.type === 'node' && rm.depth === 0) {
+          data.cell.styles.fontStyle = 'bold';
         }
-        if (data.column.index >= 1 && data.column.index <= numDays) {
-          var sn = summaryData.snapshots[data.column.index - 1];
-          if (sn.holiday) data.cell.styles.fillColor = [254, 243, 199];
-          else if (sn.isWeekend) data.cell.styles.fillColor = [241, 245, 249];
-
-          if (rm.type === 'cat_present') {
-            var hasCatAl = sn.coverageAlerts.some(function (al) { return al.category === rm.catId; });
-            if (hasCatAl) {
-              data.cell.styles.fillColor = [254, 226, 226];
-              data.cell.styles.textColor = [153, 27, 27];
-              data.cell.styles.fontStyle = 'bold';
-            }
-          } else if (rm.type === 'total_present') {
-            var hasTotAl = sn.coverageAlerts.some(function (al) { return al.category === 'TOTAL'; });
-            var hasAnyCatAl = sn.coverageAlerts.some(function (al) { return al.category !== 'TOTAL'; });
-            if (hasTotAl) {
-              data.cell.styles.fillColor = [254, 226, 226];
-              data.cell.styles.textColor = [153, 27, 27];
-              data.cell.styles.fontStyle = 'bold';
-            } else if (hasAnyCatAl) {
-              data.cell.styles.fillColor = [254, 243, 199];
-              data.cell.styles.textColor = [146, 64, 14];
-              data.cell.styles.fontStyle = 'bold';
-            }
+        if (col) {
+          if (col.holiday) data.cell.styles.fillColor = [254, 243, 199];
+          else if (col.weekend) data.cell.styles.fillColor = [241, 245, 249];
+          else if (col.status === 'future' || col.status === 'current') { data.cell.styles.fontStyle = 'italic'; data.cell.styles.textColor = [71, 85, 105]; }
+          var cell = rm.cells && rm.cells[data.column.index - 1];
+          if (cell && cell.alert === 'red') {
+            data.cell.styles.fillColor = [254, 226, 226];
+            data.cell.styles.textColor = [153, 27, 27];
+            data.cell.styles.fontStyle = 'bold';
+          } else if (cell && cell.alert === 'amber') {
+            data.cell.styles.fillColor = [254, 243, 199];
+            data.cell.styles.textColor = [146, 64, 14];
+            data.cell.styles.fontStyle = 'bold';
           }
         }
       }
     }));
+  }
+
+  function exportMonthlySummaryPDF(summaryData, options) {
+    var doc = createDoc('landscape');
+    var monthLabel = D.MONTH_NAMES[summaryData.month] + ' ' + summaryData.year;
+    var numDays = summaryData.days.length;
+    var aggModel = (options && options.aggModel) || App.Matrix.buildMonthlyAggregated(summaryData, {});
+
+    var wantAgg = want('agregada');
+    if (wantAgg) drawAggModelTable(doc, aggModel, 28);
 
     // Alertas detalhados e feriados do mês abaixo da tabela
     var alertRows = [];
@@ -723,7 +666,7 @@
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
       doc.setTextColor(SLATE_MUTED[0], SLATE_MUTED[1], SLATE_MUTED[2]);
-      doc.text('Legenda: (!) Vermelho = alerta de cobertura mínima na categoria ou no total | Âmbar no Total = alerta numa categoria | F = Feriado PT', 12, y);
+      doc.text(safePdfText('Agregação: ' + aggModel.levelsLabel + '  |  (!) Vermelho = alerta de cobertura mínima na linha da regra | Âmbar = alerta num subgrupo | (+) = grupo recolhido | Média: ' + aggModel.workingDays + ' dias úteis | F = Feriado PT'), 12, y);
     }
 
     if (alertRows.length > 0 && want('alertas')) {
@@ -745,10 +688,14 @@
 
     // Página seguinte: Matriz Mensal por Pessoa (com sub-agrupamento hierárquico)
     var mpOpts = options || {};
-    var mpGroupBy = mpOpts.groupBy === 'category' ? 'category' : 'sector';
     var mpMembers = App.Store.filterMembers(mpOpts.filters, { start: summaryData.days[0], end: summaryData.days[numDays - 1] });
-    var mpCollapsed = mpOpts.collapsed || null;
-    if (mpMembers.length > 0 && want('nominal')) {
+    var mpModel = mpOpts.nominalModel || App.Matrix.buildNominal({
+      members: mpMembers,
+      levels: mpOpts.levels,
+      collapsed: mpOpts.collapsed,
+      sectorOf: function (m) { return App.Store.getMemberMainSector(m, summaryData.days[0], summaryData.days[numDays - 1], mpOpts.filters); }
+    });
+    if (mpModel.rows.length > 0 && want('nominal')) {
       var absByMemberDay = {};
       summaryData.days.forEach(function (iso) {
         var dayAbs = App.Store.getAbsencesOnDay(iso, {
@@ -771,67 +718,46 @@
       var mpBody = [];
       var mpRowMeta = [];
       var mpCellMeta = [];
-      var hierarchy = getGroupHierarchy(mpGroupBy);
 
-      var mpSecOf = function (m) { return App.Store.getMemberMainSector(m, summaryData.days[0], summaryData.days[numDays - 1], mpOpts.filters); };
-      hierarchy.topDefs.forEach(function (top) {
-        var topMembers = mpMembers.filter(function (m) {
-          return hierarchy.isBySector ? mpSecOf(m) === top.id : m.category === top.id;
-        });
-        if (!topMembers.length) return;
-
-        mpBody.push([{ content: safePdfText(top.label + ' (' + topMembers.length + ')'), colSpan: numDays + 1 }]);
-        mpRowMeta.push({ type: 'group' });
-        mpCellMeta.push([]);
-        if (mpCollapsed && mpCollapsed[mpGroupBy + ':top:' + top.id]) return;
-
-        hierarchy.subDefs.forEach(function (sub) {
-          var subMembers = topMembers.filter(function (m) {
-            return hierarchy.isBySector ? m.category === sub.id : mpSecOf(m) === sub.id;
-          });
-          if (!subMembers.length) return;
-
-          mpBody.push([{ content: safePdfText('  ' + sub.label + ' (' + subMembers.length + ')'), colSpan: numDays + 1 }]);
-          mpRowMeta.push({ type: 'subgroup' });
+      mpModel.rows.forEach(function (row) {
+        if (row.type === 'group') {
+          mpBody.push([{ content: safePdfText(App.Matrix.indentLabel(row) + ' (' + row.count + ')' + (row.collapsed ? ' (+)' : '')), colSpan: numDays + 1 }]);
+          mpRowMeta.push({ type: row.depth === 0 ? 'group' : 'subgroup' });
           mpCellMeta.push([]);
-          if (mpCollapsed && mpCollapsed[mpGroupBy + ':sub:' + top.id + '|' + sub.id]) return;
-
-          subMembers.forEach(function (m) {
-            var rowLabel = safePdfText(App.formatMemberName(m) + '\n' + m.sector + ' - ' + App.getCategoryMeta(m.category).short);
-            var rowCells = [rowLabel];
-            var rowMetaCells = [null];
-
-            summaryData.days.forEach(function (iso) {
-              if (!App.Store.isMemberActiveOnDate(m, iso)) {
-                rowCells.push('-');
-                rowMetaCells.push({ outside: true });
-                return;
-              }
-              var mAbs = absByMemberDay[m.id + '|' + iso] || [];
-              if (mAbs.length > 0) {
-                var ab = mAbs[0];
-                var rMeta = App.getReasonMeta(ab.reason);
-                var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
-                var txt = ab.status === 'pendente' ? '(P)' : (pMeta.short || rMeta.label.slice(0, 1).toUpperCase());
-                rowCells.push(safePdfText(txt));
-                rowMetaCells.push({ bgRgb: hexToRgb(rMeta.bg), textRgb: hexToRgb(rMeta.text) });
-              } else {
-                rowCells.push('');
-                rowMetaCells.push(null);
-              }
-            });
-
-            mpBody.push(rowCells);
-            mpRowMeta.push({ type: 'member' });
-            mpCellMeta.push(rowMetaCells);
-          });
+          return;
+        }
+        var m = row.member;
+        var rowLabel = safePdfText(App.formatMemberName(m) + '\n' + row.sector + ' - ' + App.getCategoryMeta(m.category).short);
+        var rowCells = [rowLabel];
+        var rowMetaCells = [null];
+        summaryData.days.forEach(function (iso) {
+          if (!App.Store.isMemberActiveOnDate(m, iso)) {
+            rowCells.push('-');
+            rowMetaCells.push({ outside: true });
+            return;
+          }
+          var mAbs = absByMemberDay[m.id + '|' + iso] || [];
+          if (mAbs.length > 0) {
+            var ab = mAbs[0];
+            var rMeta = App.getReasonMeta(ab.reason);
+            var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
+            var txt = ab.status === 'pendente' ? '(P)' : (pMeta.short || rMeta.label.slice(0, 1).toUpperCase());
+            rowCells.push(safePdfText(txt));
+            rowMetaCells.push({ bgRgb: hexToRgb(rMeta.bg), textRgb: hexToRgb(rMeta.text) });
+          } else {
+            rowCells.push('');
+            rowMetaCells.push(null);
+          }
         });
+        mpBody.push(rowCells);
+        mpRowMeta.push({ type: 'member' });
+        mpCellMeta.push(rowMetaCells);
       });
 
       var mpColStyles = { 0: { halign: 'left', minCellWidth: 42, fontStyle: 'bold', cellPadding: { top: 0.9, right: 1.0, bottom: 0.9, left: 1.0 } } };
       for (var md = 1; md <= numDays; md++) mpColStyles[md] = { halign: 'center', cellWidth: 7.4 };
 
-      var mpTitleY = drawSectionHeading(doc, sectionY(doc, true), 'Matriz Mensal Nominal (' + (mpGroupBy === 'category' ? 'Categoria > Sector' : 'Sector > Categoria') + ')');
+      var mpTitleY = drawSectionHeading(doc, sectionY(doc, true), safePdfText('Matriz Mensal Nominal (' + mpModel.levelsLabel.replace(/ › /g, ' > ') + ')'));
       doc.autoTable(Object.assign(baseTableOptions(mpTitleY), {
         margin: { top: 28, right: 8, bottom: 14, left: 8 },
         head: [mpHead],
@@ -902,10 +828,30 @@
     stampHeaderAndFooter(
       doc,
       (onlyNominal ? 'Matriz Mensal Nominal - ' : onlyAgg ? 'Matriz Mensal Agregada - ' : 'Resumo Mensal - ') + monthLabel,
-      onlyNominal ? 'Ausências por pessoa e por dia' : onlyAgg ? 'Presentes e ausentes por categoria (FTE), sem nomes' : 'Matriz Mensal Agregada (FTE) e Matriz Mensal Nominal',
+      onlyNominal ? 'Ausências por pessoa e por dia' : onlyAgg ? safePdfText('Presentes e ausentes por ' + aggModel.levelsLabel.replace(/ › /g, ' > ') + ' (FTE), sem nomes') : 'Matriz Mensal Agregada (FTE) e Matriz Mensal Nominal',
       formatFiltersSummary(options)
     );
     doc.save((onlyNominal ? 'matriz_nominal_' : onlyAgg ? 'matriz_agregada_' : 'resumo_mensal_') + summaryData.year + '_' + D.pad2(summaryData.month + 1) + '.pdf');
+  }
+
+  // PDF da Matriz Anual Agregada (12 meses; média dos dias úteis de cada mês).
+  function exportAnnualAggregatedPDF(model, options) {
+    var doc = createDoc('landscape');
+    drawAggModelTable(doc, model, 28);
+    var y = doc.lastAutoTable.finalY + 6;
+    var pageH = doc.internal.pageSize.getHeight();
+    if (y > pageH - 20) { doc.addPage(); y = 32; }
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(SLATE_MUTED[0], SLATE_MUTED[1], SLATE_MUTED[2]);
+    doc.text(safePdfText('Cada mês: média dos dias úteis (sem fins-de-semana nem feriados). Média anual: média dos ' + model.workingDays + ' dias úteis do ano. Meses em itálico ("previsão"/"em curso"): calculados com as ausências já registadas. (+) = grupo recolhido.'), 12, y, { maxWidth: doc.internal.pageSize.getWidth() - 24 });
+    stampHeaderAndFooter(
+      doc,
+      'Matriz Anual Agregada - ' + model.year,
+      safePdfText('Média mensal de presentes e ausentes por ' + model.levelsLabel.replace(/ › /g, ' > ') + ' (FTE), sem nomes'),
+      formatFiltersSummary(options)
+    );
+    doc.save('matriz_anual_agregada_' + model.year + '.pdf');
   }
 
   // 4. PDF SEMANAL
@@ -1657,6 +1603,7 @@
     exportAnnualPDF: exportAnnualPDF,
     exportMonthlyPDF: exportMonthlyPDF,
     exportMonthlySummaryPDF: exportMonthlySummaryPDF,
+    exportAnnualAggregatedPDF: exportAnnualAggregatedPDF,
     exportWeeklyPDF: exportWeeklyPDF,
     exportDailyPDF: exportDailyPDF,
     exportListPDF: exportListPDF,

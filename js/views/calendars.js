@@ -15,7 +15,11 @@
     annualMode: 'heatmap', // 'heatmap' | 'gantt'
     weeklyGroupBy: 'sector', // 'sector' | 'category'
     monthlyGroupBy: 'sector', // 'sector' | 'category'
-    monthlyTab: 'nominal', // 'nominal' | 'agregada' (Mensal Resumo)
+    monthlyTab: 'nominal', // 'nominal' | 'agregada' | 'anual' (Mensal Resumo)
+    aggLevels: ['area', 'sector', 'category'], // níveis das matrizes agregadas (mensal e anual)
+    aggCollapsed: {},
+    nominalLevels: ['area', 'sector', 'category'], // níveis da Matriz Mensal Nominal
+    nominalCollapsed: {},
     dailyLevels: ['category', 'sector', ''], // agrupamento das caixas Presentes/Ausentes da vista Diário
     dailyCollapsed: {},
     monthlyCollapsed: {},
@@ -62,7 +66,11 @@
       if (parsed.annualMode === 'heatmap' || parsed.annualMode === 'gantt') ui.annualMode = parsed.annualMode;
       if (parsed.monthlyGroupBy === 'sector' || parsed.monthlyGroupBy === 'category') ui.monthlyGroupBy = parsed.monthlyGroupBy;
       if (parsed.weeklyGroupBy === 'sector' || parsed.weeklyGroupBy === 'category') ui.weeklyGroupBy = parsed.weeklyGroupBy;
-      if (parsed.monthlyTab === 'nominal' || parsed.monthlyTab === 'agregada') ui.monthlyTab = parsed.monthlyTab;
+      if (parsed.monthlyTab === 'nominal' || parsed.monthlyTab === 'agregada' || parsed.monthlyTab === 'anual') ui.monthlyTab = parsed.monthlyTab;
+      if (Array.isArray(parsed.aggLevels)) ui.aggLevels = App.Matrix.sanitizeLevels(parsed.aggLevels);
+      if (Array.isArray(parsed.nominalLevels)) ui.nominalLevels = App.Matrix.sanitizeLevels(parsed.nominalLevels);
+      if (isPlainObject(parsed.aggCollapsed)) ui.aggCollapsed = sanitizeCollapsedMap(parsed.aggCollapsed);
+      if (isPlainObject(parsed.nominalCollapsed)) ui.nominalCollapsed = sanitizeCollapsedMap(parsed.nominalCollapsed);
       if (Array.isArray(parsed.dailyLevels) && parsed.dailyLevels.length === 3 && parsed.dailyLevels.every(function (x) { return ['', 'area', 'sector', 'category'].indexOf(x) >= 0; }) && parsed.dailyLevels[0]) {
         ui.dailyLevels = parsed.dailyLevels.slice();
       }
@@ -89,6 +97,10 @@
         monthlyGroupBy: ui.monthlyGroupBy,
         weeklyGroupBy: ui.weeklyGroupBy,
         monthlyTab: ui.monthlyTab,
+        aggLevels: ui.aggLevels,
+        aggCollapsed: ui.aggCollapsed,
+        nominalLevels: ui.nominalLevels,
+        nominalCollapsed: ui.nominalCollapsed,
         dailyLevels: ui.dailyLevels,
         dailyCollapsed: ui.dailyCollapsed,
         listYearScope: ui.listYearScope,
@@ -392,7 +404,7 @@
 
   function getPeriodLabel() {
     var d = D.parseISO(ui.anchorDate);
-    if (ui.subView === 'anual') return 'Ano ' + d.getFullYear();
+    if (ui.subView === 'anual' || (ui.subView === 'mensal_resumo' && ui.monthlyTab === 'anual')) return 'Ano ' + d.getFullYear();
     if (ui.subView === 'mensal' || ui.subView === 'mensal_resumo') return D.MONTH_NAMES[d.getMonth()] + ' ' + d.getFullYear();
     if (ui.subView === 'semanal') {
       var ws = D.startOfWeekISO(ui.anchorDate);
@@ -718,12 +730,10 @@
   }
 
   function renderMonthlySummaryView() {
+    if (ui.monthlyTab === 'anual') return renderAnnualSummaryView();
     var data = getMonthlySummaryData();
     var today = D.todayISO();
     var numDays = data.days.length;
-    var monthStart = data.days[0];
-    var monthEnd = data.days[numDays - 1];
-    var members = App.Store.filterMembers(getActiveFilterObj(), { start: monthStart, end: monthEnd });
 
     var headCols = data.days.map(function (iso, idx) {
       var snap = data.snapshots[idx];
@@ -740,19 +750,6 @@
       );
     }).join('');
 
-    function cellClass(snap, iso, extra) {
-      var c = [];
-      if (iso === today) c.push('today');
-      if (snap.holiday) c.push('holiday');
-      else if (snap.isWeekend) c.push('weekend');
-      if (extra) c.push(extra);
-      return c.length ? ' class="' + c.join(' ') + '"' : '';
-    }
-
-    function avg(sum) {
-      return numDays > 0 ? D.formatNumberPT(Math.round((sum / numDays) * 10) / 10) : '0';
-    }
-
     // Secção 1: Matriz interativa Pessoa × Dias
     var absByMemberDay = {};
     data.days.forEach(function (iso) {
@@ -767,65 +764,70 @@
       });
     });
 
-    var mpRes = buildCollapsibleGroupRows({
-      members: members,
-      refStart: data.days[0],
-      refEnd: data.days[data.days.length - 1],
-      groupBy: ui.monthlyGroupBy,
-      collapsedMap: ui.monthlyCollapsed,
-      toggleAttr: 'data-mp-toggle',
-      colSpanFill: numDays,
-      renderMemberRow: function (m) {
-        var memberDisplay = App.formatMemberName(m);
-        var canCreate = App.Store.Permissions.canCreateForMember(m.id);
-        var dayCells = data.days.map(function (iso, idx) {
-          var snap = data.snapshots[idx];
-          if (!App.Store.isMemberActiveOnDate(m, iso)) {
-            return '<td class="mp-cell outside-stay" data-tooltip="Fora do período de permanência">—</td>';
-          }
+    function renderMemberRow(m) {
+      var memberDisplay = App.formatMemberName(m);
+      var canCreate = App.Store.Permissions.canCreateForMember(m.id);
+      var dayCells = data.days.map(function (iso, idx) {
+        var snap = data.snapshots[idx];
+        if (!App.Store.isMemberActiveOnDate(m, iso)) {
+          return '<td class="mp-cell outside-stay" data-tooltip="Fora do período de permanência">—</td>';
+        }
 
-          var tdCls = ['mp-cell'];
-          if (iso === today) tdCls.push('today');
-          if (snap.holiday) tdCls.push('holiday');
-          else if (snap.isWeekend) tdCls.push('weekend');
+        var tdCls = ['mp-cell'];
+        if (iso === today) tdCls.push('today');
+        if (snap.holiday) tdCls.push('holiday');
+        else if (snap.isWeekend) tdCls.push('weekend');
 
-          var mAbs = absByMemberDay[m.id + '|' + iso] || [];
-          if (mAbs.length > 0) {
-            var ab = mAbs[0];
-            var rMeta = App.getReasonMeta(ab.reason);
-            var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
-            var sMeta = App.CONFIG.STATUSES[ab.status] || App.CONFIG.STATUSES.pendente;
-            var badgeTxt = ab.status === 'pendente' ? '⏳' : (pMeta.short || rMeta.label.slice(0, 1).toUpperCase());
-            var tipTxt = memberDisplay + ' · ' + D.formatDatePT(iso) + ' · ' + rMeta.label + ' (' + pMeta.label + ') · ' + sMeta.label + (mAbs.length > 1 ? ' (+' + (mAbs.length - 1) + ')' : '');
-            return (
-              '<td class="' + tdCls.join(' ') + '">' +
-              '<span class="mp-absence-pill' + (ab.status === 'pendente' ? ' pending' : '') + '" ' +
-              'data-absence-id="' + App.escapeHtml(ab.id) + '" ' +
-              (absTip(ab) ? absTip(ab).trim() + ' ' : 'data-tooltip="' + App.escapeHtml(tipTxt) + '" ') +
-              'style="background:' + rMeta.bg + ';color:' + rMeta.text + ';border-color:' + rMeta.color + ';">' +
-              App.escapeHtml(badgeTxt) +
-              '</span></td>'
-            );
-          }
+        var mAbs = absByMemberDay[m.id + '|' + iso] || [];
+        if (mAbs.length > 0) {
+          var ab = mAbs[0];
+          var rMeta = App.getReasonMeta(ab.reason);
+          var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
+          var sMeta = App.CONFIG.STATUSES[ab.status] || App.CONFIG.STATUSES.pendente;
+          var badgeTxt = ab.status === 'pendente' ? '⏳' : (pMeta.short || rMeta.label.slice(0, 1).toUpperCase());
+          var tipTxt = memberDisplay + ' · ' + D.formatDatePT(iso) + ' · ' + rMeta.label + ' (' + pMeta.label + ') · ' + sMeta.label + (mAbs.length > 1 ? ' (+' + (mAbs.length - 1) + ')' : '');
+          return (
+            '<td class="' + tdCls.join(' ') + '">' +
+            '<span class="mp-absence-pill' + (ab.status === 'pendente' ? ' pending' : '') + '" ' +
+            'data-absence-id="' + App.escapeHtml(ab.id) + '" ' +
+            (absTip(ab) ? absTip(ab).trim() + ' ' : 'data-tooltip="' + App.escapeHtml(tipTxt) + '" ') +
+            'style="background:' + rMeta.bg + ';color:' + rMeta.text + ';border-color:' + rMeta.color + ';">' +
+            App.escapeHtml(badgeTxt) +
+            '</span></td>'
+          );
+        }
 
-          var selectAttrs = '';
-          if (canCreate) {
-            tdCls.push('mp-selectable');
-            selectAttrs = ' data-mp-member="' + App.escapeHtml(m.id) + '" data-mp-date="' + iso + '" data-tooltip="' + App.escapeHtml(memberDisplay + ' · ' + D.formatDatePT(iso) + ' — Clique ou arraste para registar ausência') + '"';
-          }
-          return '<td class="' + tdCls.join(' ') + '"' + selectAttrs + '></td>';
-        }).join('');
+        var selectAttrs = '';
+        if (canCreate) {
+          tdCls.push('mp-selectable');
+          selectAttrs = ' data-mp-member="' + App.escapeHtml(m.id) + '" data-mp-date="' + iso + '" data-tooltip="' + App.escapeHtml(memberDisplay + ' · ' + D.formatDatePT(iso) + ' — Clique ou arraste para registar ausência') + '"';
+        }
+        return '<td class="' + tdCls.join(' ') + '"' + selectAttrs + '></td>';
+      }).join('');
 
-        return (
-          '<tr>' +
-          '<td class="col-member">' + renderMemberLink(m) + '<br><small style="color:var(--text-light);">' + App.escapeHtml(m.sector) + ' · ' + App.escapeHtml(App.getCategoryMeta(m.category).short) + '</small></td>' +
-          dayCells +
-          '</tr>'
-        );
-      }
-    });
+      return (
+        '<tr>' +
+        '<td class="col-member">' + renderMemberLink(m) + '<br><small style="color:var(--text-light);">' + App.escapeHtml(m.sector) + ' · ' + App.escapeHtml(App.getCategoryMeta(m.category).short) + '</small></td>' +
+        dayCells +
+        '</tr>'
+      );
+    }
 
-    var toggleAllMpBtn = renderToggleAllGroupsButton('mp-toggle-all', mpRes);
+    var nomModel = buildNominalModel(data, ui.nominalCollapsed);
+    var nomRowsHtml = nomModel.rows.map(function (row) {
+      if (row.type === 'member') return renderMemberRow(row.member);
+      var isTop = row.depth === 0;
+      return (
+        '<tr class="' + (isTop ? 'mp-group-row' : 'mp-subgroup-row') + '" data-nom-toggle="' + App.escapeHtml(row.key) + '" role="button" tabindex="0" aria-expanded="' + (!row.collapsed) + '">' +
+        '<td class="col-member ' + (isTop ? 'mp-group-cell' : 'mp-subgroup-cell') + '"' + (row.depth > 1 ? ' style="padding-left:' + (10 + row.depth * 16) + 'px;"' : '') + '>' +
+        '  <span class="mp-group-chevron">' + (row.collapsed ? '▸' : '▾') + '</span> ' +
+        renderGroupBadge(row) +
+        '  <span class="mp-group-count">(' + row.count + ')</span>' +
+        '</td>' +
+        '<td colspan="' + numDays + '" class="' + (isTop ? 'mp-group-fill' : 'mp-subgroup-fill') + '"></td>' +
+        '</tr>'
+      );
+    }).join('');
 
     var personMatrixSection = (
       '<div class="card">' +
@@ -835,111 +837,28 @@
       '      <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">Clique num quadrado ou arraste ao longo de vários dias numa linha para criar uma ausência. Clique num grupo para enrolar/desenrolar.</div>' +
       '    </div>' +
       '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;" class="no-print">' +
-      '      <div class="segmented">' +
-      '        <button type="button" class="segmented-btn' + (ui.monthlyGroupBy === 'sector' ? ' active' : '') + '" data-month-group="sector">Agrupar por Sector</button>' +
-      '        <button type="button" class="segmented-btn' + (ui.monthlyGroupBy === 'category' ? ' active' : '') + '" data-month-group="category">Agrupar por Categoria</button>' +
-      '      </div>' +
-      toggleAllMpBtn +
       renderClearFiltersButton() +
-      '    </div>' +
-      '  </div>' +
-      '  <div class="card-header no-print" style="margin-bottom:8px;">' +
-      renderLevelGroupButtons('mp', mpRes, ui.monthlyGroupBy) +
-      '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
       '      <button type="button" class="btn btn-secondary btn-sm" id="mp-export-csv">Exportar CSV</button>' +
       '      <button type="button" class="btn btn-secondary btn-sm" id="mp-export-xlsx">Exportar XLSX</button>' +
       '      <button type="button" class="btn btn-primary btn-sm" id="mp-export-pdf">Exportar PDF</button>' +
       '    </div>' +
       '  </div>' +
+      renderLevelBar('nom', ui.nominalLevels, nomModel.levelKeys, 'Agrupar pessoas por') +
       renderActiveFiltersChipsOnly() +
       '  <div class="summary-matrix-wrap"><table class="month-person-table">' +
       '    <thead><tr><th class="col-member">Pessoa</th>' + headCols + '</tr></thead>' +
-      '    <tbody>' + (mpRes.rowsHtml || '<tr><td colspan="' + (numDays + 1) + '" class="empty-state">Sem membros para mostrar. Adicione elementos na aba Equipa ou ajuste os filtros.</td></tr>') + '</tbody>' +
+      '    <tbody>' + (nomRowsHtml || '<tr><td colspan="' + (numDays + 1) + '" class="empty-state">Sem membros para mostrar. Adicione elementos na aba Equipa ou ajuste os filtros.</td></tr>') + '</tbody>' +
       '  </table></div>' +
       '</div>'
     );
 
-    // Secção 2: Matriz Anónima por Categoria (FTE)
-    // Presentes por Categoria
-    var presentCatRows = App.CONFIG.CATEGORIES.map(function (cat) {
-      var sum = 0;
-      var cells = data.snapshots.map(function (snap, idx) {
-        var val = snap.categoryTotals[cat.id] ? snap.categoryTotals[cat.id].presentFTE : 0;
-        sum += val;
-        var catAlerts = snap.coverageAlerts.filter(function (al) { return al.category === cat.id; });
-        var hasAlert = catAlerts.length > 0;
-        var tipAttr = hasAlert
-          ? ' title="' + App.escapeHtml('Alerta cobertura (' + cat.label + '): ' + catAlerts.map(function (al) {
-              return 'Sector ' + al.sector + ' (' + D.formatNumberPT(al.actualPresent) + '/' + al.minPresent + ')';
-            }).join('; ')) + '"'
-          : '';
-        return '<td' + cellClass(snap, data.days[idx], hasAlert ? 'alert-cell' : '') + tipAttr + '>' + D.formatNumberPT(val) + (hasAlert ? ' ⚠' : '') + '</td>';
-      }).join('');
-      return '<tr><td class="col-cat"><span class="dot" style="background:' + cat.color + ';margin-right:6px;"></span>' + App.escapeHtml(cat.label) + '</td>' + cells + '<td class="num"><strong>' + avg(sum) + '</strong></td></tr>';
-    }).join('');
-
-    var sumTotalPresent = 0;
-    var totalPresentRow = '<tr class="total-row"><td class="col-cat">Total Presentes (FTE)</td>' + data.snapshots.map(function (snap, idx) {
-      sumTotalPresent += snap.totals.presentFTE;
-      var totalAlerts = snap.coverageAlerts.filter(function (al) { return al.category === 'TOTAL'; });
-      var catOnlyAlerts = snap.coverageAlerts.filter(function (al) { return al.category !== 'TOTAL'; });
-      var clsExtra = '';
-      var marker = '';
-      var tipAttr = '';
-      if (totalAlerts.length > 0) {
-        clsExtra = 'alert-cell';
-        marker = ' ⚠';
-        tipAttr = ' title="' + App.escapeHtml('Alerta cobertura no Total: ' + totalAlerts.map(function (al) {
-          return 'Sector ' + al.sector + ' (' + D.formatNumberPT(al.actualPresent) + '/' + al.minPresent + ')';
-        }).join('; ')) + '"';
-      } else if (catOnlyAlerts.length > 0) {
-        clsExtra = 'alert-cell-warn';
-        marker = ' •';
-        tipAttr = ' title="' + App.escapeHtml('Alerta de cobertura em categoria(s): ' + catOnlyAlerts.map(function (al) {
-          return al.sector + ' ' + al.category + ' (' + D.formatNumberPT(al.actualPresent) + '/' + al.minPresent + ')';
-        }).join('; ')) + '"';
-      }
-      return '<td' + cellClass(snap, data.days[idx], clsExtra) + tipAttr + '>' + D.formatNumberPT(snap.totals.presentFTE) + marker + '</td>';
-    }).join('') + '<td class="num">' + avg(sumTotalPresent) + '</td></tr>';
-
-    // Ausentes por Categoria
-    var absentCatRows = App.CONFIG.CATEGORIES.map(function (cat) {
-      var sum = 0;
-      var cells = data.snapshots.map(function (snap, idx) {
-        var val = snap.categoryTotals[cat.id] ? snap.categoryTotals[cat.id].absentFTE : 0;
-        sum += val;
-        return '<td' + cellClass(snap, data.days[idx]) + '>' + (val > 0 ? D.formatNumberPT(val) : '<span style="color:var(--text-light);">0</span>') + '</td>';
-      }).join('');
-      return '<tr><td class="col-cat"><span class="dot" style="background:' + cat.color + ';margin-right:6px;"></span>' + App.escapeHtml(cat.label) + '</td>' + cells + '<td class="num"><strong>' + avg(sum) + '</strong></td></tr>';
-    }).join('');
-
-    var sumTotalAbsent = 0;
-    var totalAbsentRow = '<tr class="total-row"><td class="col-cat">Total Ausentes (FTE)</td>' + data.snapshots.map(function (snap, idx) {
-      sumTotalAbsent += snap.totals.absentFTE;
-      return '<td' + cellClass(snap, data.days[idx]) + '>' + D.formatNumberPT(snap.totals.absentFTE) + '</td>';
-    }).join('') + '<td class="num">' + avg(sumTotalAbsent) + '</td></tr>';
-
-    var sumEffective = 0;
-    var effectiveRow = '<tr><td class="col-cat"><strong>Efetivo no Período</strong></td>' + data.snapshots.map(function (snap, idx) {
-      sumEffective += snap.totals.total;
-      return '<td' + cellClass(snap, data.days[idx]) + '>' + snap.totals.total + '</td>';
-    }).join('') + '<td class="num"><strong>' + avg(sumEffective) + '</strong></td></tr>';
-
-    var sumRate = 0;
-    var rateRow = '<tr><td class="col-cat"><strong>% Presença</strong></td>' + data.snapshots.map(function (snap, idx) {
-      sumRate += snap.totals.presenceRate;
-      return '<td' + cellClass(snap, data.days[idx]) + '>' + Math.round(snap.totals.presenceRate) + '%</td>';
-    }).join('') + '<td class="num"><strong>' + Math.round(sumRate / Math.max(1, numDays)) + '%</strong></td></tr>';
-
-    var tabsHtml = '<div class="inner-tabs no-print" role="tablist">' +
-      '<button type="button" role="tab" class="inner-tab' + (ui.monthlyTab === 'nominal' ? ' active' : '') + '" data-month-tab="nominal" aria-selected="' + (ui.monthlyTab === 'nominal') + '">Matriz Mensal Nominal</button>' +
-      '<button type="button" role="tab" class="inner-tab' + (ui.monthlyTab === 'agregada' ? ' active' : '') + '" data-month-tab="agregada" aria-selected="' + (ui.monthlyTab === 'agregada') + '">Matriz Mensal Agregada</button>' +
-      '</div>';
+    var tabsHtml = renderMonthlyTabs();
 
     if (ui.monthlyTab === 'nominal') {
       return '<div class="stack-md">' + tabsHtml + personMatrixSection + '</div>';
     }
 
+    var aggModel = App.Matrix.buildMonthlyAggregated(data, { levels: ui.aggLevels, collapsed: ui.aggCollapsed });
     return (
       '<div class="stack-md">' +
       tabsHtml +
@@ -947,8 +866,8 @@
       '  <div class="card-header" style="margin-bottom:10px;">' +
       '    <div>' +
       '      <h3 class="card-title">Matriz Mensal Agregada</h3>' +
-      '      <span style="font-size:13px;color:var(--text-muted);">Presentes e ausentes por categoria, sem nomes (clique num dia para ver o detalhe diário)</span>' +
-      '      <div style="font-size:11.5px;color:var(--text-light);margin-top:2px;"><strong>⚠ Vermelho:</strong> alerta de cobertura mínima (na categoria ou no total) · <strong>• Âmbar no Total:</strong> alerta numa categoria específica</div>' +
+      '      <span style="font-size:13px;color:var(--text-muted);">Presentes e ausentes por ' + App.escapeHtml(aggModel.levelsLabel) + ', sem nomes (clique num dia para ver o detalhe diário)</span>' +
+      '      <div style="font-size:11.5px;color:var(--text-light);margin-top:2px;"><strong>⚠ Vermelho:</strong> alerta de cobertura mínima na linha exacta da regra (sector, ou sector e categoria) · <strong>• Âmbar:</strong> alerta num subgrupo desta linha · A média considera apenas os ' + aggModel.workingDays + ' dias úteis do mês.</div>' +
       '    </div>' +
       '    <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">' +
       '      <button type="button" class="btn btn-secondary btn-sm" id="summary-export-csv">Exportar CSV</button>' +
@@ -956,26 +875,172 @@
       '      <button type="button" class="btn btn-primary btn-sm" id="summary-export-pdf">Exportar PDF</button>' +
       '    </div>' +
       '  </div>' +
+      renderLevelBar('agg', ui.aggLevels, aggModel.levelKeys, 'Agregar por') +
       renderActiveFiltersChipsOnly() +
-      '  <div class="summary-matrix-wrap"><table class="summary-matrix">' +
-      '    <thead><tr><th class="col-cat">Categoria / Indicador</th>' + headCols + '<th>Média/Dia</th></tr></thead>' +
-      '    <tbody>' +
-      '      <tr class="group-row"><td colspan="' + (numDays + 2) + '"><span class="tip-label" data-tooltip="FTE (Full-Time Equivalent): dia completo vale 1,0 e meio-dia (Manhã ou Tarde) vale 0,5.">Presentes por Categoria (FTE)</span></td></tr>' +
-      presentCatRows +
-      totalPresentRow +
-      '      <tr class="group-row"><td colspan="' + (numDays + 2) + '"><span class="tip-label" data-tooltip="FTE (Full-Time Equivalent): dia completo ausente vale 1,0 e meio-dia vale 0,5.">Ausentes por Categoria (FTE)</span></td></tr>' +
-      absentCatRows +
-      totalAbsentRow +
-      '      <tr class="group-row"><td colspan="' + (numDays + 2) + '">Capacidade Diária</td></tr>' +
-      effectiveRow +
-      rateRow +
-      '    </tbody>' +
-      '  </table></div>' +
+      renderAggTable(aggModel) +
       '</div>' +
       '</div>'
     );
   }
 
+  function renderMonthlyTabs() {
+    function tab(id, label) {
+      return '<button type="button" role="tab" class="inner-tab' + (ui.monthlyTab === id ? ' active' : '') + '" data-month-tab="' + id + '" aria-selected="' + (ui.monthlyTab === id) + '">' + label + '</button>';
+    }
+    return '<div class="inner-tabs no-print" role="tablist">' +
+      tab('nominal', 'Matriz Mensal Nominal') + tab('agregada', 'Matriz Mensal Agregada') + tab('anual', 'Matriz Anual Agregada') +
+      '</div>';
+  }
+
+  // Modelo da matriz nominal do mês (pessoas agrupadas pela enfermaria principal no período).
+  function buildNominalModel(data, collapsed) {
+    var first = data.days[0];
+    var last = data.days[data.days.length - 1];
+    var members = App.Store.filterMembers(getActiveFilterObj(), { start: first, end: last });
+    var secCache = {};
+    return App.Matrix.buildNominal({
+      members: members,
+      levels: ui.nominalLevels,
+      collapsed: collapsed || {},
+      sectorOf: function (m) {
+        if (!(m.id in secCache)) secCache[m.id] = App.Store.getMemberMainSector(m, first, last, getActiveFilterObj());
+        return secCache[m.id];
+      }
+    });
+  }
+
+  function renderGroupBadge(row) {
+    if (row.kind === 'area') {
+      return '<span class="team-area-dot" style="background:' + App.escapeHtml(row.color || '#475569') + ';"></span>' + App.escapeHtml(row.label);
+    }
+    if (row.kind === 'sector') {
+      return '<span class="badge" style="background:' + (row.bg || '') + ';color:' + (row.color || '') + ';">' + App.escapeHtml(row.label) + '</span>';
+    }
+    return '<span class="dot" style="background:' + App.escapeHtml(row.color || '#94a3b8') + ';margin-right:6px;"></span>' + App.escapeHtml(row.label);
+  }
+
+  // Barra de escolha dos níveis (1.º › 2.º › 3.º) e botões de recolher/expandir por nível.
+  function renderLevelBar(prefix, levels, levelKeys, title) {
+    var LL = App.Matrix.LEVEL_LABELS;
+    function levelSelect(idx) {
+      var cur = levels[idx] || '';
+      var opts = (idx === 0 ? [] : [{ v: '', l: '— nenhum —' }]).concat(App.Matrix.LEVEL_KINDS.map(function (k) { return { v: k, l: LL[k] }; }));
+      return '<select class="input-select input-select-sm" data-lvl-sel="' + prefix + '|' + idx + '" aria-label="' + (idx + 1) + '.º nível de agrupamento">' +
+        opts.map(function (o) { return '<option value="' + o.v + '"' + (cur === o.v ? ' selected' : '') + '>' + o.l + '</option>'; }).join('') + '</select>';
+    }
+    var act = App.Matrix.activeLevels(levels);
+    // Em matrizes agregadas, o último nível não tem subgrupos: não há o que recolher.
+    var lastCollapsible = prefix === 'agg' ? act.length - 1 : act.length;
+    var levelBtns = act.slice(0, lastCollapsible).map(function (k, idx) {
+      return '<span class="group-ctrls"><span class="group-ctrls-label">' + LL[k] + ':</span>' +
+        '<button type="button" class="btn btn-ghost btn-xs" data-lvl-act="' + prefix + '|' + idx + '|collapse" title="Recolher todos os grupos de ' + LL[k] + '">Recolher</button>' +
+        '<button type="button" class="btn btn-ghost btn-xs" data-lvl-act="' + prefix + '|' + idx + '|expand" title="Expandir todos os grupos de ' + LL[k] + '">Expandir</button></span>';
+    }).join('');
+    var allBtns = lastCollapsible > 0
+      ? '<span class="group-ctrls"><span class="group-ctrls-label">Tudo:</span>' +
+        '<button type="button" class="btn btn-ghost btn-xs" data-lvl-act="' + prefix + '|all|collapse">Recolher</button>' +
+        '<button type="button" class="btn btn-ghost btn-xs" data-lvl-act="' + prefix + '|all|expand">Expandir</button></span>'
+      : '';
+    return (
+      '<div class="card-header no-print level-bar" style="margin-bottom:8px;gap:10px;" data-lvl-keys="' + prefix + '" data-keys="' + App.escapeHtml(JSON.stringify(levelKeys || [])) + '">' +
+      '  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><strong style="font-size:13px;">' + App.escapeHtml(title) + '</strong> ' +
+      levelSelect(0) + '<span>›</span>' + levelSelect(1) + '<span>›</span>' + levelSelect(2) + '</div>' +
+      '  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' + levelBtns + allBtns + '</div>' +
+      '</div>'
+    );
+  }
+
+  // Tabela HTML de uma matriz agregada (mensal: colunas = dias; anual: colunas = meses).
+  function renderAggTable(model) {
+    var nCols = model.columns.length;
+    var isYear = model.period === 'year';
+    var head = model.columns.map(function (col) {
+      var cls = [];
+      if (col.today) cls.push('today');
+      if (col.holiday) cls.push('holiday');
+      else if (col.weekend) cls.push('weekend');
+      if (col.status === 'future' || col.status === 'current') cls.push('forecast');
+      var inner = isYear
+        ? '<button type="button" class="summary-day-btn" data-open-agg-month="' + col.iso + '"><span>' + App.escapeHtml(col.label) + '</span>' + (col.sub ? '<small>' + App.escapeHtml(col.sub) + '</small>' : '') + '</button>'
+        : '<button type="button" class="summary-day-btn" data-open-day="' + col.iso + '"><span>' + App.escapeHtml(col.label) + '</span>' + (col.holiday ? '<small title="' + App.escapeHtml(col.holiday.name) + '">🇵🇹</small>' : '<small>' + App.escapeHtml(col.sub) + '</small>') + '</button>';
+      return '<th class="' + cls.join(' ') + '" title="' + App.escapeHtml(col.title + (isYear ? ' — clique para abrir a Matriz Mensal Agregada' : '')) + '">' + inner + '</th>';
+    }).join('');
+
+    function cellHtml(cell, col) {
+      var cls = [];
+      if (col.today) cls.push('today');
+      if (col.holiday) cls.push('holiday');
+      else if (col.weekend) cls.push('weekend');
+      if (col.status === 'future' || col.status === 'current') cls.push('forecast');
+      var marker = '';
+      if (cell.alert === 'red') { cls.push('alert-cell'); marker = isYear ? '' : ' ⚠'; }
+      else if (cell.alert === 'amber') { cls.push('alert-cell-warn'); marker = ' •'; }
+      var txt = cell.v === 0 && !cell.alert ? '<span style="color:var(--text-light);">' + App.escapeHtml(cell.text) + '</span>' : App.escapeHtml(cell.text);
+      return '<td' + (cls.length ? ' class="' + cls.join(' ') + '"' : '') + (cell.tip ? ' title="' + App.escapeHtml(cell.tip) + '"' : '') + '>' + txt + marker + '</td>';
+    }
+
+    var body = model.rows.map(function (row) {
+      if (row.type === 'section') {
+        return '<tr class="group-row"><td colspan="' + (nCols + 2) + '"><span class="tip-label" data-tooltip="' + App.escapeHtml(row.tip || '') + '">' + App.escapeHtml(row.label) + '</span></td></tr>';
+      }
+      var cells = row.cells.map(function (c, i) { return cellHtml(c, model.columns[i]); }).join('');
+      var avgCell = '<td class="num"><strong>' + App.escapeHtml(row.avg.text) + '</strong></td>';
+      if (row.type === 'total') {
+        return '<tr class="total-row"><td class="col-cat">' + App.escapeHtml(row.label) + '</td>' + cells + avgCell + '</tr>';
+      }
+      var toggle = row.collapsible
+        ? '<button type="button" class="agg-toggle" data-agg-toggle="' + App.escapeHtml(row.key) + '" aria-expanded="' + (!row.collapsed) + '" title="' + (row.collapsed ? 'Expandir' : 'Recolher') + '">' + (row.collapsed ? '▸' : '▾') + '</button>'
+        : '<span class="agg-toggle-spacer"></span>';
+      return '<tr class="agg-node agg-l' + row.depth + '"><td class="col-cat" style="padding-left:' + (6 + row.depth * 16) + 'px;">' + toggle + renderGroupBadge(row) + '</td>' + cells + avgCell + '</tr>';
+    }).join('');
+
+    return '<div class="summary-matrix-wrap"><table class="summary-matrix' + (isYear ? ' summary-matrix-year' : '') + '">' +
+      '<thead><tr><th class="col-cat">' + App.escapeHtml(model.levelsLabel) + ' / Indicador</th>' + head + '<th>' + App.escapeHtml(model.avgLabel) + '</th></tr></thead>' +
+      '<tbody>' + body + '</tbody></table></div>';
+  }
+
+  function getAnnualSummaryData(year) {
+    var days = D.eachDayBetween(year + '-01-01', year + '-12-31');
+    var snapshots = days.map(function (iso) {
+      return App.Store.getDaySnapshot(iso, {
+        includePending: ui.filters.includePending,
+        reason: ui.filters.reason,
+        filters: getActiveFilterObj()
+      });
+    });
+    return { year: year, days: days, snapshots: snapshots };
+  }
+
+  function buildAnnualModel(collapsed) {
+    var year = D.parseISO(ui.anchorDate).getFullYear();
+    return App.Matrix.buildAnnualAggregated(getAnnualSummaryData(year), { levels: ui.aggLevels, collapsed: collapsed });
+  }
+
+  function renderAnnualSummaryView() {
+    var model = buildAnnualModel(ui.aggCollapsed);
+    return (
+      '<div class="stack-md">' +
+      renderMonthlyTabs() +
+      '<div class="card">' +
+      '  <div class="card-header" style="margin-bottom:10px;">' +
+      '    <div>' +
+      '      <h3 class="card-title">Matriz Anual Agregada — ' + model.year + '</h3>' +
+      '      <span style="font-size:13px;color:var(--text-muted);">Média diária de presentes e ausentes em cada mês, por ' + App.escapeHtml(model.levelsLabel) + ', sem nomes (clique num mês para abrir a Matriz Mensal Agregada)</span>' +
+      '      <div style="font-size:11.5px;color:var(--text-light);margin-top:2px;">Cada mês: média dos seus dias úteis (sem fins-de-semana nem feriados). Média anual: média dos ' + model.workingDays + ' dias úteis do ano. <em>Previsão</em>/<em>em curso</em>: meses futuros, calculados com as ausências já registadas.</div>' +
+      '    </div>' +
+      '    <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">' +
+      '      <button type="button" class="btn btn-secondary btn-sm" id="annual-export-csv">Exportar CSV</button>' +
+      '      <button type="button" class="btn btn-secondary btn-sm" id="annual-export-xlsx">Exportar XLSX</button>' +
+      '      <button type="button" class="btn btn-primary btn-sm" id="annual-export-pdf">Exportar PDF</button>' +
+      '    </div>' +
+      '  </div>' +
+      renderLevelBar('agg', ui.aggLevels, model.levelKeys, 'Agregar por') +
+      renderActiveFiltersChipsOnly() +
+      renderAggTable(model) +
+      '</div>' +
+      '</div>'
+    );
+  }
   function renderWeeklyView() {
     var weekStart = D.startOfWeekISO(ui.anchorDate);
     var weekEnd = D.addDaysISO(weekStart, 6);
@@ -1517,7 +1582,7 @@
   }
 
   function navigatePeriod(delta) {
-    if (ui.subView === 'anual' || ui.subView === 'lista') {
+    if (ui.subView === 'anual' || ui.subView === 'lista' || (ui.subView === 'mensal_resumo' && ui.monthlyTab === 'anual')) {
       ui.anchorDate = D.addMonthsISO(ui.anchorDate, delta * 12);
       if (ui.subView === 'lista') {
         ui.listYearScope = 'year';
@@ -1789,7 +1854,71 @@
       });
     });
 
-    bindGroupToggleControls(container, rerender, 'data-mp-toggle', 'mp-toggle-all', ui.monthlyCollapsed);
+    // Matrizes agregadas (mensal e anual) e Matriz Mensal Nominal: níveis e recolher/expandir.
+    function lvlState(prefix) {
+      return prefix === 'nom'
+        ? { get: function () { return ui.nominalLevels; }, set: function (v) { ui.nominalLevels = v; }, col: function () { return ui.nominalCollapsed; }, setCol: function (v) { ui.nominalCollapsed = v; } }
+        : { get: function () { return ui.aggLevels; }, set: function (v) { ui.aggLevels = v; }, col: function () { return ui.aggCollapsed; }, setCol: function (v) { ui.aggCollapsed = v; } };
+    }
+    container.querySelectorAll('[data-lvl-sel]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        var parts = sel.getAttribute('data-lvl-sel').split('|');
+        var st = lvlState(parts[0]);
+        var next = st.get().slice();
+        next[Number(parts[1])] = sel.value;
+        st.set(App.Matrix.sanitizeLevels(next, st.get()));
+        saveCalendarPrefs();
+        rerender();
+      });
+    });
+    container.querySelectorAll('[data-lvl-act]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var parts = btn.getAttribute('data-lvl-act').split('|');
+        var st = lvlState(parts[0]);
+        var holder = container.querySelector('[data-lvl-keys="' + parts[0] + '"]');
+        var lk = [];
+        try { lk = JSON.parse((holder && holder.getAttribute('data-keys')) || '[]'); } catch (e) {}
+        var collapse = parts[2] === 'collapse';
+        var map = st.col();
+        if (parts[1] === 'all') {
+          if (collapse) (lk[0] || []).forEach(function (k) { map[k] = true; });
+          else st.setCol({});
+        } else {
+          var lvl = Number(parts[1]);
+          // Para ver um nível interior, os níveis acima ficam abertos.
+          for (var i = 0; i < lvl; i++) (lk[i] || []).forEach(function (k) { delete map[k]; });
+          (lk[lvl] || []).forEach(function (k) { if (collapse) map[k] = true; else delete map[k]; });
+        }
+        saveCalendarPrefs();
+        rerender();
+      });
+    });
+    function bindToggle(attr, prefix) {
+      container.querySelectorAll('[' + attr + ']').forEach(function (el) {
+        function tg(e) {
+          if (e) e.stopPropagation();
+          var k = el.getAttribute(attr);
+          var map = lvlState(prefix).col();
+          if (map[k]) delete map[k]; else map[k] = true;
+          saveCalendarPrefs();
+          rerender();
+        }
+        el.addEventListener('click', tg);
+        el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tg(e); } });
+      });
+    }
+    bindToggle('data-agg-toggle', 'agg');
+    bindToggle('data-nom-toggle', 'nom');
+    container.querySelectorAll('[data-open-agg-month]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        ui.anchorDate = el.getAttribute('data-open-agg-month');
+        ui.subView = 'mensal_resumo';
+        ui.monthlyTab = 'agregada';
+        saveCalendarPrefs();
+        rerender();
+      });
+    });
+
     bindGroupToggleControls(container, rerender, 'data-wk-toggle', 'wk-toggle-all', ui.weeklyCollapsed);
 
     if (activeDragMouseUp) {
@@ -2003,23 +2132,31 @@
         exec = function () { App.PdfExport.exportMonthlyPDF(d.getFullYear(), d.getMonth(), opts); };
       } else if (ui.subView === 'mensal_resumo') {
         var tab = forceTab || ui.monthlyTab;
+        var screenChoice = Object.assign({}, collapsedChoice, { value: 'screen' });
         if (tab === 'nominal') {
-          spec = { key: 'cal-mensal-nominal', title: 'PDF — Matriz Mensal Nominal', sections: [], extras: [collapsedChoice] };
+          spec = { key: 'cal-mensal-nominal', title: 'PDF — Matriz Mensal Nominal', sections: [], extras: [screenChoice] };
           exec = function (cfg) {
             cfg.sections = { agregada: false, alertas: false, feriados: false, nominal: true };
-            opts.groupBy = ui.monthlyGroupBy;
-            if (cfg.extras.groups === 'screen') opts.collapsed = ui.monthlyCollapsed;
-            App.PdfExport.exportMonthlySummaryPDF(getMonthlySummaryData(), opts);
+            var sData = getMonthlySummaryData();
+            opts.nominalModel = buildNominalModel(sData, cfg.extras.groups === 'all' ? {} : ui.nominalCollapsed);
+            App.PdfExport.exportMonthlySummaryPDF(sData, opts);
+          };
+        } else if (tab === 'anual') {
+          spec = { key: 'cal-anual-agregada', title: 'PDF — Matriz Anual Agregada', sections: [], extras: [Object.assign({}, screenChoice, { label: 'Grupos recolhidos no ecrã', options: [{ value: 'all', label: 'Mostrar todos os grupos' }, { value: 'screen', label: 'Como no ecrã' }] })] };
+          exec = function (cfg) {
+            App.PdfExport.exportAnnualAggregatedPDF(buildAnnualModel(cfg.extras.groups === 'all' ? {} : ui.aggCollapsed), opts);
           };
         } else {
           spec = { key: 'cal-mensal-agregada', title: 'PDF — Matriz Mensal Agregada', sections: [
-            { id: 'agregada', label: 'Matriz agregada (presentes e ausentes por categoria)' },
+            { id: 'agregada', label: 'Matriz agregada (presentes e ausentes por grupo)' },
             { id: 'alertas', label: 'Alertas de cobertura mínima do mês' },
             { id: 'feriados', label: 'Feriados do mês' }
-          ] };
+          ], extras: [Object.assign({}, screenChoice, { options: [{ value: 'all', label: 'Mostrar todos os grupos' }, { value: 'screen', label: 'Como no ecrã' }] })] };
           exec = function (cfg) {
             cfg.sections.nominal = false;
-            App.PdfExport.exportMonthlySummaryPDF(getMonthlySummaryData(), opts);
+            var sData = getMonthlySummaryData();
+            opts.aggModel = App.Matrix.buildMonthlyAggregated(sData, { levels: ui.aggLevels, collapsed: cfg.extras.groups === 'all' ? {} : ui.aggCollapsed });
+            App.PdfExport.exportMonthlySummaryPDF(sData, opts);
           };
         }
       } else if (ui.subView === 'semanal') {
@@ -2096,28 +2233,31 @@
       });
     }
 
+    function filtersSummaryText() {
+      var activeSecSum = getNormalizedSectorsFilter();
+      var visibleIdsSum = getVisibleSectorIds();
+      return 'Sectores: ' + (visibleIdsSum.length === 1 ? visibleIdsSum[0] : (activeSecSum.length === visibleIdsSum.length ? 'Todos' : activeSecSum.join(', ')));
+    }
+    function aggModelCsv(model) {
+      var headers = [model.levelsLabel + ' / Indicador'].concat(model.columns.map(function (col) {
+        return col.kind === 'day' ? D.formatDatePT(col.iso) : col.label + (col.sub ? ' (' + col.sub + ')' : '');
+      })).concat([model.avgLabel]);
+      var rows = [];
+      model.rows.forEach(function (row) {
+        if (row.type === 'section') { rows.push([row.label.toUpperCase()]); return; }
+        var label = row.type === 'node' ? App.Matrix.indentLabel(row) : row.label;
+        rows.push([label].concat(row.cells.map(function (c) { return c.text + (c.alert === 'red' ? ' (!)' : ''); })).concat([row.avg.text]));
+      });
+      return { headers: headers, rows: rows };
+    }
+
     var sumExportBtn = container.querySelector('#summary-export-csv');
     if (sumExportBtn) {
       sumExportBtn.addEventListener('click', function () {
         var sData = getMonthlySummaryData();
-        var headers = ['Grupo / Categoria'].concat(sData.days.map(function (iso) { return D.formatDatePT(iso); }));
-        var rows = [];
-        App.CONFIG.CATEGORIES.forEach(function (cat) {
-          rows.push(['Presentes - ' + cat.label].concat(sData.snapshots.map(function (sn) {
-            return D.formatNumberPT(sn.categoryTotals[cat.id].presentFTE);
-          })));
-        });
-        rows.push(['Total Presentes (FTE)'].concat(sData.snapshots.map(function (sn) { return D.formatNumberPT(sn.totals.presentFTE); })));
-        App.CONFIG.CATEGORIES.forEach(function (cat) {
-          rows.push(['Ausentes - ' + cat.label].concat(sData.snapshots.map(function (sn) {
-            return D.formatNumberPT(sn.categoryTotals[cat.id].absentFTE);
-          })));
-        });
-        rows.push(['Total Ausentes (FTE)'].concat(sData.snapshots.map(function (sn) { return D.formatNumberPT(sn.totals.absentFTE); })));
-        rows.push(['Efetivo no Período'].concat(sData.snapshots.map(function (sn) { return sn.totals.total; })));
-        rows.push(['% Presença'].concat(sData.snapshots.map(function (sn) { return Math.round(sn.totals.presenceRate) + '%'; })));
-        App.Store.exportCSV('matriz_agregada_' + sData.year + '_' + D.pad2(sData.month + 1) + '.csv', headers, rows);
-        App.UI.toast('Matriz mensal exportada para CSV.', 'success');
+        var csv = aggModelCsv(App.Matrix.buildMonthlyAggregated(sData, { levels: ui.aggLevels, collapsed: ui.aggCollapsed }));
+        App.Store.exportCSV('matriz_agregada_' + sData.year + '_' + D.pad2(sData.month + 1) + '.csv', csv.headers, csv.rows);
+        App.UI.toast('Matriz mensal agregada exportada para CSV.', 'success');
       });
     }
 
@@ -2126,11 +2266,8 @@
       sumXlsxBtn.addEventListener('click', async function () {
         try {
           var sData = getMonthlySummaryData();
-          var activeSecSum = getNormalizedSectorsFilter();
-          var visibleIdsSum = getVisibleSectorIds();
-          var summary = 'Sectores: ' + (visibleIdsSum.length === 1 ? visibleIdsSum[0] : (activeSecSum.length === visibleIdsSum.length ? 'Todos' : activeSecSum.join(', ')));
-          await App.XlsxExport.exportMonthlySummaryXLSX(sData, summary, {
-            groupBy: ui.monthlyGroupBy,
+          await App.XlsxExport.exportMonthlySummaryXLSX(sData, filtersSummaryText(), {
+            aggModel: App.Matrix.buildMonthlyAggregated(sData, { levels: ui.aggLevels, collapsed: ui.aggCollapsed }),
             filters: getActiveFilterObj(),
             reason: ui.filters.reason,
             includePending: ui.filters.includePending,
@@ -2147,40 +2284,53 @@
     if (sumPdfBtn) sumPdfBtn.addEventListener('click', function () { runCurrentViewPDF('agregada'); });
     var mpPdfBtn = container.querySelector('#mp-export-pdf');
     if (mpPdfBtn) mpPdfBtn.addEventListener('click', function () { runCurrentViewPDF('nominal'); });
+    var anPdfBtn = container.querySelector('#annual-export-pdf');
+    if (anPdfBtn) anPdfBtn.addEventListener('click', function () { runCurrentViewPDF('anual'); });
+
+    var anCsvBtn = container.querySelector('#annual-export-csv');
+    if (anCsvBtn) {
+      anCsvBtn.addEventListener('click', function () {
+        var model = buildAnnualModel(ui.aggCollapsed);
+        var csv = aggModelCsv(model);
+        App.Store.exportCSV('matriz_anual_agregada_' + model.year + '.csv', csv.headers, csv.rows);
+        App.UI.toast('Matriz anual agregada exportada para CSV.', 'success');
+      });
+    }
+    var anXlsxBtn = container.querySelector('#annual-export-xlsx');
+    if (anXlsxBtn) {
+      anXlsxBtn.addEventListener('click', async function () {
+        try {
+          await App.XlsxExport.exportAnnualAggregatedXLSX(buildAnnualModel(ui.aggCollapsed), filtersSummaryText());
+          App.UI.toast('Matriz anual agregada exportada para XLSX.', 'success');
+        } catch (err) {
+          App.UI.toast('Erro ao exportar XLSX: ' + err.message, 'error');
+        }
+      });
+    }
 
     container.querySelectorAll('[data-month-tab]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        ui.monthlyTab = btn.getAttribute('data-month-tab') === 'agregada' ? 'agregada' : 'nominal';
+        var t = btn.getAttribute('data-month-tab');
+        ui.monthlyTab = (t === 'agregada' || t === 'anual') ? t : 'nominal';
         saveCalendarPrefs();
         rerender();
       });
     });
 
-    // Matriz Nominal: CSV e XLSX próprios.
+    // Matriz Nominal: CSV com os grupos e as pessoas como no ecrã.
     function nominalRows() {
       var sData = getMonthlySummaryData();
-      var members = App.Store.filterMembers(getActiveFilterObj(), { start: sData.days[0], end: sData.days[sData.days.length - 1] });
+      var model = buildNominalModel(sData, ui.nominalCollapsed);
       var absMap = {};
       sData.days.forEach(function (iso) {
         App.Store.getAbsencesOnDay(iso, { includePending: ui.filters.includePending, reason: ui.filters.reason }).forEach(function (ab) {
           (absMap[ab.memberId + '|' + iso] = absMap[ab.memberId + '|' + iso] || []).push(ab);
         });
       });
-      var secOf = function (m) { return App.Store.getMemberMainSector(m, sData.days[0], sData.days[sData.days.length - 1], getActiveFilterObj()); };
-      var bySector = ui.monthlyGroupBy !== 'category';
-      var secIdx = {};
-      App.Store.Permissions.getVisibleSectors().forEach(function (sx, i) { secIdx[sx.id] = i; });
-      var catIdx = {};
-      App.CONFIG.CATEGORIES.forEach(function (c, i) { catIdx[c.id] = i; });
-      members.sort(function (a, b) {
-        var sa = secIdx[secOf(a)] || 0, sb = secIdx[secOf(b)] || 0;
-        var ca = catIdx[a.category] || 0, cb = catIdx[b.category] || 0;
-        var k1 = bySector ? sa - sb : ca - cb;
-        var k2 = bySector ? ca - cb : sa - sb;
-        return k1 || k2 || App.formatMemberName(a).localeCompare(App.formatMemberName(b), 'pt');
-      });
-      var rows = members.map(function (m) {
-        return [App.formatMemberName(m), secOf(m), m.category].concat(sData.days.map(function (iso) {
+      var rows = model.rows.map(function (row) {
+        if (row.type === 'group') return [App.Matrix.indentLabel(row) + ' (' + row.count + ')'];
+        var m = row.member;
+        return [App.formatMemberName(m), App.getSectorAreaLabel(row.sector), row.sector, m.category].concat(sData.days.map(function (iso) {
           if (!App.Store.isMemberActiveOnDate(m, iso)) return '—';
           var list = absMap[m.id + '|' + iso] || [];
           return list.map(function (ab) {
@@ -2189,7 +2339,7 @@
           }).join(' + ');
         }));
       });
-      return { data: sData, headers: ['Pessoa', 'Sector', 'Categoria'].concat(sData.days.map(function (iso) { return D.formatDatePT(iso); })), rows: rows };
+      return { data: sData, headers: ['Pessoa / Grupo', 'Área', 'Sector', 'Categoria'].concat(sData.days.map(function (iso) { return D.formatDatePT(iso); })), rows: rows };
     }
     var mpCsvBtn = container.querySelector('#mp-export-csv');
     if (mpCsvBtn) {
@@ -2204,11 +2354,8 @@
       mpXlsxBtn.addEventListener('click', async function () {
         try {
           var sData = getMonthlySummaryData();
-          var activeSecSum = getNormalizedSectorsFilter();
-          var visibleIdsSum = getVisibleSectorIds();
-          var summary = 'Sectores: ' + (visibleIdsSum.length === 1 ? visibleIdsSum[0] : (activeSecSum.length === visibleIdsSum.length ? 'Todos' : activeSecSum.join(', ')));
-          await App.XlsxExport.exportMonthlySummaryXLSX(sData, summary, {
-            groupBy: ui.monthlyGroupBy,
+          await App.XlsxExport.exportMonthlySummaryXLSX(sData, filtersSummaryText(), {
+            nominalModel: buildNominalModel(sData, ui.nominalCollapsed),
             filters: getActiveFilterObj(),
             reason: ui.filters.reason,
             includePending: ui.filters.includePending,
