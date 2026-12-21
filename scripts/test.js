@@ -1853,6 +1853,21 @@ async function testAuditFixes218() {
   await App.Backup.maybeRunWeekly();
   assert.strictEqual(asked, 1, 'No second question on the same day');
 
+  // (2.18.1) E-mail repetido: mensagem clara, indicando a ficha existente.
+  const st = App.Store.getState();
+  const base = st.members.find((m) => m.active !== false && m.teamMember !== false);
+  await App.Store.saveMember({ name: 'Original Teste', email: 'dup.teste@exemplo.pt', sector: base.sector, category: 'Especialista', role: 'membro' });
+  const someone = st.members.find((m) => m.email === 'dup.teste@exemplo.pt');
+  assert.ok(someone, 'Test member with e-mail created');
+  {
+    let msg = '';
+    try {
+      await App.Store.saveMember({ name: 'Duplicado Teste', email: someone.email.toUpperCase(), sector: someone.sector, category: 'Especialista', role: 'membro' });
+    } catch (e) { msg = e.message; }
+    assert.ok(/já está na ficha de/.test(msg), 'Duplicate e-mail gives a clear message: ' + msg);
+  }
+  assert.ok(/delete\(\)\.eq\('id', id\)\.select\('id'\)/.test(read('js/supabase-client.js')), 'Member delete checks the deleted row');
+
   // Ficheiros: SQL, função de convites, publicação Web, acessibilidade, mapeamentos.
   const schema = read('supabase/schema.sql');
   const mig = read('supabase/migracoes/2.18.0_seguranca_e_definicoes.sql');

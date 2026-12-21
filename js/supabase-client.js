@@ -690,8 +690,12 @@
 
   async function deleteMember(id) {
     var sb = getClient();
-    var res = await sb.from('members').delete().eq('id', id);
+    var res = await sb.from('members').delete().eq('id', id).select('id');
     if (res.error) throw res.error;
+    // (v2.18.1) Sem erro mas sem linhas apagadas = a base de dados recusou (permissões): não fingir que apagou.
+    if (!res.data || !res.data.length) {
+      throw new Error('A ficha não foi apagada no servidor (sem permissão ou já inexistente). Atualize a página e tente de novo.');
+    }
   }
 
   async function upsertAbsence(absence) {

@@ -1060,8 +1060,26 @@
       }
       record.sector = prevSector;
     }
+    // E-mail já usado noutra ficha (v2.18.1): mensagem clara em vez do erro técnico da base de dados.
+    if (record.email) {
+      var dupe = state.members.find(function (m) {
+        return m.id !== record.id && String(m.email || '').trim().toLowerCase() === record.email;
+      });
+      if (dupe) {
+        throw new Error('O e-mail ' + record.email + ' já está na ficha de ' + App.formatMemberName(dupe) +
+          (dupe.active === false ? ' (inativa; pode reativá-la em vez de criar outra)' : '') + '.');
+      }
+    }
     if (state.mode === 'cloud') {
-      record = normalizeMember(await App.Cloud.upsertMember(record));
+      try {
+        record = normalizeMember(await App.Cloud.upsertMember(record));
+      } catch (err) {
+        if (err && (err.code === '23505' || /members_email_key/.test(String(err.message || '')))) {
+          throw new Error('O e-mail ' + record.email + ' já está noutra ficha da base de dados, que não aparece na sua lista ' +
+            '(por exemplo, de outra área). Peça a um Administrador que a procure ou a apague.');
+        }
+        throw err;
+      }
     }
     var idx = state.members.findIndex(function (m) { return m.id === record.id; });
     var wasNew = idx < 0;
