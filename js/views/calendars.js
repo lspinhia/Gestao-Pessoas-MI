@@ -29,6 +29,7 @@
     listYearScope: 'all', // 'all' | 'year'
     anchorDate: D.todayISO(),
     calArea: 'ALL', // 'ALL' | 'A'..'D' | 'DIR'
+    knownSectors: ALL_SECTOR_IDS.slice(), // enfermarias que o filtro guardado já conhece (v2.29.0)
     showSectorPills: false,
     filters: {
       sectors: ALL_SECTOR_IDS.slice(),
@@ -81,10 +82,11 @@
       if (typeof parsed.alertsCollapsed === 'boolean') ui.alertsCollapsed = parsed.alertsCollapsed;
       if (isPlainObject(parsed.monthlyCollapsed)) ui.monthlyCollapsed = sanitizeCollapsedMap(parsed.monthlyCollapsed);
       if (isPlainObject(parsed.weeklyCollapsed)) ui.weeklyCollapsed = sanitizeCollapsedMap(parsed.weeklyCollapsed);
-      if (typeof parsed.calArea === 'string' && /^(ALL|DIR|[A-Z])$/.test(parsed.calArea)) ui.calArea = parsed.calArea;
+      if (typeof parsed.calArea === 'string' && /^(ALL|[A-Z0-9]{1,3})$/.test(parsed.calArea)) ui.calArea = parsed.calArea;
       if (typeof parsed.showSectorPills === 'boolean') ui.showSectorPills = parsed.showSectorPills;
       if (Array.isArray(parsed.sectors) && parsed.sectors.length) {
         ui.filters.sectors = parsed.sectors.filter(function (x) { return typeof x === 'string'; });
+        if (Array.isArray(parsed.knownSectors)) ui.knownSectors = parsed.knownSectors.filter(function (x) { return typeof x === 'string'; });
       }
     } catch (e) {}
   }
@@ -112,7 +114,8 @@
         weeklyCollapsed: ui.weeklyCollapsed,
         calArea: ui.calArea,
         showSectorPills: ui.showSectorPills,
-        sectors: ui.filters.sectors
+        sectors: ui.filters.sectors,
+        knownSectors: ui.knownSectors
       }));
     } catch (e) {}
   }
@@ -126,8 +129,20 @@
     return ALL_SECTOR_IDS.slice();
   }
 
+  // Uma enfermaria criada depois de o filtro ter sido guardado entra nele, se estavam todas escolhidas (v2.29.0).
+  function adoptNewSectors(visibleIds) {
+    var fresh = visibleIds.filter(function (id) { return ui.knownSectors.indexOf(id) < 0; });
+    if (!fresh.length) return;
+    var hadAll = visibleIds.every(function (id) { return fresh.indexOf(id) >= 0 || ui.filters.sectors.indexOf(id) >= 0; });
+    if (ui.calArea === 'ALL' && hadAll) {
+      ui.filters.sectors = ui.filters.sectors.concat(fresh.filter(function (id) { return ui.filters.sectors.indexOf(id) < 0; }));
+    }
+    ui.knownSectors = ui.knownSectors.concat(fresh);
+  }
+
   function getNormalizedSectorsFilter() {
     var visibleIds = getVisibleSectorIds();
+    adoptNewSectors(visibleIds);
     if (visibleIds.length === 1) return visibleIds.slice();
     return ui.filters.sectors.filter(function (id) { return visibleIds.indexOf(id) >= 0; });
   }
@@ -2443,6 +2458,7 @@
 
   App.Views = App.Views || {};
   App.Views.Calendars = {
+    getActiveFilterObj: getActiveFilterObj,
     render: render,
     bind: bind,
     openDay: function (isoDate) {

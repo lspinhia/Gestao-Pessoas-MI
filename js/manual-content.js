@@ -861,8 +861,9 @@
               { t: 'steps', items: [
                 'Carregue em [[Modelo XLSX]] para descarregar o ficheiro Excel modelo, com listas e instruções.',
                 'Preencha uma linha por pessoa.',
-                'Carregue em [[Importar XLSX]]. Pessoas com o mesmo e-mail ou nome são atualizadas, sem duplicar.'
+                'Carregue em [[Importar XLSX]]. Pessoas com o mesmo e-mail ou nome são atualizadas, sem duplicar; uma célula vazia não apaga o e-mail, a enfermaria, o orientador, a origem, as notas nem os números já registados.'
               ] },
+              { t: 'note', x: '**Internos ainda sem enfermaria:** um Administrador pode importá-los com a coluna Sector vazia. Ficam na área provisória **Por atribuir**, criada pela app. Quando souber as enfermarias, preencha-as no mesmo ficheiro e importe-o de novo: a enfermaria passa a contar desde o início do estágio.' },
               { t: 'p', x: 'A equipa exporta-se para CSV, XLSX formatado ou PDF, com escolha de Sector, Categoria, Função, Especialidade e Estado.' }
             ]
           }

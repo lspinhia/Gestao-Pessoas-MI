@@ -1342,12 +1342,12 @@
   // ---------------------------------------------------------------------------
   // Colocações (histórico de áreas/enfermarias por período)
   // ---------------------------------------------------------------------------
-  // Colocação em vigor hoje (ou, na falta dela, a mais recente já iniciada).
+  // Colocação em vigor hoje; na falta dela, a mais recente já iniciada; em quem ainda não começou, a primeira (v2.29.0).
   function currentAssignmentOf(memberId) {
     var today = todayISO();
     var list = getMemberAssignments(memberId);
     return list.filter(function (a) { return a.startDate <= today && (!a.endDate || a.endDate >= today); }).pop() ||
-      list.filter(function (a) { return a.startDate <= today; }).pop() || null;
+      list.filter(function (a) { return a.startDate <= today; }).pop() || list[0] || null;
   }
 
   // Aplica uma mudança de enfermaria pedida na ficha: correção da colocação actual ou mudança a partir de uma data.
@@ -1953,6 +1953,30 @@
     notify();
   }
 
+  function canImportUnassigned() {
+    return state.mode === 'cloud' && isAdmin(getCurrentUser());
+  }
+
+  // Cria (ou reativa) a área e a enfermaria provisórias «Por atribuir» (v2.29.0).
+  async function ensureUnassignedSector() {
+    var U = App.UNASSIGNED;
+    if (App.CONFIG.SECTORS.some(function (s) { return s.id === U.sectorId; })) return;
+    checkOrgPermission();
+    var org = getOrganization();
+    var area = org.areas.find(function (a) { return a.id === U.areaId; });
+    var sector = org.sectors.find(function (x) { return x.id === U.sectorId; });
+    function lastOrder(list) { return list.reduce(function (mx, x) { return Math.max(mx, x.sortOrder || 0); }, 0); }
+    if (!area || area.active === false) {
+      await App.Cloud.upsertArea(Object.assign({ id: U.areaId, revision: 0, name: U.name, color: U.color, sortOrder: lastOrder(org.areas) + 1 }, area, { active: true }));
+    }
+    await App.Cloud.upsertSector(Object.assign({
+      id: U.sectorId, revision: 0, areaId: U.areaId, label: U.name, color: U.color, bg: U.bg, isCoordination: false,
+      sortOrder: (Math.floor(lastOrder(org.sectors) / 10) + 1) * 10 + 1
+    }, sector, { active: true }));
+    recordAudit('criar', 'enfermaria', U.sectorId, U.sectorId, 'Enfermaria provisória «' + U.name + '» disponível');
+    await refreshFromCloud();
+  }
+
   async function importTeamMembers(items) {
     if (!Permissions.canManageTeam()) {
       throw new Error('Apenas Administradores, Coordenadores e Gestores de Sector podem importar membros.');
@@ -1980,19 +2004,30 @@
         throw new Error('Permanência inválida para ' + payload.name + '.');
       }
       var existing = payload.id ? getMemberById(payload.id) : null;
+      // (v2.29.0) Uma célula vazia não apaga o que já está na ficha.
+      function keep(has, value, field) {
+        var v = has ? String(value || '').trim() : '';
+        return v || (existing ? (existing[field] || '') : '');
+      }
       return normalizeMember({
         id: payload.id || App.uuid(),
+        revision: existing ? (existing.revision || 0) : 0,
+        // Tipo de utilizador, âmbitos e convite não constam do ficheiro: mantêm-se.
+        teamMember: existing ? existing.teamMember !== false : true,
+        jobTitle: existing ? (existing.jobTitle || '') : '',
+        accessScopes: existing ? (existing.accessScopes || []) : [],
+        invitedAt: existing ? (existing.invitedAt || null) : null,
         userId: payload.userId || (existing ? existing.userId : null) || null,
         title: payload.title != null ? String(payload.title).trim() : '',
         name: String(payload.name).trim(),
-        email: (payload.email || '').trim().toLowerCase(),
+        email: ((payload.email || '').trim() || (existing ? (existing.email || '') : '')).toLowerCase(),
         sector: payload.sector,
         category: payload.category,
         specialty: payload.specialty || App.CONFIG.DEFAULT_SPECIALTY,
-        mecanografico: payload.hasMecanografico ? String(payload.mecanografico || '').trim() : (existing ? (existing.mecanografico || '') : ''),
-        omNumber: payload.hasOmNumber ? String(payload.omNumber || '').trim() : (existing ? (existing.omNumber || '') : ''),
+        mecanografico: keep(payload.hasMecanografico, payload.mecanografico, 'mecanografico'),
+        omNumber: keep(payload.hasOmNumber, payload.omNumber, 'omNumber'),
         medicalSchool: payload.hasMedicalSchool ? String(payload.medicalSchool || '').trim() : (existing ? (existing.medicalSchool || '') : ''),
-        studentNumber: payload.hasStudentNumber ? String(payload.studentNumber || '').trim() : (existing ? (existing.studentNumber || '') : ''),
+        studentNumber: keep(payload.hasStudentNumber, payload.studentNumber, 'studentNumber'),
         curricularYear: payload.hasCurricularYear ? String(payload.curricularYear || '').trim() : (existing ? (existing.curricularYear || '') : ''),
         role: payload.role || 'membro',
         vacationQuota: Number(payload.vacationQuota != null ? payload.vacationQuota : 22),
@@ -2000,9 +2035,9 @@
         stayEndDate: stayEnd || null,
         internYear: existing ? (existing.internYear || '') : '',
         internStartDate: payload.hasInternStartDate ? (payload.internStartDate || null) : (existing ? (existing.internStartDate || null) : null),
-        tutorId: payload.hasTutor ? (payload.tutorId || null) : (existing ? (existing.tutorId || null) : null),
-        originService: payload.hasOriginService ? String(payload.originService || '').trim() : (existing ? (existing.originService || '') : ''),
-        trainingNotes: payload.hasTrainingNotes ? String(payload.trainingNotes || '').trim() : (existing ? (existing.trainingNotes || '') : ''),
+        tutorId: payload.tutorId || (existing && !payload.tutorRaw ? (existing.tutorId || null) : null),
+        originService: keep(payload.hasOriginService, payload.originService, 'originService'),
+        trainingNotes: keep(payload.hasTrainingNotes, payload.trainingNotes, 'trainingNotes'),
         active: payload.active !== false
       });
     });
@@ -2044,6 +2079,21 @@
       }
     });
 
+    if (records.some(function (r) { return r.sector === App.UNASSIGNED.sectorId; })) await ensureUnassignedSector();
+
+    // (v2.29.0) Quem estava «Por atribuir», ou ainda não começou, nunca esteve noutra enfermaria: a nova substitui a
+    // colocação prevista desde o seu início, em vez de ficar registada como uma mudança a partir de hoje.
+    var placements = [];
+    records.forEach(function (rec) {
+      var before = getMemberById(rec.id);
+      if (!before || before.sector === rec.sector) return;
+      var placed = currentAssignmentOf(rec.id);
+      if (placed && (before.sector === App.UNASSIGNED.sectorId || placed.startDate > todayISO())) {
+        placements.push(Object.assign({}, placed, { sectorId: rec.sector, notes: 'Colocação inicial' }));
+        rec.sector = before.sector;
+      }
+    });
+
     // Garantir que Especialistas (e depois IFE) são gravados antes de outros registos para respeitar a FK tutor_id na Cloud
     records.sort(function (a, b) {
       function rank(m) {
@@ -2054,22 +2104,29 @@
       return rank(a) - rank(b);
     });
 
+    var updated = records.filter(function (rec) { return !!getMemberById(rec.id); }).length;
+    var added = records.length - updated;
     if (state.mode === 'cloud') {
       records = (await App.Cloud.upsertMembers(records)).map(normalizeMember);
+      for (var p = 0; p < placements.length; p++) await App.Cloud.upsertAssignment(placements[p]);
     }
 
-    var added = 0;
-    var updated = 0;
     records.forEach(function (rec) {
       var idx = state.members.findIndex(function (m) { return m.id === rec.id; });
-      if (idx >= 0) {
-        state.members[idx] = rec;
-        updated++;
-      } else {
-        state.members.push(rec);
-        added++;
-      }
+      var before = idx >= 0 ? state.members[idx] : null;
+      if (idx >= 0) state.members[idx] = rec;
+      else state.members.push(rec);
+      if (state.mode !== 'cloud') syncLocalAssignmentOnSectorChange(rec, before && before.sector, !before);
     });
+    if (state.mode === 'cloud') {
+      // As colocações são registadas pela base de dados, que acerta também a enfermaria de cada pessoa.
+      await refreshFromCloud();
+    } else {
+      placements.forEach(function (a) {
+        state.assignments = state.assignments.map(function (x) { return x.id === a.id ? a : x; });
+        refreshLocalMemberSector(a.memberId);
+      });
+    }
 
     saveLocal();
     notify();
@@ -3666,6 +3723,7 @@
     saveStudentEvaluation: saveStudentEvaluation,
     deleteStudentEvaluation: deleteStudentEvaluation,
     importTeamMembers: importTeamMembers,
+    canImportUnassigned: canImportUnassigned,
     saveCoverageRule: saveCoverageRule,
     updateSettings: updateSettings,
     purgeAuditLogs: purgeAuditLogs,

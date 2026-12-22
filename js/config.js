@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.27.0',
+    APP_VERSION: '2.29.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-22',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -313,6 +313,10 @@
   App.isLeadershipRole = function (role) {
     return role === 'administrador' || role === 'coordenador';
   };
+
+  // Enfermaria provisória de quem já tem estágio marcado mas ainda não tem enfermaria (v2.29.0).
+  // É criada na primeira importação que dela precise e trata-se como qualquer outra área do Serviço.
+  App.UNASSIGNED = { areaId: 'PA', sectorId: 'Por atribuir', name: 'Por atribuir', color: '#a16207', bg: '#fef9c3' };
 
   App.getSectorArea = function (sectorId) {
     var s = (App.CONFIG.SECTORS || []).find(function (x) { return x.id === sectorId; });

@@ -2641,6 +2641,80 @@ async function testDutyUnits227() {
   });
 }
 
+// v2.29.0: internos importados sem enfermaria («Por atribuir») e colocação corrigida quando a enfermaria é conhecida.
+async function testUnassignedInterns229() {
+  const box = createAppSandbox();
+  const App = box.sandbox.App;
+  const S = App.Store;
+  const future = '2999-01-01';
+  const db = {
+    areas: App.CONFIG.AREAS.map(function (a, i) { return { id: a.id, name: a.name, color: a.color, sortOrder: i + 1, active: true }; }),
+    sectors: App.CONFIG.SECTORS.map(function (x, i) { return Object.assign({ sortOrder: i * 10, active: true }, x); }),
+    members: [
+      { id: 'dir', userId: 'u-dir', name: 'Director', sector: 'Direção', category: 'Especialista', role: 'administrador', active: true },
+      { id: 'cA', userId: 'u-ca', name: 'Coord A', sector: 'Coord. A', category: 'Especialista', role: 'coordenador', active: true }
+    ],
+    assignments: []
+  };
+  App.Cloud = {
+    isConfigured: function () { return true; },
+    isSdkAvailable: function () { return true; },
+    upsertArea: async function (a) { db.areas = db.areas.filter(function (x) { return x.id !== a.id; }).concat([Object.assign({}, a)]); },
+    upsertSector: async function (x) { db.sectors = db.sectors.filter(function (y) { return y.id !== x.id; }).concat([Object.assign({}, x)]); },
+    upsertMembers: async function (list) {
+      list.forEach(function (m) {
+        const old = db.members.find(function (x) { return x.id === m.id; });
+        assert(db.sectors.some(function (x) { return x.id === m.sector; }), 'Ward must exist before the import: ' + m.sector);
+        if (!old) db.assignments.push({ id: 'as-' + m.id, memberId: m.id, sectorId: m.sector, startDate: m.stayStartDate, endDate: null, notes: 'Colocação inicial' });
+        else assert.strictEqual(old.sector, m.sector, 'A provisional ward is replaced through the placement, not the record');
+        db.members = db.members.filter(function (x) { return x.id !== m.id; }).concat([Object.assign({}, m)]);
+      });
+      return list;
+    },
+    upsertAssignment: async function (a) {
+      db.assignments = db.assignments.filter(function (x) { return x.id !== a.id; }).concat([Object.assign({}, a)]);
+      db.members.find(function (m) { return m.id === a.memberId; }).sector = a.sectorId;
+    },
+    fetchAllData: async function () {
+      return { members: db.members.map(function (m) { return Object.assign({}, m); }), absences: [], assignments: db.assignments.slice(), areas: db.areas, sectors: db.sectors, coverageRules: [], settings: {} };
+    }
+  };
+  const st = S.getState();
+  st.mode = 'cloud';
+  st.members = db.members.slice();
+  st.cloudUser = { id: 'u-ca' };
+  assert.strictEqual(S.canImportUnassigned(), false, 'Only administrators leave interns without a ward');
+  st.cloudUser = { id: 'u-dir' };
+  assert.strictEqual(S.canImportUnassigned(), true);
+
+  const row = { name: 'Interna Exemplo', email: '', sector: App.UNASSIGNED.sectorId, category: 'Interno Formação Específica', role: 'membro', stayStartDate: future, stayEndDate: null };
+  assert.strictEqual(App.Views.Calendars.getActiveFilterObj().sectors.indexOf(App.UNASSIGNED.sectorId), -1);
+  const firstRun = await S.importTeamMembers([row]);
+  assert.strictEqual(firstRun.added + '/' + firstRun.updated, '1/0');
+  assert(App.Views.Calendars.getActiveFilterObj().sectors.indexOf(App.UNASSIGNED.sectorId) >= 0, 'Calendars show a ward created after the filter was saved');
+  assert(App.CONFIG.AREAS.some(function (a) { return a.id === App.UNASSIGNED.areaId; }), 'Provisional area created');
+  const m = st.members.find(function (x) { return x.name === 'Interna Exemplo'; });
+  assert.strictEqual(m.sector, App.UNASSIGNED.sectorId);
+
+  // Entretanto recebe e-mail e âmbitos na ficha; a nova importação indica só a enfermaria.
+  Object.assign(db.members.find(function (x) { return x.id === m.id; }), { email: 'interna@exemplo.pt', accessScopes: ['area:A'] });
+  st.members = db.members.map(function (x) { return Object.assign({}, x); });
+  await S.importTeamMembers([Object.assign({}, row, { id: m.id, sector: 'Med. 3-B' })]);
+  let after = S.getMemberById(m.id);
+  assert.strictEqual(after.sector, 'Med. 3-B');
+  assert.strictEqual(after.email, 'interna@exemplo.pt', 'An empty cell keeps the e-mail');
+  assert.deepStrictEqual(Array.from(after.accessScopes), ['area:A'], 'Scopes survive an import');
+  let list = S.getMemberAssignments(m.id);
+  assert.strictEqual(list.length, 1, 'The provisional placement is replaced, not kept');
+  assert.strictEqual(list[0].sectorId + ' ' + list[0].startDate, 'Med. 3-B ' + future);
+
+  // Enfermaria alterada de novo antes de o estágio começar: continua a haver uma só colocação.
+  await S.importTeamMembers([Object.assign({}, row, { id: m.id, sector: 'Med. 3-C' })]);
+  list = S.getMemberAssignments(m.id);
+  assert.strictEqual(list.length + list[0].sectorId, '1Med. 3-C');
+  assert.strictEqual(db.sectors.filter(function (x) { return x.id === App.UNASSIGNED.sectorId; }).length, 1);
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -2673,7 +2747,8 @@ const tests = [
   ['Emergency rotas: import, teams, swaps, extra shifts and warnings (2.23.0)', testDutyRotas223],
   ['Home page by profile (2.24.0)', testHomePage224],
   ['Rota editing, import by link and names on the home page (2.25.0)', testRotaEditing225],
-  ['Three internal emergency rotas: UI-1, UI-2 and UI-3 (2.27.0)', testDutyUnits227]
+  ['Three internal emergency rotas: UI-1, UI-2 and UI-3 (2.27.0)', testDutyUnits227],
+  ['Interns imported without a ward, placed later (2.29.0)', testUnassignedInterns229]
 ];
 
 (async function runAll() {

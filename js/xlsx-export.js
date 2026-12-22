@@ -760,7 +760,7 @@
       ['Título', 'Não', titles.join(', '), 'Opcional — deixar em branco para sem título'],
       ['Nome', 'Sim', 'Texto (ex.: João Silva)', 'Não precisa repetir o título no nome'],
       ['Email', 'Recomendado', 'email@dominio.pt', 'Necessário para login na Cloud e deteção de atualizações'],
-      ['Sector', 'Sim', sectors.join(', '), 'Enfermaria (lista suspensa disponível na coluna). A área é deduzida da enfermaria.'],
+      ['Sector', 'Sim', sectors.join(', '), 'Enfermaria (lista suspensa disponível na coluna). A área é deduzida da enfermaria. Internos: pode ficar vazio (só Administradores) e entram como «Por atribuir».'],
       ['Categoria', 'Sim', categories.join(', '), 'Também aceita siglas: Esp., IFE, IFG, Aluno'],
       ['Especialidade', 'Não', 'Ex.: Medicina Interna', 'Predefinição: ' + App.CONFIG.DEFAULT_SPECIALTY],
       ['Perfil', 'Não', roles.join(', '), 'Predefinição: Membro Clássico (Alunos: Sem Acesso)'],
@@ -784,7 +784,7 @@
     });
 
     wsInfo.addRow([]);
-    var noteRow = wsInfo.addRow(['Nota: Se reimportar um ficheiro com emails (ou nomes sem email) já existentes na app, os dados desses membros serão atualizados sem criar duplicados.']);
+    var noteRow = wsInfo.addRow(['Nota: Se reimportar um ficheiro com emails (ou nomes sem email) já existentes na app, os dados desses membros serão atualizados sem criar duplicados. As células vazias de email, sector, orientador, origem, notas e números não apagam o que já está na ficha.']);
     wsInfo.mergeCells(noteRow.number, 1, noteRow.number, 4);
     noteRow.getCell(1).font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F766E' } };
 
@@ -904,6 +904,10 @@
     var existingByEmail = {};
     var existingByName = {};
     var tutorLookup = {};
+    // (v2.29.0) Internos ainda sem enfermaria: só um Administrador os importa, porque a enfermaria provisória
+    // «Por atribuir» pode ter de ser criada nesse momento (o que exige a Cloud).
+    var canLeaveUnassigned = !!(App.Store && App.Store.canImportUnassigned && App.Store.canImportUnassigned());
+    var unassignedKey = normalizeTextKey(App.UNASSIGNED.sectorId);
     existingMembers.forEach(function (m) {
       if (m.email) existingByEmail[m.email.trim().toLowerCase()] = m;
       if (m.name) existingByName[normalizeTextKey(m.name)] = m;
@@ -969,14 +973,27 @@
         }
       }
 
-      var sector = sectorLookup[normalizeTextKey(rawSector)];
-      if (!sector) {
-        rowErrors.push('Sector inválido (' + (rawSector || 'vazio') + ')');
-      }
-
       var category = categoryLookup[normalizeTextKey(rawCategory)];
       if (!category) {
         rowErrors.push('Categoria inválida (' + (rawCategory || 'vazio') + ')');
+      }
+
+      // Sem e-mail no ficheiro ou na ficha, a pessoa reconhece-se pelo nome.
+      var sameName = existingByName[normalizeTextKey(cleanName)];
+      var matched = (rawEmail && existingByEmail[rawEmail]) || (sameName && (!rawEmail || !sameName.email) ? sameName : null);
+
+      var sectorKey = normalizeTextKey(rawSector);
+      var sector = sectorLookup[sectorKey];
+      if (!sectorKey || sectorKey === unassignedKey) {
+        if (matched) {
+          sector = matched.sector; // sem enfermaria no ficheiro: mantém a que está na ficha
+        } else if (App.isInternCategory(category)) {
+          sector = App.UNASSIGNED.sectorId;
+          if (!canLeaveUnassigned) rowErrors.push('Sector em falta (só um Administrador, com sessão iniciada na Cloud, pode importar internos sem enfermaria)');
+        }
+      }
+      if (!sector) {
+        rowErrors.push('Sector inválido (' + (rawSector || 'vazio') + ')');
       }
 
       var defaultRole = category === 'Aluno' ? 'sem_acesso' : 'membro';
@@ -1018,7 +1035,6 @@
         continue;
       }
 
-      var matched = rawEmail ? existingByEmail[rawEmail] : existingByName[normalizeTextKey(cleanName)];
       var action = matched ? 'update' : 'create';
       if (action === 'update') updatesCount++;
       else createsCount++;

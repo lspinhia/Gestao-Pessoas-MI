@@ -962,6 +962,10 @@
     var box = root.querySelector('#' + prefix + '-secchg');
     var sel = root.querySelector('#' + prefix + '-sector');
     if (!box || !sel) return;
+    // Quem estava «Por atribuir» nunca esteve noutra enfermaria: por omissão, é uma correção (v2.29.0).
+    if (existing.sector === App.UNASSIGNED.sectorId) {
+      root.querySelector('input[name="' + prefix + '-secchg-mode"][value="correction"]').checked = true;
+    }
     function sync() { box.style.display = sel.value !== existing.sector ? '' : 'none'; }
     sel.addEventListener('change', sync);
     sync();
@@ -1430,6 +1434,14 @@
       '  <span class="badge ' + (errors.length ? 'badge-status-rejeitada' : 'badge-status-aprovada') + '">Erros: ' + errors.length + '</span>' +
       '</div>'
     );
+
+    var pending = valid.filter(function (m) { return m.sector === App.UNASSIGNED.sectorId; }).length;
+    if (pending) {
+      summaryHtml += (
+        '<div class="banner banner-info" style="margin-bottom:12px;"><div><strong>Ainda sem enfermaria: ' + pending + '.</strong> ' +
+        'Ficam na área provisória «' + App.escapeHtml(App.UNASSIGNED.name) + '». Quando souber as enfermarias, preencha-as no mesmo ficheiro e importe-o de novo, ou altere cada ficha.</div></div>'
+      );
+    }
 
     var errorsHtml = '';
     if (errors.length > 0) {
