@@ -132,6 +132,23 @@
     return !m || App.AreaFilter.allows(approvalsAreaFilter, m.sector);
   }
 
+  // Hora local da alteração (antes mostrava-se a hora universal, com uma hora de diferença no Verão).
+  function auditTime(entry) {
+    var d = entry.createdAt ? new Date(entry.createdAt) : null;
+    if (!d || isNaN(d.getTime())) return '';
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  // Valor anterior e novo de cada campo alterado (v2.21.0).
+  function auditChangesHtml(entry) {
+    if (!(entry.changes || []).length) return '';
+    return '<ul class="audit-changes">' + entry.changes.map(function (c) {
+      return '<li><strong>' + App.escapeHtml(c.field) + ':</strong> ' + App.escapeHtml(c.old) +
+        (entry.action === 'eliminar' ? '' : ' → ' + App.escapeHtml(c['new'])) + '</li>';
+    }).join('') + '</ul>';
+  }
+
   function renderApprovals() {
     var user = App.Store.getCurrentUser();
     var state = App.Store.getState();
@@ -258,8 +275,8 @@
         return !App.AreaFilter.isActive(approvalsAreaFilter) || App.AreaFilter.allows(approvalsAreaFilter, entry.sector);
       }).slice(0, 30);
       var auditRows = auditLogs.map(function (entry) {
-        var dt = entry.createdAt ? entry.createdAt.slice(0, 16).replace('T', ' ') : '';
-        var actionLabels = { criar: 'Criar', editar: 'Editar', eliminar: 'Eliminar', aprovar: 'Aprovar', rejeitar: 'Rejeitar' };
+        var dt = auditTime(entry);
+        var actionLabels = { criar: 'Criar', editar: 'Editar', eliminar: 'Eliminar', aprovar: 'Aprovar', rejeitar: 'Rejeitar', repor: 'Repor cópia', 'delete': 'Limpar' };
         var actionCls = entry.action === 'aprovar'
           ? 'badge-status-aprovada'
           : (entry.action === 'rejeitar' || entry.action === 'eliminar' ? 'badge-status-rejeitada' : 'badge-sector');
@@ -269,7 +286,7 @@
           '<td>' + App.escapeHtml(entry.actorName || 'Sistema') + '</td>' +
           '<td><span class="badge ' + actionCls + '">' + App.escapeHtml(actionLabels[entry.action] || entry.action) + '</span></td>' +
           '<td>' + App.escapeHtml(entry.sector || '—') + '</td>' +
-          '<td>' + App.escapeHtml(entry.summary || '') + '</td>' +
+          '<td>' + App.escapeHtml(entry.summary || '') + auditChangesHtml(entry) + '</td>' +
           '</tr>'
         );
       }).join('');
@@ -958,6 +975,7 @@
       '      <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
       '        <button type="button" class="btn btn-secondary btn-sm" id="btn-export-json">Exportar Backup JSON</button>' +
       (!isCloud ? '<label class="btn btn-secondary btn-sm" style="cursor:pointer;">Importar JSON<input type="file" id="inp-import-json" accept="application/json" style="display:none;"></label>' : '') +
+      (isCloud && canEdit ? '<label class="btn btn-secondary btn-sm" style="cursor:pointer;" data-tooltip="Substitui os dados do Serviço pelos de uma cópia de segurança. Antes, mostra o que vai mudar e guarda uma cópia do estado atual.">Repor cópia de segurança…<input type="file" id="inp-restore-json" accept="application/json,.json" style="display:none;"></label>' : '') +
       (!isCloud ? '<button type="button" class="btn btn-danger btn-sm" id="btn-clear-local" data-tooltip="Apaga todos os dados locais guardados neste dispositivo, reiniciando a aplicação vazia.">Limpar Dados Locais</button>' : '') +
       '      </div>' +
       '    </div>' +
@@ -965,6 +983,29 @@
       '</section>' +
       '</div>'
     );
+  }
+
+  // Repor uma cópia na Cloud (v2.21.0): mostra o que muda, pede confirmação escrita e guarda antes o estado actual.
+  async function restoreBackupFlow(json) {
+    var info = App.Store.inspectBackup(json);
+    var when = info.exportedAt ? new Date(info.exportedAt).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) : 'data desconhecida';
+    var message = 'Os dados atuais do Serviço, de todas as áreas, vão ser substituídos pelos da cópia de ' + when + '.\n\n' +
+      info.rows.map(function (r) { return r[0] + ': ' + r[1] + ' agora, ' + r[2] + ' na cópia'; }).join('\n') +
+      (info.hasAssignments ? '' : '\n\nEsta cópia não tem o histórico de colocações: mantém-se o atual.') +
+      (info.removed.length ? '\n\nPessoas a apagar, por não constarem da cópia (' + info.removed.length + '): ' +
+        info.removed.slice(0, 8).join(', ') + (info.removed.length > 8 ? ' e outras' : '') + '.' : '') +
+      '\n\nAntes de continuar, a app guarda uma cópia do estado atual.';
+    var ok = await App.Modals.openConfirmModal({ title: 'Repor cópia de segurança', message: message, confirmLabel: 'Continuar', danger: true });
+    if (!ok) return;
+    var word = await App.Modals.openPromptModal({ title: 'Confirmar a reposição', message: 'Para confirmar, escreva REPOR.', confirmLabel: 'Repor cópia', danger: true });
+    if (word === null || word === undefined || word === false) return;
+    if (String(word).trim().toUpperCase() !== 'REPOR') {
+      App.UI.toast('A palavra não corresponde. A cópia não foi reposta.', 'warning');
+      return;
+    }
+    if (!await App.Backup.maybeRunWeekly({ force: true })) throw new Error('não foi possível guardar primeiro uma cópia do estado atual.');
+    var res = await App.Store.restoreBackup(info.backup);
+    App.UI.toast('Cópia reposta: ' + res.members + ' pessoas e ' + res.absences + ' ausências.', 'success', 9000);
   }
 
   // Verificação de colocações (só Administradores): incoerências entre o histórico e a enfermaria actual.
@@ -1335,16 +1376,17 @@
     if (auditCsvBtn) {
       auditCsvBtn.addEventListener('click', function () {
         var logs = App.Store.getVisibleAuditLogs ? App.Store.getVisibleAuditLogs() : [];
-        var headers = ['Data/Hora', 'Utilizador', 'Perfil', 'Ação', 'Entidade', 'Sector', 'Detalhe'];
+        var headers = ['Data/Hora', 'Utilizador', 'Perfil', 'Ação', 'Entidade', 'Sector', 'Detalhe', 'Alterações'];
         var rows = logs.map(function (entry) {
           return [
-            entry.createdAt || '',
+            auditTime(entry),
             entry.actorName || '',
             entry.actorRole || '',
             entry.action || '',
             entry.entityType || '',
             entry.sector || '',
-            entry.summary || ''
+            entry.summary || '',
+            (entry.changes || []).map(function (c) { return c.field + ': ' + c.old + ' → ' + c['new']; }).join('; ')
           ];
         });
         App.Store.exportCSV('auditoria_' + D.todayISO() + '.csv', headers, rows);
@@ -1800,6 +1842,20 @@
           }
         };
         reader.readAsText(file);
+      });
+    }
+
+    var restoreInp = container.querySelector('#inp-restore-json');
+    if (restoreInp) {
+      restoreInp.addEventListener('change', async function () {
+        var file = restoreInp.files && restoreInp.files[0];
+        restoreInp.value = '';
+        if (!file) return;
+        try {
+          await restoreBackupFlow(await file.text());
+        } catch (err) {
+          App.UI.toast('A cópia não foi reposta e nada mudou: ' + (err && err.message ? err.message : err), 'error', 12000);
+        }
       });
     }
 

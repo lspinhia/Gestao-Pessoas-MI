@@ -120,7 +120,7 @@
               { t: 'p', x: '**Se recebeu um convite por e-mail:**' },
               { t: 'steps', items: [
                 'Abra o e-mail «Convite: Gestão de Pessoas MI» e carregue no link.',
-                'Escolha a sua palavra-passe (pelo menos 6 caracteres) e confirme.',
+                'Escolha a sua palavra-passe (pelo menos 10 caracteres) e confirme.',
                 'Fica de imediato dentro da app, já com o seu perfil, área e enfermaria.'
               ] },
               { t: 'p', x: '**Se não recebeu convite:**' },
@@ -390,7 +390,7 @@
               { t: 'p', x: 'É a forma recomendada. O Administrador cria a ficha da pessoa, com perfil, área e enfermaria, e envia o convite por e-mail.' },
               { t: 'steps', items: [
                 'Abra o e-mail de convite e carregue no link (válido durante um período limitado; se expirar, peça o reenvio).',
-                'Defina a sua palavra-passe (mínimo de 6 caracteres) e confirme-a.',
+                'Defina a sua palavra-passe (mínimo de 10 caracteres) e confirme-a.',
                 'A conta fica ligada à sua ficha e entra de imediato na app, já com as permissões certas.'
               ] }
             ]
@@ -413,7 +413,8 @@
             blocks: [
               { t: 'list', items: [
                 '**Mudar:** clique no seu nome, no topo do ecrã, e escolha [[Mudar palavra-passe]]. A app pede a palavra-passe atual e a nova, duas vezes; a nova tem de ser diferente da atual.',
-                '**Esqueceu-se:** no ecrã de entrada carregue em [[Entrar]], escreva o e-mail e escolha [[Esqueci-me da palavra-passe]]. Abra o link recebido e defina uma nova palavra-passe.'
+                '**Esqueceu-se:** no ecrã de entrada carregue em [[Entrar]], escreva o e-mail e escolha [[Esqueci-me da palavra-passe]]. Abra o link recebido e defina uma nova palavra-passe.',
+                '**Verificação em dois passos (facultativa, recomendada a Administradores e Coordenadores):** clique no seu nome, escolha [[Verificação em dois passos]] e siga as instruções. A entrada passa a pedir também um código de 6 algarismos, mostrado por uma aplicação do telemóvel (Google Authenticator, Microsoft Authenticator ou semelhante). Se ficar sem o telemóvel, contacte um Administrador do Serviço.'
               ] }
             ]
           },
@@ -421,7 +422,7 @@
             id: 'd-menu-conta', title: 'Menu de conta e sessão',
             blocks: [
               { t: 'fig', src: 'menu-conta.jpg', cap: 'O menu de conta abre-se ao clicar no nome ou no símbolo do utilizador.', w: 'sm' },
-              { t: 'p', x: 'O seu nome e o seu perfil estão sempre visíveis no cabeçalho. Ao clicar no nome ou no símbolo abre-se uma pequena caixa com o nome, o e-mail e três opções: [[Mudar palavra-passe]], [[Entrar com outra conta]] (útil em computadores partilhados do Serviço) e [[Terminar sessão]]. A caixa também se usa com o teclado: setas para escolher, {{Enter}} para confirmar e {{Esc}} para fechar.' },
+              { t: 'p', x: 'O seu nome e o seu perfil estão sempre visíveis no cabeçalho. Ao clicar no nome ou no símbolo abre-se uma pequena caixa com o nome, o e-mail e quatro opções: [[Mudar palavra-passe]], [[Verificação em dois passos]], [[Entrar com outra conta]] (útil em computadores partilhados do Serviço) e [[Terminar sessão]]. A caixa também se usa com o teclado: setas para escolher, {{Enter}} para confirmar e {{Esc}} para fechar.' },
               { t: 'p', x: '**Fim de sessão por inatividade:** em modo Cloud, a sessão termina ao fim de 30 minutos sem usar a app (valor definido pelos Administradores; 0 = nunca). Um minuto antes aparece um aviso com contagem decrescente e o botão [[Continuar ligado]]. Qualquer clique, tecla ou movimento na app, mesmo noutro separador do navegador, conta como atividade.' },
               { t: 'tip', x: 'Em computadores partilhados, termine sempre a sessão no fim do turno.' }
             ]
@@ -638,7 +639,7 @@
           {
             id: 'd-ap-auditoria', title: 'Registo de auditoria', aud: 'gestao',
             blocks: [
-              { t: 'p', x: 'Todas as criações, edições, remoções e decisões ficam no **Registo de Auditoria**, com data, autor e descrição. O autor é registado pela própria base de dados e não pode ser alterado. Os Coordenadores consultam o registo de todas as áreas, incluindo as alterações feitas pelos Administradores. Exportável para CSV. Os Administradores podem apagar as entradas com mais de 24 meses em [[Definições & Cloud]] › [[Cloud e Cópias de Segurança]] (a própria limpeza fica registada).' }
+              { t: 'p', x: 'Todas as criações, edições, remoções e decisões ficam no **Registo de Auditoria**, com data, autor, descrição e, em cada campo alterado, o valor anterior e o novo. O registo é escrito pela própria base de dados e ninguém o pode alterar a partir da app. Os Coordenadores consultam o registo de todas as áreas, incluindo as alterações feitas pelos Administradores. Exportável para CSV. Os Administradores podem apagar as entradas com mais de 24 meses em [[Definições & Cloud]] › [[Cloud e Cópias de Segurança]] (a própria limpeza fica registada).' }
             ]
           }
         ]
@@ -849,7 +850,8 @@
               { t: 'list', items: [
                 '**Cópia semanal:** de 7 em 7 dias, ao abrir a app, Administradores e Coordenadores recebem uma cópia JSON. Na app Windows é guardada automaticamente em Documentos\\Gestão de Pessoas\\Backups (12 mais recentes); na web a app pergunta primeiro se quer descarregar ([[Descarregar agora]] ou [[Agora não]], que volta a perguntar no dia seguinte).',
                 '**Aviso aos Administradores:** se a última cópia completa do Serviço tiver mais de 7 dias, surge um aviso com o botão [[Fazer cópia agora]].',
-                '**Exportar/Importar Backup JSON:** cópia manual completa (pessoas, histórico de colocações, áreas e enfermarias, ausências, estágios, avaliações, regras e feriados). Não inclui o registo de auditoria. As cópias feitas antes da versão 2.20.0 não têm o histórico de colocações: faça uma nova.'
+                '**Exportar/Importar Backup JSON:** cópia manual completa (pessoas, histórico de colocações, áreas e enfermarias, ausências, estágios, avaliações, regras e feriados). Não inclui o registo de auditoria. As cópias feitas antes da versão 2.20.0 não têm o histórico de colocações: faça uma nova.',
+                '**Repor cópia de segurança (só Administradores, em Modo Cloud):** substitui os dados do Serviço pelos de uma cópia feita por um Administrador. A app mostra primeiro o que vai mudar e que pessoas serão apagadas, pede que escreva REPOR e guarda uma cópia do estado atual. A reposição é feita por inteiro ou não é feita. As contas de acesso das pessoas que constam da cópia mantêm-se.'
               ] },
               { t: 'p', x: '**Segurança, Notificações e Auditoria** (só Administradores):' },
               { t: 'list', items: [
@@ -857,6 +859,7 @@
                 '**Notificações por e-mail de pedidos de ausência:** liga ou desliga os avisos por e-mail (desligados por omissão).',
                 '[[Limpar auditoria com mais de 24 meses]]: apaga definitivamente as entradas antigas do registo de auditoria. Faça antes uma cópia de segurança.'
               ] },
+              { t: 'tip', x: 'Se duas pessoas editarem o mesmo registo ao mesmo tempo, a segunda recebe um aviso e nada se perde: feche a janela, abra-a de novo, veja o que mudou e volte a gravar.' },
               { t: 'warn', x: 'As cópias contêm dados pessoais. Guarde-as apenas em locais seguros do Serviço.' }
             ]
           },

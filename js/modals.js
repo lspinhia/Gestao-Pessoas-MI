@@ -148,6 +148,22 @@
     root.innerHTML = '';
   }
 
+  // Botão de gravar: ignora novos cliques enquanto a gravação anterior não termina (v2.21.0).
+  function onSave(btn, save) {
+    var busy = false;
+    btn.addEventListener('click', async function () {
+      if (busy) return;
+      busy = true;
+      btn.disabled = true;
+      try {
+        await save();
+      } finally {
+        busy = false;
+        btn.disabled = false;
+      }
+    });
+  }
+
   function openModalHtml(title, bodyHtml, footerHtml) {
     var root = getRoot();
     root.innerHTML = (
@@ -317,11 +333,12 @@
 
     var saveBtn = root.querySelector('#abs-save');
     if (saveBtn) {
-      saveBtn.addEventListener('click', async function () {
+      onSave(saveBtn, async function () {
         var statusEl = root.querySelector('#abs-status');
         try {
           await App.Store.saveAbsence({
             id: existing ? existing.id : null,
+            revision: existing ? existing.revision : 0,
             memberId: root.querySelector('#abs-member').value,
             startDate: root.querySelector('#abs-start').value,
             endDate: root.querySelector('#abs-end').value,
@@ -834,6 +851,7 @@
         var savedRecord = await App.Store.saveMember({
           sectorChange: memSectorChange,
           id: existing ? existing.id : null,
+          revision: existing ? existing.revision : 0,
           userId: existing ? existing.userId : null,
           title: root.querySelector('#mem-title').value,
           name: root.querySelector('#mem-name').value,
@@ -872,9 +890,9 @@
         App.UI.toast('A ficha foi guardada, mas o convite não foi enviado: ' + err2.message, 'error', 10000);
       }
     }
-    root.querySelector('#mem-save').addEventListener('click', function () {
+    onSave(root.querySelector('#mem-save'), function () {
       var invChk = root.querySelector('#mem-invite');
-      doSave(invChk && invChk.checked ? 'invite' : null);
+      return doSave(invChk && invChk.checked ? 'invite' : null);
     });
     var invBtn = root.querySelector('#mem-invite-btn');
     if (invBtn) {
@@ -944,8 +962,9 @@
         ? 'Bem-vindo(a) à Gestão de Pessoas MI. Para concluir o convite, escolha a sua palavra-passe; nas próximas vezes entra com o seu e-mail e esta palavra-passe.'
         : 'Escolha a sua nova palavra-passe.') + '</p>' +
       '<div class="form-grid">' +
-      '  <div class="form-field full"><label for="rec-pass">Nova palavra-passe</label><input type="password" id="rec-pass" class="input" placeholder="Mínimo 6 caracteres" autocomplete="new-password"></div>' +
+      '  <div class="form-field full"><label for="rec-pass">Nova palavra-passe</label><input type="password" id="rec-pass" class="input" placeholder="Mínimo ' + App.MIN_PASSWORD + ' caracteres" autocomplete="new-password"></div>' +
       '  <div class="form-field full"><label for="rec-pass2">Repetir nova palavra-passe</label><input type="password" id="rec-pass2" class="input" autocomplete="new-password"></div>' +
+      (App.Store.getState().mfaPendingUser ? mfaCodeFieldHtml('rec-code') : '') +
       '</div>'
     );
     var footerHtml = '<div></div><div style="display:flex;gap:8px;"><button type="button" class="btn btn-secondary" id="rec-cancel">Cancelar</button><button type="button" class="btn btn-primary" id="rec-submit">Guardar nova palavra-passe</button></div>';
@@ -961,8 +980,8 @@
       if (busy) return;
       var p1 = root.querySelector('#rec-pass').value;
       var p2 = root.querySelector('#rec-pass2').value;
-      if (!p1 || p1.length < 6) {
-        App.UI.toast('A palavra-passe deve ter pelo menos 6 caracteres.', 'warning');
+      if (!p1 || p1.length < App.MIN_PASSWORD) {
+        App.UI.toast('A palavra-passe deve ter pelo menos ' + App.MIN_PASSWORD + ' caracteres.', 'warning');
         return;
       }
       if (p1 !== p2) {
@@ -972,7 +991,10 @@
       busy = true;
       saveBtn.disabled = true;
       try {
+        var mfaUser = App.Store.getState().mfaPendingUser;
+        if (mfaUser) await App.Cloud.verifyMfa(root.querySelector('#rec-code').value);
         await App.Cloud.updatePassword(p1);
+        if (mfaUser) await App.Store.activateCloudSession(mfaUser);
         recoveryModalOpen = false;
         closeModal();
         App.UI.toast(isInvite ? 'Palavra-passe definida. Bem-vindo(a)!' : 'Palavra-passe alterada com sucesso.', 'success');
@@ -986,19 +1008,21 @@
 
   // Mudar a palavra-passe com a sessão iniciada (menu da conta; v2.10.0).
   // Pede a palavra-passe actual para confirmar que é a própria pessoa.
-  function openChangePasswordModal() {
+  async function openChangePasswordModal() {
     var st = App.Store.getState();
     var email = st.cloudUser && st.cloudUser.email;
     if (st.mode !== 'cloud' || !email) {
       App.UI.toast('Para mudar a palavra-passe, inicie primeiro sessão na Cloud.', 'warning');
       return;
     }
+    var hasMfa = await App.Cloud.hasMfa().catch(function () { return false; });
     var bodyHtml = (
       '<p style="margin:0;font-size:13px;">Conta: <strong>' + App.escapeHtml(email) + '</strong></p>' +
       '<div class="form-grid">' +
       '  <div class="form-field full"><label for="cp-current">Palavra-passe actual</label><input type="password" id="cp-current" class="input" autocomplete="current-password"></div>' +
-      '  <div class="form-field full"><label for="cp-new">Nova palavra-passe</label><input type="password" id="cp-new" class="input" placeholder="Mínimo 6 caracteres" autocomplete="new-password"></div>' +
+      '  <div class="form-field full"><label for="cp-new">Nova palavra-passe</label><input type="password" id="cp-new" class="input" placeholder="Mínimo ' + App.MIN_PASSWORD + ' caracteres" autocomplete="new-password"></div>' +
       '  <div class="form-field full"><label for="cp-new2">Repetir nova palavra-passe</label><input type="password" id="cp-new2" class="input" autocomplete="new-password"></div>' +
+      (hasMfa ? mfaCodeFieldHtml('cp-code') : '') +
       '</div>' +
       '<p style="margin:0;font-size:12px;color:var(--text-light);">Não se lembra da actual? Termine a sessão e, no ecrã de entrada, use «Esqueci-me da palavra-passe».</p>'
     );
@@ -1016,7 +1040,7 @@
       var p1 = root.querySelector('#cp-new').value;
       var p2 = root.querySelector('#cp-new2').value;
       if (!current) { App.UI.toast('Escreva a palavra-passe actual.', 'warning'); return; }
-      if (!p1 || p1.length < 6) { App.UI.toast('A nova palavra-passe deve ter pelo menos 6 caracteres.', 'warning'); return; }
+      if (!p1 || p1.length < App.MIN_PASSWORD) { App.UI.toast('A nova palavra-passe deve ter pelo menos ' + App.MIN_PASSWORD + ' caracteres.', 'warning'); return; }
       if (p1 !== p2) { App.UI.toast('As duas palavras-passe novas não coincidem.', 'warning'); return; }
       if (p1 === current) { App.UI.toast('A nova palavra-passe tem de ser diferente da actual.', 'warning'); return; }
       busy = true;
@@ -1027,6 +1051,8 @@
         } catch (errCur) {
           throw new Error('A palavra-passe actual não está correcta.');
         }
+        // Confirmar a palavra-passe abre uma sessão nova, que também precisa do código.
+        if (hasMfa) await App.Cloud.verifyMfa(root.querySelector('#cp-code').value);
         await App.Cloud.updatePassword(p1);
         closeModal();
         App.UI.toast('Palavra-passe alterada com sucesso.', 'success');
@@ -1036,6 +1062,102 @@
         if (saveBtn.isConnected) saveBtn.disabled = false;
       }
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Verificação em dois passos (facultativa; v2.21.0)
+  // ---------------------------------------------------------------------------
+  function mfaCodeFieldHtml(id) {
+    return '<div class="form-field full"><label for="' + id + '">Código de 6 algarismos da sua aplicação de códigos</label>' +
+      '<input type="text" id="' + id + '" class="input" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></div>';
+  }
+
+  // Segundo passo da entrada. Cancelar termina a sessão: sem o código não há acesso aos dados.
+  function openMfaChallengeModal(user) {
+    openModalHtml('Verificação em Dois Passos',
+      '<p style="margin:0;font-size:13px;">Abra no telemóvel a aplicação de códigos que associou a esta conta e escreva o código que ela mostra.</p>' +
+      '<div class="form-grid">' + mfaCodeFieldHtml('mfa-code') + '</div>' +
+      '<p style="margin:0;font-size:12px;color:var(--text-light);">Ficou sem o telemóvel? Contacte um Administrador do Serviço.</p>',
+      '<div></div><div style="display:flex;gap:8px;"><button type="button" class="btn btn-secondary" id="mfa-cancel">Cancelar</button><button type="button" class="btn btn-primary" id="mfa-ok">Entrar</button></div>');
+    var root = getRoot();
+    var input = root.querySelector('#mfa-code');
+    var okBtn = root.querySelector('#mfa-ok');
+    var cancel = async function () {
+      closeModal();
+      App.Store.getState().mfaPendingUser = null;
+      try { await App.Cloud.signOut(); } catch (e) { /* ignorar */ }
+    };
+    root.querySelector('#mfa-cancel').addEventListener('click', cancel);
+    root.querySelector('#modal-close-x').addEventListener('click', cancel);
+    onSave(okBtn, async function () {
+      try {
+        await App.Cloud.verifyMfa(input.value);
+        await App.Store.activateCloudSession(user);
+        closeModal();
+        App.UI.toast(App.Store.isCloudProfileLinked() ? 'Sessão iniciada na Cloud!' : UNLINKED_ACCOUNT_MESSAGE, App.Store.isCloudProfileLinked() ? 'success' : 'warning');
+      } catch (err) {
+        App.UI.toast(err.message, 'error');
+      }
+    });
+    input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') okBtn.click(); });
+    input.focus();
+  }
+
+  // Activar ou desactivar a verificação em dois passos (menu da conta).
+  async function openMfaSettingsModal() {
+    var active;
+    var setup;
+    try {
+      active = await App.Cloud.hasMfa();
+      if (!active) setup = await App.Cloud.startMfa();
+    } catch (err) {
+      App.UI.toast('Não foi possível abrir a verificação em dois passos: ' + App.Cloud.translateAuthError(err), 'error');
+      return;
+    }
+    var close = '<button type="button" class="btn btn-secondary" id="mfa-close">Fechar</button>';
+    if (active) {
+      openModalHtml('Verificação em Dois Passos',
+        '<div class="banner banner-success"><div>A verificação em dois passos está <strong>ativa</strong> nesta conta.</div></div>' +
+        '<p style="margin:0;font-size:13px;">Para mudar de telemóvel, desative-a e volte a ativá-la no telemóvel novo.</p>',
+        '<button type="button" class="btn btn-danger" id="mfa-off">Desativar</button>' + close);
+    } else {
+      openModalHtml('Ativar a Verificação em Dois Passos',
+        '<p style="margin:0;font-size:13px;">Além da palavra-passe, a entrada passa a pedir um código que só o seu telemóvel mostra. Recomendada a Administradores e Coordenadores.</p>' +
+        '<ol style="margin:0;padding-left:20px;font-size:13px;line-height:1.6;"><li>Instale no telemóvel uma aplicação de códigos, como o Google Authenticator ou o Microsoft Authenticator.</li>' +
+        '<li>Nessa aplicação, acrescente uma conta e aponte a câmara a este quadrado:</li></ol>' +
+        '<div style="text-align:center;"><img alt="Código QR para a aplicação de códigos" width="180" height="180" style="background:#fff;padding:8px;border-radius:8px;" src="' + App.escapeHtml(setup.qr) + '">' +
+        '<div style="font-size:12px;color:var(--text-light);">Sem câmara, escreva esta chave: <code style="word-break:break-all;">' + App.escapeHtml(setup.secret) + '</code></div></div>' +
+        '<div class="form-grid">' + mfaCodeFieldHtml('mfa-new-code') + '</div>',
+        close + '<button type="button" class="btn btn-primary" id="mfa-on">Ativar</button>');
+    }
+    var root = getRoot();
+    root.querySelector('#mfa-close').addEventListener('click', closeModal);
+    var onBtn = root.querySelector('#mfa-on');
+    if (onBtn) {
+      onSave(onBtn, async function () {
+        try {
+          await App.Cloud.confirmMfa(setup.factorId, root.querySelector('#mfa-new-code').value);
+          closeModal();
+          App.UI.toast('Verificação em dois passos ativada. Na próxima entrada, tenha o telemóvel consigo.', 'success', 8000);
+        } catch (err) {
+          App.UI.toast(err.message, 'error');
+        }
+      });
+    }
+    var offBtn = root.querySelector('#mfa-off');
+    if (offBtn) {
+      onSave(offBtn, async function () {
+        var ok = await openConfirmModal({ title: 'Desativar a verificação em dois passos', message: 'A entrada volta a pedir apenas a palavra-passe. Continuar?', confirmLabel: 'Desativar', danger: true });
+        if (!ok) return;
+        try {
+          await App.Cloud.removeMfa();
+          closeModal();
+          App.UI.toast('Verificação em dois passos desativada.', 'info');
+        } catch (err) {
+          App.UI.toast('Não foi possível desativar: ' + App.Cloud.translateAuthError(err), 'error');
+        }
+      });
+    }
   }
 
   function openAuthModal(initialMode) {
@@ -1049,7 +1171,7 @@
         '</div>' +
         '<div class="form-grid">' +
         '  <div class="form-field full"><label for="auth-email">Email</label><input type="email" id="auth-email" class="input" placeholder="nome@equipa.pt"></div>' +
-        '  <div class="form-field full"><label for="auth-pass">Palavra-passe</label><input type="password" id="auth-pass" class="input" placeholder="Mínimo 6 caracteres"></div>' +
+        '  <div class="form-field full"><label for="auth-pass">Palavra-passe</label><input type="password" id="auth-pass" class="input" placeholder="' + (isLogin ? '' : 'Mínimo ' + App.MIN_PASSWORD + ' caracteres') + '"></div>' +
         '</div>' +
         (isLogin ? '<div><button type="button" class="btn btn-link btn-sm" id="auth-forgot" style="padding:0;">Esqueci-me da palavra-passe</button></div>' : '') +
         '<p style="margin:0;font-size:12px;color:#64748b;">' + (isLogin
@@ -1101,8 +1223,15 @@
         var originalLabel = submitBtn.textContent;
         submitBtn.textContent = 'A processar…';
         try {
+          if (mode === 'signup' && pass.length < App.MIN_PASSWORD) {
+            throw new Error('A palavra-passe deve ter pelo menos ' + App.MIN_PASSWORD + ' caracteres.');
+          }
           if (mode === 'login') {
             var res = await App.Cloud.signIn(email, pass);
+            if (await App.Cloud.needsMfa()) {
+              openMfaChallengeModal(res.user);
+              return;
+            }
             await App.Store.activateCloudSession(res.user);
             closeModal();
             if (App.Store.isCloudProfileLinked()) {
@@ -1445,11 +1574,12 @@
       });
     }
 
-    root.querySelector('#int-save').addEventListener('click', async function () {
+    onSave(root.querySelector('#int-save'), async function () {
       try {
         await App.Store.saveMember({
           sectorChange: readSectorChange(root, 'int', existing, root.querySelector('#int-sector').value),
           id: existing ? existing.id : null,
+          revision: existing ? existing.revision : 0,
           userId: existing ? existing.userId : null,
           title: root.querySelector('#int-title').value,
           name: root.querySelector('#int-name').value,
@@ -1590,10 +1720,11 @@
       });
     }
 
-    root.querySelector('#rot-save').addEventListener('click', async function () {
+    onSave(root.querySelector('#rot-save'), async function () {
       try {
         await App.Store.saveInternRotation({
           id: existing ? existing.id : null,
+          revision: existing ? existing.revision : 0,
           memberId: root.querySelector('#rot-member').value,
           title: root.querySelector('#rot-title').value,
           location: root.querySelector('#rot-location').value,
@@ -1769,12 +1900,13 @@
       });
     }
 
-    root.querySelector('#ev-save').addEventListener('click', async function () {
+    onSave(root.querySelector('#ev-save'), async function () {
       try {
         var mem = App.Store.getMemberById(memberSel.value);
         var isMI = App.isInternalMedicineIFE(mem);
         var saved = await App.Store.saveInternEvaluation({
           id: existing ? existing.id : null,
+          revision: existing ? existing.revision : 0,
           memberId: memberSel.value,
           evaluationType: typeSel.value,
           residencyYear: isMI ? root.querySelector('#ev-year').value : '',
@@ -1911,11 +2043,12 @@
       });
     }
 
-    root.querySelector('#stu-save').addEventListener('click', async function () {
+    onSave(root.querySelector('#stu-save'), async function () {
       try {
         await App.Store.saveMember({
           sectorChange: readSectorChange(root, 'stu', existing, root.querySelector('#stu-sector').value),
           id: existing ? existing.id : null,
+          revision: existing ? existing.revision : 0,
           userId: existing ? existing.userId : null,
           title: root.querySelector('#stu-title').value,
           name: root.querySelector('#stu-name').value,
@@ -2061,10 +2194,11 @@
       });
     }
 
-    root.querySelector('#sev-save').addEventListener('click', async function () {
+    onSave(root.querySelector('#sev-save'), async function () {
       try {
         var saved = await App.Store.saveStudentEvaluation({
           id: existing ? existing.id : null,
+          revision: existing ? existing.revision : 0,
           memberId: memberSel.value,
           subject: root.querySelector('#sev-subject').value,
           evaluationDate: root.querySelector('#sev-date').value,
@@ -2205,6 +2339,8 @@
     openEvaluationModal: openEvaluationModal,
     openStudentEvaluationModal: openStudentEvaluationModal,
     openAuthModal: openAuthModal,
+    openMfaChallengeModal: openMfaChallengeModal,
+    openMfaSettingsModal: openMfaSettingsModal,
     openChangePasswordModal: openChangePasswordModal,
     openPasswordRecoveryModal: openPasswordRecoveryModal,
     openTeamExportModal: openTeamExportModal,

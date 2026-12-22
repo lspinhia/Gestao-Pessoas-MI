@@ -2111,6 +2111,93 @@ async function testFixes220() {
   });
 }
 
+// Versão 2.21.0: edição simultânea, auditoria escrita pela base de dados, leitura parcial, reposição e palavras-passe.
+async function testServerRules221() {
+  const { sandbox, load } = createAppSandbox();
+  const App = sandbox.App;
+  const tables = {
+    members: [{ id: 'adm', user_id: 'u1', name: 'Adm', email: 'adm@x.pt', sector: 'Direção', category: 'Especialista', role: 'administrador', active: true, revision: 3 }],
+    absences: [{ id: 'a1', member_id: 'adm', start_date: '2027-03-01', end_date: '2027-03-05', period: 'full', reason: 'Férias', status: 'aprovada', revision: 4 }]
+  };
+  const reads = [];
+  const sent = [];
+  const rpcs = [];
+  let failWith = null;
+  function from(table) {
+    let rows = tables[table] || [];
+    let one = false;
+    let error = null;
+    const q = {
+      select() { if (!sent.length || sent[sent.length - 1].open !== true) reads.push(table); return q; },
+      order() { return q; }, range(a, b) { rows = rows.slice(a, b + 1); return q; }, limit() { return q; }, eq() { return q; },
+      single() { one = true; return q; }, maybeSingle() { one = true; return q; },
+      upsert(row) { sent.push({ table: table, row: row }); reads.push('write'); rows = [Object.assign({}, row, { revision: (row.revision || 0) + 1 })]; error = failWith; return q; },
+      then(ok, ko) { return Promise.resolve({ data: error ? null : (one ? rows[0] || null : rows), count: rows.length, error: error }).then(ok, ko); }
+    };
+    return q;
+  }
+  sandbox.supabase = { createClient: () => ({
+    from: from,
+    rpc: async (name, args) => { rpcs.push([name, args]); return { data: name === 'restore_backup' ? { members: 1, absences: 1 } : null, error: null }; },
+    auth: { onAuthStateChange() {} },
+    channel() { const c = { on() { return c; }, subscribe() { return c; } }; return c; },
+    removeChannel() {}
+  }) };
+  load('js/supabase-client.js');
+  App.Cloud.saveConfig('https://exemplo.invalid', 'chave');
+  const S = App.Store;
+  await S.activateCloudSession({ id: 'u1', email: 'adm@x.pt' });
+  const st = S.getState();
+  assert.strictEqual(st.absences[0].revision, 4);
+
+  // A gravação leva a revisão que estava à frente do utilizador e guarda a que a base de dados devolve.
+  await S.saveAbsence(Object.assign({}, st.absences[0], { endDate: '2027-03-04' }));
+  assert.strictEqual(sent.length, 1, 'The database writes the audit entry, not the app');
+  assert.strictEqual(sent[0].row.revision, 4);
+  assert.strictEqual(st.absences[0].revision, 5);
+  // Janela aberta antes da última alteração: recusada sem enviar nada.
+  await assert.rejects(() => S.saveAbsence(Object.assign({}, st.absences[0], { revision: 4 })), /Outra pessoa alterou este registo/);
+  assert.strictEqual(sent.length, 1);
+  // Conflito detetado pela base de dados: mensagem limpa.
+  failWith = { message: 'CONFLITO: Outra pessoa alterou este registo.' };
+  await assert.rejects(() => S.saveAbsence(Object.assign({}, st.absences[0])), (e) => e.isConflict && e.message === 'Outra pessoa alterou este registo.');
+  failWith = null;
+
+  // Leitura parcial: uma ausência alterada não obriga a reler as fichas; uma ficha alterada obriga a reler tudo.
+  reads.length = 0;
+  await App.Cloud.fetchAllData(['absences']);
+  assert.ok(reads.includes('absences') && !reads.includes('members'), 'Only the changed table must be read again');
+  reads.length = 0;
+  assert.strictEqual((await App.Cloud.fetchAllData(['members'])).absences.length, 1);
+  assert.ok(reads.includes('absences') && reads.includes('members'));
+
+  // Reposição de uma cópia.
+  const json = S.exportBackupJSON();
+  const info = S.inspectBackup(json);
+  assert.strictEqual(JSON.stringify(info.rows[0]), JSON.stringify(['Pessoas', 1, 1]));
+  await S.restoreBackup(info.backup);
+  const payload = rpcs.find((r) => r[0] === 'restore_backup')[1].p;
+  assert.strictEqual(payload.members[0].id, 'adm');
+  assert.ok(!('revision' in payload.members[0]) && payload.absences.length === 1);
+  const partial = Object.assign(JSON.parse(json), { complete: false });
+  assert.throws(() => S.inspectBackup(JSON.stringify(partial)), /Coordenador/, 'Incomplete copies must be refused');
+  const without = JSON.parse(json);
+  without.members[0].role = 'membro';
+  assert.throws(() => S.inspectBackup(JSON.stringify(without)), /perderia o acesso/);
+  assert.throws(() => S.inspectBackup('{}'), /não é uma cópia/);
+
+  // Palavras-passe novas e base de dados.
+  assert.strictEqual(App.MIN_PASSWORD, 10);
+  assert.ok(!/[Mm]ínimo 6 caracteres|< 6\b/.test(fs.readFileSync(path.join(rootDir, 'js/modals.js'), 'utf8')));
+  const schema = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
+  const migration = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.21.0_auditoria_reposicao_e_seguranca.sql'), 'utf8');
+  [schema, migration].forEach((sql) => {
+    ['private.track_revision()', 'private.write_audit()', 'public.restore_backup(p jsonb)', 'private.session_ok()'].forEach((fn) => {
+      assert.ok(sql.includes('create or replace function ' + fn), fn);
+    });
+  });
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -2137,7 +2224,8 @@ const tests = [
   ['Gestor de Sector manages own sector; Membro Plus and Membro Clássico limited views (2.14.0)', testGestorAndMemberPlusProfiles],
   ['Audit fixes: idle logout, web backup prompt, confirmed e-mail, notifications, CI tests (2.18.0)', testAuditFixes218],
   ['Gantt maps: present/allocated counts, ward history and exports (2.19.0)', testGanttMap219],
-  ['Complete reads and backups, overlaps, kept decisions and hidden reasons (2.20.0)', testFixes220]
+  ['Complete reads and backups, overlaps, kept decisions and hidden reasons (2.20.0)', testFixes220],
+  ['Simultaneous edits, partial reads, restore and passwords (2.21.0)', testServerRules221]
 ];
 
 (async function runAll() {

@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.20.0',
+    APP_VERSION: '2.21.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-22',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -282,6 +282,9 @@
       }
     }
   };
+
+  // Tamanho mínimo das palavras-passe novas (v2.21.0; as existentes continuam válidas).
+  App.MIN_PASSWORD = 10;
 
   App.isMemberRole = function (role) {
     return role === 'membro' || role === 'membro_plus';

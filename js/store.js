@@ -143,7 +143,9 @@
       try {
         var session = await App.Cloud.getSession();
         if (session && session.user) {
-          await activateCloudSession(session.user);
+          // Verificação em dois passos por concluir (v2.21.0): sem o código não há acesso aos dados.
+          if (await App.Cloud.needsMfa()) state.mfaPendingUser = session.user;
+          else await activateCloudSession(session.user);
         }
       } catch (e) {
         console.warn('Sessão Supabase indisponível, mantém modo local:', e);
@@ -156,6 +158,8 @@
   }
 
   async function activateCloudSession(user) {
+    state.mfaPendingUser = null;
+    App.Cloud.forgetData();
     state.mode = 'cloud';
     state.cloudUser = user;
     try {
@@ -168,9 +172,7 @@
     state.cloudProfileLinked = state.members.some(function (m) {
       return m.userId === user.id && m.active !== false && m.role !== 'sem_acesso';
     });
-    App.Cloud.subscribeRealtime(function () {
-      refreshFromCloud();
-    });
+    App.Cloud.subscribeRealtime(queueRefresh);
     if (App.Backup && typeof App.Backup.maybeRunWeekly === 'function') {
       App.Backup.maybeRunWeekly();
     }
@@ -180,9 +182,42 @@
     return state.mode !== 'cloud' || state.cloudProfileLinked !== false;
   }
 
-  async function refreshFromCloud() {
+  // Alterações feitas por outras pessoas (v2.21.0): juntam-se as que chegam seguidas e relêem-se só as tabelas em causa.
+  // Antes, cada alteração levava todos os dispositivos a recarregar tudo. Sem «table», relê tudo.
+  var refreshQueue = null;
+  var refreshTimer = null;
+  var refreshRunning = false;
+  function queueRefresh(table) {
+    refreshQueue = refreshQueue || {};
+    refreshQueue[table || '*'] = true;
+    if (!refreshTimer && !refreshRunning) refreshTimer = setTimeout(runQueuedRefresh, 500);
+  }
+
+  async function runQueuedRefresh() {
+    refreshTimer = null;
+    var tables = Object.keys(refreshQueue || {});
+    refreshQueue = null;
+    if (!tables.length || state.mode !== 'cloud') return;
+    refreshRunning = true;
+    var retry = false;
+    try {
+      await refreshFromCloud(tables.indexOf('*') >= 0 ? null : tables);
+    } catch (e) {
+      console.warn('Actualização dos dados falhou; nova tentativa dentro de 15 segundos.', e);
+      retry = true;
+    }
+    refreshRunning = false;
+    if (retry) {
+      refreshQueue = refreshQueue || {};
+      refreshQueue['*'] = true;
+    }
+    if (refreshQueue && !refreshTimer) refreshTimer = setTimeout(runQueuedRefresh, retry ? 15000 : 500);
+  }
+
+  async function refreshFromCloud(tables) {
     if (state.mode !== 'cloud') return;
-    var data = await App.Cloud.fetchAllData();
+    var data = await App.Cloud.fetchAllData(tables);
+    if (state.mode !== 'cloud') return; // a sessão terminou durante a leitura
     // (v2.14.0) Membro Plus: as pessoas da enfermaria chegam só com o nome (diretório) e as ausências como «Ausência».
     var dirMembers = (data.directoryMembers || []).map(function (m) {
       return normalizeMember(Object.assign({ role: 'membro', email: '', teamMember: true, isLimited: true }, m));
@@ -233,6 +268,8 @@
 
   function deactivateCloud() {
     App.Cloud.unsubscribeRealtime();
+    App.Cloud.forgetData();
+    state.mfaPendingUser = null;
     state.mode = 'local';
     state.cloudUser = null;
     state.cloudProfileLinked = null;
@@ -293,13 +330,12 @@
       entityId: entityId || null,
       summary: summary || ''
     };
+    // Em modo Cloud, é a própria base de dados que regista cada alteração (v2.21.0).
+    if (state.mode === 'cloud') return entry;
     state.auditLogs = state.auditLogs || [];
     state.auditLogs.unshift(entry);
     if (state.auditLogs.length > 300) {
       state.auditLogs = state.auditLogs.slice(0, 300);
-    }
-    if (state.mode === 'cloud' && App.Cloud && typeof App.Cloud.insertAuditLog === 'function') {
-      App.Cloud.insertAuditLog(entry).catch(function () {});
     }
     return entry;
   }
@@ -856,6 +892,16 @@
       ' (' + String(st).toLowerCase() + '). Altere as datas ou corrija primeiro o registo existente.';
   }
 
+  // Edição simultânea (v2.21.0): o registo mudou desde que a janela foi aberta? A base de dados faz a mesma verificação;
+  // aqui evita-se começar uma gravação em vários passos que iria falhar a meio.
+  function revisionOf(payload, existing) {
+    var opened = payload.revision !== undefined ? payload.revision : (existing && existing.revision);
+    if (existing && opened > 0 && existing.revision > opened) {
+      throw new Error('Outra pessoa alterou este registo enquanto o editava. Os dados já foram atualizados: feche esta janela, abra-a de novo, confirme o que mudou e volte a gravar.');
+    }
+    return opened || 0;
+  }
+
   // Só se verifica quando a alteração pode criar uma sobreposição: um registo antigo já sobreposto continua a poder
   // ser aprovado, rejeitado ou anotado.
   function assertNoOverlap(rec, before) {
@@ -934,7 +980,8 @@
       status: status,
       notes: (payload.notes || '').trim(),
       decisionNote: decisionNote,
-      decidedAt: decidedAt
+      decidedAt: decidedAt,
+      revision: revisionOf(payload, existing)
     };
     assertNoOverlap(record, existing);
 
@@ -1071,6 +1118,7 @@
     var prev = payload.id ? state.members.find(function (m) { return m.id === payload.id; }) : null;
     var record = normalizeMember({
       id: payload.id || App.uuid(),
+      revision: revisionOf(payload, prev),
       userId: payload.userId || null,
       title: payload.title != null ? String(payload.title).trim() : '',
       name: payload.name.trim(),
@@ -1327,7 +1375,8 @@
       sectorId: payload.sectorId,
       startDate: payload.startDate,
       endDate: payload.endDate || null,
-      notes: (payload.notes || '').trim()
+      notes: (payload.notes || '').trim(),
+      revision: revisionOf(payload, existing)
     };
     validateAssignment(record);
     if (state.mode === 'cloud') {
@@ -1438,11 +1487,13 @@
     var notes = (payload.notes || '').trim();
     var existing = payload.id ? state.internRotations.find(function (r) { return r.id === payload.id; }) : null;
     var absenceId = existing ? existing.absenceId : null;
+    var revision = revisionOf(payload, existing);
 
     if (rotationType === 'externo') {
       var existingAbsence = absenceId ? state.absences.find(function (a) { return a.id === absenceId; }) : null;
       var absRecord = {
         id: existingAbsence ? existingAbsence.id : App.uuid(),
+        revision: existingAbsence ? existingAbsence.revision : 0,
         memberId: payload.memberId,
         startDate: payload.startDate,
         endDate: payload.endDate,
@@ -1481,7 +1532,8 @@
       startDate: payload.startDate,
       endDate: payload.endDate,
       absenceId: absenceId || null,
-      notes: notes
+      notes: notes,
+      revision: revision
     };
     if (state.mode === 'cloud') {
       rotRecord = await App.Cloud.upsertInternRotation(rotRecord);
@@ -1579,6 +1631,7 @@
     var record = {
       id: payload.id || App.uuid(),
       memberId: payload.memberId,
+      revision: revisionOf(payload, payload.id ? state.internEvaluations.find(function (e) { return e.id === payload.id; }) : null),
       evaluationType: evType,
       residencyYear: residencyYear,
       rotationId: payload.rotationId || null,
@@ -1774,6 +1827,7 @@
     var record = {
       id: payload.id || App.uuid(),
       memberId: payload.memberId,
+      revision: revisionOf(payload, payload.id ? state.studentEvaluations.find(function (e) { return e.id === payload.id; }) : null),
       subject: (payload.subject || '').trim(),
       evaluationDate: payload.evaluationDate,
       juryMember1: (payload.juryMember1 || '').trim(),
@@ -1957,6 +2011,7 @@
     });
     var rule = {
       id: existing ? existing.id : App.uuid(),
+      revision: existing ? existing.revision : 0,
       sector: sector,
       category: category,
       minPresent: Math.max(0, Number(minPresent) || 0)
@@ -1966,6 +2021,7 @@
     }
     if (existing) {
       existing.minPresent = rule.minPresent;
+      existing.revision = rule.revision;
     } else {
       state.coverageRules.push(rule);
     }
@@ -2018,7 +2074,7 @@
     if (!isHexColor(payload.color)) throw new Error('Cor inválida.');
     var maxOrder = org.areas.reduce(function (mx, a) { return Math.max(mx, a.sortOrder || 0); }, 0);
     await App.Cloud.upsertArea({
-      id: id, name: name, color: payload.color,
+      id: id, revision: existing ? existing.revision : 0, name: name, color: payload.color,
       sortOrder: existing ? existing.sortOrder : maxOrder + 1,
       active: existing ? existing.active !== false : true
     });
@@ -2064,7 +2120,7 @@
         var x = areaSectors[i];
         if (x.active !== false) await App.Cloud.upsertSector(Object.assign({}, x, { active: false }));
       }
-      await App.Cloud.upsertArea({ id: area.id, name: area.name, color: area.color, sortOrder: area.sortOrder, active: false });
+      await App.Cloud.upsertArea({ id: area.id, revision: area.revision, name: area.name, color: area.color, sortOrder: area.sortOrder, active: false });
       recordAudit('eliminar', 'area', areaId, '', 'Área removida: ' + area.name + ' (enfermarias desativadas: ' +
         areaSectors.map(function (x) { return x.id; }).join(', ') + ')');
     }
@@ -2077,7 +2133,7 @@
     var org = getOrganization();
     var area = org.areas.find(function (a) { return a.id === areaId; });
     if (!area) throw new Error('Área desconhecida.');
-    await App.Cloud.upsertArea({ id: area.id, name: area.name, color: area.color, sortOrder: area.sortOrder, active: true });
+    await App.Cloud.upsertArea({ id: area.id, revision: area.revision, name: area.name, color: area.color, sortOrder: area.sortOrder, active: true });
     var coords = org.sectors.filter(function (x) { return x.areaId === areaId && x.isCoordination && x.active === false; });
     for (var i = 0; i < coords.length; i++) await App.Cloud.upsertSector(Object.assign({}, coords[i], { active: true }));
     recordAudit('editar', 'area', areaId, '', 'Área reativada: ' + area.name);
@@ -2106,6 +2162,7 @@
     var maxOrder = (sameArea.length ? sameArea : org.sectors).reduce(function (mx, x) { return Math.max(mx, x.sortOrder || 0); }, 0);
     var record = {
       id: id,
+      revision: existing ? existing.revision : 0,
       areaId: areaId,
       label: label,
       color: payload.color,
@@ -2126,7 +2183,7 @@
     }
     var next = Object.assign({}, state.settings, partial);
     if (state.mode === 'cloud') {
-      await App.Cloud.saveSettings(next);
+      next = Object.assign(next, await App.Cloud.saveSettings(next));
     }
     state.settings = next;
     saveLocal();
@@ -2175,6 +2232,8 @@
   function exportBackupJSON() {
     return JSON.stringify({
       version: 2,
+      // Só a cópia de um Administrador (ou de dados locais) é completa e pode ser reposta na Cloud (v2.21.0).
+      complete: state.mode !== 'cloud' || isAdmin(getCurrentUser()),
       exportedAt: new Date().toISOString(),
       // (v2.20.0) Áreas, enfermarias e histórico de colocações: sem eles, um restauro perdia quem esteve onde e quando.
       organization: getOrganization(),
@@ -2187,6 +2246,51 @@
       coverageRules: state.coverageRules,
       settings: state.settings
     }, null, 2);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Repor uma cópia de segurança na Cloud (só Administradores; v2.21.0)
+  // ---------------------------------------------------------------------------
+  // Lê o ficheiro e descreve o que a reposição mudaria, sem alterar nada.
+  function inspectBackup(json) {
+    if (state.mode !== 'cloud' || !Permissions.isAdmin()) throw new Error('Apenas um Administrador, com sessão iniciada, pode repor uma cópia na Cloud.');
+    var b;
+    try { b = JSON.parse(json); } catch (e) { b = null; }
+    if (!b || !Array.isArray(b.members) || !b.members.length || !Array.isArray(b.absences)) {
+      throw new Error('Este ficheiro não é uma cópia de segurança da Gestão de Pessoas.');
+    }
+    if (b.complete === false) {
+      throw new Error('Esta cópia foi feita por um Coordenador e pode não conter todos os dados do Serviço. Escolha uma cópia feita por um Administrador.');
+    }
+    var me = getCurrentUser();
+    if (!b.members.some(function (m) { return m.id === me.id && m.role === 'administrador' && m.active !== false; })) {
+      throw new Error('Nesta cópia, a sua ficha não existe ou não é de Administrador: ao repô-la, perderia o acesso. Peça a outro Administrador que o faça.');
+    }
+    b.members = b.members.map(normalizeMember);
+    var inCopy = {};
+    b.members.forEach(function (m) { inCopy[m.id] = true; });
+    var evals = function (x) { return (x.internEvaluations || []).length + (x.studentEvaluations || []).length; };
+    return {
+      backup: b,
+      exportedAt: b.exportedAt || null,
+      hasAssignments: Array.isArray(b.assignments) && b.assignments.length > 0,
+      removed: state.members.filter(function (m) { return !inCopy[m.id]; }).map(App.formatMemberName),
+      rows: [
+        ['Pessoas', state.members.length, b.members.length],
+        ['Colocações', (state.assignments || []).length, (b.assignments || []).length],
+        ['Ausências', state.absences.length, b.absences.length],
+        ['Estágios', state.internRotations.length, (b.internRotations || []).length],
+        ['Avaliações', evals(state), evals(b)],
+        ['Regras de cobertura', state.coverageRules.length, (b.coverageRules || []).length]
+      ]
+    };
+  }
+
+  async function restoreBackup(backup) {
+    if (state.mode !== 'cloud' || !Permissions.isAdmin()) throw new Error('Apenas um Administrador, com sessão iniciada, pode repor uma cópia na Cloud.');
+    var res = await App.Cloud.restoreBackup(backup);
+    await refreshFromCloud();
+    return res;
   }
 
   function importBackupJSON(jsonText) {
@@ -2270,6 +2374,8 @@
     var list = [];
     for (var i = 0; i < source.length; i++) {
       var a = source[i];
+      // Primeiro a data: verificar as permissões de todas as ausências em cada dia tornava lenta a vista anual (v2.21.0).
+      if (a.startDate > isoDate || a.endDate < isoDate) continue;
       if (a.isAnonymous) {
         if (anonAllowedIds && !anonAllowedIds[a.memberId]) continue;
       } else if (!Permissions.canViewAbsence(a)) {
@@ -2278,9 +2384,7 @@
       if (a.status === 'rejeitada') continue;
       if (a.status === 'pendente' && !includePending) continue;
       if (reasonFilter && !App.Flt.match(reasonFilter, a.reason)) continue;
-      if (a.startDate <= isoDate && a.endDate >= isoDate) {
-        list.push(a);
-      }
+      list.push(a);
     }
     return list;
   }
@@ -3124,6 +3228,9 @@
     activateCloudSession: activateCloudSession,
     deactivateCloud: deactivateCloud,
     refreshFromCloud: refreshFromCloud,
+    queueRefresh: queueRefresh,
+    inspectBackup: inspectBackup,
+    restoreBackup: restoreBackup,
     isMemberActiveOnDate: isMemberActiveOnDate,
     isMemberActiveInRange: isMemberActiveInRange,
     filterMembers: filterMembers,

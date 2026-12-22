@@ -99,6 +99,7 @@
   function mapMemberFromDb(row) {
     return {
       id: row.id,
+      revision: row.revision || 0,
       userId: row.user_id || null,
       invitedAt: row.invited_at || null,
       teamMember: row.team_member !== false,
@@ -162,6 +163,7 @@
   function mapRotationFromDb(row) {
     return {
       id: row.id,
+      revision: row.revision || 0,
       memberId: row.member_id,
       title: row.title,
       location: row.location || '',
@@ -190,6 +192,7 @@
   function mapEvaluationFromDb(row) {
     return {
       id: row.id,
+      revision: row.revision || 0,
       memberId: row.member_id,
       evaluationType: row.evaluation_type,
       residencyYear: row.residency_year || '',
@@ -224,6 +227,7 @@
   function mapStudentEvaluationFromDb(row) {
     return {
       id: row.id,
+      revision: row.revision || 0,
       memberId: row.member_id,
       subject: row.subject || '',
       evaluationDate: row.evaluation_date,
@@ -252,6 +256,7 @@
   function mapAbsenceFromDb(row) {
     return {
       id: row.id,
+      revision: row.revision || 0,
       memberId: row.member_id,
       startDate: row.start_date,
       endDate: row.end_date,
@@ -282,6 +287,7 @@
   function mapRuleFromDb(row) {
     return {
       id: row.id,
+      revision: row.revision || 0,
       sector: row.sector,
       category: row.category,
       minPresent: Number(row.min_present || 0)
@@ -309,22 +315,8 @@
       action: row.action,
       entityType: row.entity_type,
       entityId: row.entity_id || null,
-      summary: row.summary || ''
-    };
-  }
-
-  function mapAuditToDb(entry) {
-    return {
-      id: entry.id,
-      created_at: entry.createdAt || new Date().toISOString(),
-      actor_id: entry.actorId || null,
-      actor_name: entry.actorName || '',
-      actor_role: entry.actorRole || '',
-      sector: entry.sector || '',
-      action: entry.action,
-      entity_type: entry.entityType,
-      entity_id: entry.entityId || null,
-      summary: entry.summary || ''
+      summary: row.summary || '',
+      changes: Array.isArray(row.changes) ? row.changes : []
     };
   }
 
@@ -384,7 +376,7 @@
       return 'Já existe uma conta com este email. Utilize o separador Entrar.';
     }
     if (code === 'weak_password' || msg.indexOf('password should be') !== -1) {
-      return 'A palavra-passe é demasiado fraca (mínimo 6 caracteres).';
+      return 'A palavra-passe é demasiado fraca (mínimo ' + App.MIN_PASSWORD + ' caracteres).';
     }
     if (code === 'email_address_invalid' || msg.indexOf('invalid') !== -1 && msg.indexOf('email') !== -1) {
       return 'O endereço de email não é válido ou não é aceite.';
@@ -429,6 +421,56 @@
     var res = await sb.auth.updateUser({ password: newPassword });
     if (res.error) throw res.error;
     return res.data;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Verificação em dois passos com uma aplicação de códigos (facultativa; v2.21.0)
+  // ---------------------------------------------------------------------------
+  async function mfaFactors() {
+    var res = await getClient().auth.mfa.listFactors();
+    if (res.error) throw res.error;
+    return (res.data && res.data.all) || [];
+  }
+
+  // A sessão ainda precisa do código para ter acesso aos dados?
+  async function needsMfa() {
+    var res = await getClient().auth.mfa.getAuthenticatorAssuranceLevel();
+    if (res.error) throw res.error;
+    return !!res.data && res.data.nextLevel === 'aal2' && res.data.currentLevel !== 'aal2';
+  }
+
+  async function hasMfa() {
+    return (await mfaFactors()).some(function (f) { return f.status === 'verified'; });
+  }
+
+  async function verifyMfa(code) {
+    var factor = (await mfaFactors()).find(function (f) { return f.status === 'verified' && f.factor_type === 'totp'; });
+    if (!factor) throw new Error('Não há nenhuma aplicação de códigos associada a esta conta.');
+    await confirmMfa(factor.id, code);
+  }
+
+  // Inicia a associação de uma aplicação de códigos. Só fica activa depois de confirmMfa.
+  async function startMfa() {
+    var old = (await mfaFactors()).filter(function (f) { return f.status !== 'verified'; });
+    for (var i = 0; i < old.length; i++) await getClient().auth.mfa.unenroll({ factorId: old[i].id });
+    var res = await getClient().auth.mfa.enroll({ factorType: 'totp', issuer: 'Gestão de Pessoas MI' });
+    if (res.error) throw res.error;
+    var qr = res.data.totp.qr_code || '';
+    return { factorId: res.data.id, secret: res.data.totp.secret, qr: qr.indexOf('data:') === 0 ? qr : 'data:image/svg+xml;utf-8,' + encodeURIComponent(qr) };
+  }
+
+  async function confirmMfa(factorId, code) {
+    var res = await getClient().auth.mfa.challengeAndVerify({ factorId: factorId, code: String(code || '').replace(/\s/g, '') });
+    if (res.error) throw new Error('O código não está correto ou já expirou. Escreva o código que a aplicação mostra neste momento.');
+  }
+
+  async function removeMfa() {
+    var list = await mfaFactors();
+    for (var i = 0; i < list.length; i++) {
+      var res = await getClient().auth.mfa.unenroll({ factorId: list[i].id });
+      if (res.error) throw res.error;
+    }
+    await getClient().auth.refreshSession();
   }
 
   function setRecoveryHandler(fn) {
@@ -499,6 +541,7 @@
   }
 
   async function signOut() {
+    forgetData();
     var sb = getClient();
     if (!sb) return;
     await sb.auth.signOut();
@@ -507,6 +550,7 @@
   function mapAssignmentFromDb(row) {
     return {
       id: row.id,
+      revision: row.revision || 0,
       memberId: row.member_id,
       sectorId: row.sector_id,
       startDate: row.start_date,
@@ -529,6 +573,7 @@
   function mapSectorFromDb(row) {
     return {
       id: row.id,
+      revision: row.revision || 0,
       areaId: row.area_id || null,
       label: row.label,
       color: row.color,
@@ -576,40 +621,68 @@
     return res.data ? mapMemberFromDb(res.data) : null;
   }
 
+  // ---------------------------------------------------------------------------
+  // Edição simultânea (v2.21.0)
+  // ---------------------------------------------------------------------------
+  // Envia a revisão que o utilizador tinha à frente; a base de dados recusa a gravação se já houver outra mais recente.
+  // Registos novos (ou uma base de dados sem a migração 2.21.0) seguem sem revisão.
+  function withRevision(dbRow, record) {
+    if (record && record.revision > 0) dbRow.revision = record.revision;
+    return dbRow;
+  }
+
+  // Conflito de edição: actualiza os dados e devolve uma mensagem limpa. Os outros erros seguem inalterados.
+  function saveError(error) {
+    var msg = String((error && error.message) || '');
+    if (msg.indexOf('CONFLITO: ') !== 0) return error;
+    if (App.Store && App.Store.queueRefresh) App.Store.queueRefresh();
+    var err = new Error(msg.slice('CONFLITO: '.length));
+    err.isConflict = true;
+    return err;
+  }
+
+  function mapAreaToDb(a) {
+    return { id: a.id, name: a.name, color: a.color, sort_order: a.sortOrder || 0, active: a.active !== false };
+  }
+
+  function mapSectorToDb(x) {
+    return {
+      id: x.id, area_id: x.areaId || null, label: x.label, color: x.color, bg: x.bg,
+      is_coordination: !!x.isCoordination, sort_order: x.sortOrder || 0, active: x.active !== false
+    };
+  }
+
   async function upsertAssignment(a) {
     var sb = getClient();
-    var res = await sb.from('member_assignments').upsert(mapAssignmentToDb(a)).select().single();
-    if (res.error) throw res.error;
+    var res = await sb.from('member_assignments').upsert(withRevision(mapAssignmentToDb(a), a)).select().single();
+    if (res.error) throw saveError(res.error);
     return mapAssignmentFromDb(res.data);
   }
 
   async function deleteAssignment(id) {
     var sb = getClient();
     var res = await sb.from('member_assignments').delete().eq('id', id);
-    if (res.error) throw res.error;
+    if (res.error) throw saveError(res.error);
   }
 
   // Organização do Serviço (só administradores podem gravar; a RLS confirma)
   async function upsertArea(a) {
     var sb = getClient();
-    var res = await sb.from('areas').upsert({ id: a.id, name: a.name, color: a.color, sort_order: a.sortOrder || 0, active: a.active !== false }).select().single();
-    if (res.error) throw res.error;
+    var res = await sb.from('areas').upsert(withRevision(mapAreaToDb(a), a)).select().single();
+    if (res.error) throw saveError(res.error);
     return res.data;
   }
 
   async function deleteArea(id) {
     var sb = getClient();
     var res = await sb.from('areas').delete().eq('id', id);
-    if (res.error) throw res.error;
+    if (res.error) throw saveError(res.error);
   }
 
   async function upsertSector(x) {
     var sb = getClient();
-    var res = await sb.from('sectors').upsert({
-      id: x.id, area_id: x.areaId || null, label: x.label, color: x.color, bg: x.bg,
-      is_coordination: !!x.isCoordination, sort_order: x.sortOrder || 0, active: x.active !== false
-    }).select().single();
-    if (res.error) throw res.error;
+    var res = await sb.from('sectors').upsert(withRevision(mapSectorToDb(x), x)).select().single();
+    if (res.error) throw saveError(res.error);
     return mapSectorFromDb(res.data);
   }
 
@@ -629,72 +702,132 @@
     return res.data;
   }
 
-  async function fetchAllData() {
+  function mapSettingsFromDb(row) {
+    return {
+      revision: (row && row.revision) || 0,
+      customHolidays: (row && row.custom_holidays) || [],
+      alertOnlyWorkingDays: row ? row.alert_only_working_days !== false : true,
+      lastBackupAt: (row && row.last_backup_at) || null,
+      lastBackupBy: (row && row.last_backup_by) || '',
+      idleLogoutMinutes: row && row.idle_logout_minutes != null ? Number(row.idle_logout_minutes) : 30,
+      emailNotifications: !!(row && row.email_notifications)
+    };
+  }
+
+  function mapSettingsToDb(settings) {
+    return {
+      id: 1,
+      custom_holidays: settings.customHolidays || [],
+      alert_only_working_days: settings.alertOnlyWorkingDays !== false,
+      idle_logout_minutes: App.idleLogoutMinutes(settings),
+      email_notifications: settings.emailNotifications === true
+    };
+  }
+
+  function mapRows(table, orderBy, ascending, mapper) {
+    return async function () { return (await fetchAllRows(table, orderBy, ascending)).map(mapper); };
+  }
+
+  // Resultado de uma função opcional da base de dados ({ members, absences }); uma falha equivale a nada.
+  async function readPeopleRpc(name) {
+    var data = null;
+    try {
+      var res = await getClient().rpc(name);
+      if (!res.error) data = res.data;
+    } catch (e) { /* perfil sem acesso ou base de dados antiga */ }
+    return {
+      members: data && Array.isArray(data.members) ? data.members : [],
+      absences: data && Array.isArray(data.absences) ? data.absences : []
+    };
+  }
+
+  // Leitura de cada tabela. Uma falha interrompe a leitura (v2.20.0): antes, algumas tabelas ficavam vazias sem aviso,
+  // e uma cópia de segurança feita nesse momento sairia incompleta.
+  var READERS = {
+    areas: mapRows('areas', 'sort_order', true, function (a) {
+      return { id: a.id, revision: a.revision || 0, name: a.name, color: a.color, sortOrder: a.sort_order || 0, active: a.active !== false };
+    }),
+    sectors: mapRows('sectors', 'sort_order', true, mapSectorFromDb),
+    member_assignments: mapRows('member_assignments', 'start_date', true, mapAssignmentFromDb),
+    members: mapRows('members', 'name', true, mapMemberFromDb),
+    absences: mapRows('absences', 'start_date', false, mapAbsenceFromDb),
+    coverage_rules: mapRows('coverage_rules', 'sector', true, mapRuleFromDb),
+    intern_rotations: mapRows('intern_rotations', 'start_date', false, mapRotationFromDb),
+    intern_evaluations: mapRows('intern_evaluations', 'evaluation_date', false, mapEvaluationFromDb),
+    student_evaluations: mapRows('student_evaluations', 'evaluation_date', false, mapStudentEvaluationFromDb),
+    app_settings: async function () {
+      var res = await getClient().from('app_settings').select('*').eq('id', 1).maybeSingle();
+      if (res.error) throw res.error;
+      return mapSettingsFromDb(res.data);
+    },
+    audit_logs: async function () {
+      try {
+        var res = await getClient().from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200);
+        return !res.error && Array.isArray(res.data) ? res.data.map(mapAuditFromDb) : [];
+      } catch (e) { return []; }
+    },
+    anonymous: function () { return readPeopleRpc('get_anonymous_aggregates'); },
+    directory: function () { return readPeopleRpc('get_sector_directory'); }
+  };
+  // Alterações que só obrigam a reler a própria tabela. As restantes (pessoas, colocações, áreas e enfermarias)
+  // mudam o que cada perfil pode ver e obrigam a reler tudo.
+  var PARTIAL = {
+    absences: ['absences', 'anonymous', 'directory'],
+    coverage_rules: ['coverage_rules'],
+    app_settings: ['app_settings'],
+    intern_rotations: ['intern_rotations'],
+    intern_evaluations: ['intern_evaluations'],
+    student_evaluations: ['student_evaluations'],
+    audit_logs: ['audit_logs']
+  };
+  var lastRead = null;
+
+  // Sem «tables», lê tudo. Com a lista das tabelas alteradas, relê só essas e reaproveita o resto (v2.21.0).
+  async function fetchAllData(tables) {
     var sb = getClient();
     if (!sb) throw new Error('Supabase não configurado.');
-
-    // Aplica mudanças de enfermaria agendadas que entraram hoje em vigor (sem efeito quando nada mudou).
-    await sb.rpc('refresh_current_sectors').then(function () {}, function () {});
-
-    // Uma falha em qualquer destas tabelas interrompe a leitura (v2.20.0): antes, algumas ficavam vazias sem aviso,
-    // e uma cópia de segurança feita nesse momento sairia incompleta.
-    var results = await Promise.all([
-      fetchAllRows('areas', 'sort_order'),
-      fetchAllRows('sectors', 'sort_order'),
-      fetchAllRows('member_assignments', 'start_date'),
-      fetchAllRows('members', 'name'),
-      fetchAllRows('absences', 'start_date', false),
-      fetchAllRows('coverage_rules', 'sector'),
-      fetchAllRows('intern_rotations', 'start_date', false),
-      fetchAllRows('intern_evaluations', 'evaluation_date', false),
-      fetchAllRows('student_evaluations', 'evaluation_date', false),
-      sb.from('app_settings').select('*').eq('id', 1).maybeSingle(),
-      sb.rpc('get_anonymous_aggregates').then(function (r) { return r; }, function () { return { data: null }; }),
-      sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200).then(function (r) { return r; }, function () { return { data: [] }; }),
-      sb.rpc('get_sector_directory').then(function (r) { return r; }, function () { return { data: null }; })
-    ]);
-    if (results[9].error) throw results[9].error;
-
-    var areaRows = results[0];
-    var sectorRows = results[1];
-    var assignmentRows = results[2];
-    var rotationsRows = results[6];
-    var evaluationsRows = results[7];
-    var studentEvalsRows = results[8];
-    var settingsRow = results[9].data;
-    var anonData = (results[10] && !results[10].error && results[10].data) ? results[10].data : { members: [], absences: [] };
-    var auditRows = (results[11] && !results[11].error && Array.isArray(results[11].data)) ? results[11].data : [];
-    var dirData = (results[12] && !results[12].error && results[12].data) ? results[12].data : { members: [], absences: [] };
+    var base = lastRead;
+    var partial = !!(base && tables && tables.length && tables.every(function (t) { return PARTIAL[t]; }));
+    var keys = {};
+    if (partial) tables.forEach(function (t) { PARTIAL[t].forEach(function (k) { keys[k] = true; }); });
+    else {
+      // Aplica mudanças de enfermaria agendadas que entraram hoje em vigor (sem efeito quando nada mudou).
+      await sb.rpc('refresh_current_sectors').then(function () {}, function () {});
+      Object.keys(READERS).forEach(function (k) { keys[k] = true; });
+    }
+    var names = Object.keys(keys);
+    var values = await Promise.all(names.map(function (k) { return READERS[k](); }));
+    var d = Object.assign({}, partial ? base : {});
+    names.forEach(function (k, i) { d[k] = values[i]; });
+    lastRead = d;
     return {
-      areas: areaRows.map(function (a) { return { id: a.id, name: a.name, color: a.color, sortOrder: a.sort_order || 0, active: a.active !== false }; }),
-      sectors: sectorRows.map(mapSectorFromDb),
-      assignments: assignmentRows.map(mapAssignmentFromDb),
-      members: results[3].map(mapMemberFromDb),
-      absences: results[4].map(mapAbsenceFromDb),
-      internRotations: rotationsRows.map(mapRotationFromDb),
-      internEvaluations: evaluationsRows.map(mapEvaluationFromDb),
-      studentEvaluations: studentEvalsRows.map(mapStudentEvaluationFromDb),
-      auditLogs: auditRows.map(mapAuditFromDb),
-      directoryMembers: Array.isArray(dirData.members) ? dirData.members : [],
-      directoryAbsences: Array.isArray(dirData.absences) ? dirData.absences : [],
-      anonMembers: Array.isArray(anonData.members) ? anonData.members : [],
-      anonAbsences: Array.isArray(anonData.absences) ? anonData.absences : [],
-      coverageRules: results[5].map(mapRuleFromDb),
-      settings: {
-        customHolidays: (settingsRow && settingsRow.custom_holidays) || [],
-        alertOnlyWorkingDays: settingsRow ? settingsRow.alert_only_working_days !== false : true,
-        lastBackupAt: (settingsRow && settingsRow.last_backup_at) || null,
-        lastBackupBy: (settingsRow && settingsRow.last_backup_by) || '',
-        idleLogoutMinutes: settingsRow && settingsRow.idle_logout_minutes != null ? Number(settingsRow.idle_logout_minutes) : 30,
-        emailNotifications: !!(settingsRow && settingsRow.email_notifications)
-      }
+      areas: d.areas,
+      sectors: d.sectors,
+      assignments: d.member_assignments,
+      members: d.members,
+      absences: d.absences,
+      internRotations: d.intern_rotations,
+      internEvaluations: d.intern_evaluations,
+      studentEvaluations: d.student_evaluations,
+      auditLogs: d.audit_logs,
+      directoryMembers: d.directory.members,
+      directoryAbsences: d.directory.absences,
+      anonMembers: d.anonymous.members,
+      anonAbsences: d.anonymous.absences,
+      coverageRules: d.coverage_rules,
+      settings: d.app_settings
     };
+  }
+
+  // Esquece os dados lidos (ao terminar a sessão ou mudar de conta).
+  function forgetData() {
+    lastRead = null;
   }
 
   async function upsertMember(member) {
     var sb = getClient();
-    var res = await sb.from('members').upsert(mapMemberToDb(member)).select().single();
-    if (res.error) throw res.error;
+    var res = await sb.from('members').upsert(withRevision(mapMemberToDb(member), member)).select().single();
+    if (res.error) throw saveError(res.error);
     return mapMemberFromDb(res.data);
   }
 
@@ -702,15 +835,15 @@
     var sb = getClient();
     if (!sb) throw new Error('Supabase não configurado.');
     if (!members || !members.length) return [];
-    var res = await sb.from('members').upsert(members.map(mapMemberToDb)).select();
-    if (res.error) throw res.error;
+    var res = await sb.from('members').upsert(members.map(function (m) { return withRevision(mapMemberToDb(m), m); })).select();
+    if (res.error) throw saveError(res.error);
     return (res.data || []).map(mapMemberFromDb);
   }
 
   async function deleteMember(id) {
     var sb = getClient();
     var res = await sb.from('members').delete().eq('id', id).select('id');
-    if (res.error) throw res.error;
+    if (res.error) throw saveError(res.error);
     // (v2.18.1) Sem erro mas sem linhas apagadas = a base de dados recusou (permissões): não fingir que apagou.
     if (!res.data || !res.data.length) {
       throw new Error('A ficha não foi apagada no servidor (sem permissão ou já inexistente). Atualize a página e tente de novo.');
@@ -719,73 +852,61 @@
 
   async function upsertAbsence(absence) {
     var sb = getClient();
-    var res = await sb.from('absences').upsert(mapAbsenceToDb(absence)).select().single();
-    if (res.error) throw res.error;
+    var res = await sb.from('absences').upsert(withRevision(mapAbsenceToDb(absence), absence)).select().single();
+    if (res.error) throw saveError(res.error);
     return mapAbsenceFromDb(res.data);
   }
 
   async function deleteAbsence(id) {
     var sb = getClient();
     var res = await sb.from('absences').delete().eq('id', id);
-    if (res.error) throw res.error;
+    if (res.error) throw saveError(res.error);
   }
 
   async function upsertInternRotation(rotation) {
     var sb = getClient();
-    var res = await sb.from('intern_rotations').upsert(mapRotationToDb(rotation)).select().single();
-    if (res.error) throw res.error;
+    var res = await sb.from('intern_rotations').upsert(withRevision(mapRotationToDb(rotation), rotation)).select().single();
+    if (res.error) throw saveError(res.error);
     return mapRotationFromDb(res.data);
   }
 
   async function deleteInternRotation(id) {
     var sb = getClient();
     var res = await sb.from('intern_rotations').delete().eq('id', id);
-    if (res.error) throw res.error;
+    if (res.error) throw saveError(res.error);
   }
 
   async function upsertInternEvaluation(evaluation) {
     var sb = getClient();
-    var res = await sb.from('intern_evaluations').upsert(mapEvaluationToDb(evaluation)).select().single();
-    if (res.error) throw res.error;
+    var res = await sb.from('intern_evaluations').upsert(withRevision(mapEvaluationToDb(evaluation), evaluation)).select().single();
+    if (res.error) throw saveError(res.error);
     return mapEvaluationFromDb(res.data);
   }
 
   async function deleteInternEvaluation(id) {
     var sb = getClient();
     var res = await sb.from('intern_evaluations').delete().eq('id', id);
-    if (res.error) throw res.error;
+    if (res.error) throw saveError(res.error);
   }
 
   async function upsertStudentEvaluation(evaluation) {
     var sb = getClient();
-    var res = await sb.from('student_evaluations').upsert(mapStudentEvaluationToDb(evaluation)).select().single();
-    if (res.error) throw res.error;
+    var res = await sb.from('student_evaluations').upsert(withRevision(mapStudentEvaluationToDb(evaluation), evaluation)).select().single();
+    if (res.error) throw saveError(res.error);
     return mapStudentEvaluationFromDb(res.data);
   }
 
   async function deleteStudentEvaluation(id) {
     var sb = getClient();
     var res = await sb.from('student_evaluations').delete().eq('id', id);
-    if (res.error) throw res.error;
+    if (res.error) throw saveError(res.error);
   }
 
   async function upsertCoverageRule(rule) {
     var sb = getClient();
-    var res = await sb.from('coverage_rules').upsert(mapRuleToDb(rule)).select().single();
-    if (res.error) throw res.error;
+    var res = await sb.from('coverage_rules').upsert(withRevision(mapRuleToDb(rule), rule)).select().single();
+    if (res.error) throw saveError(res.error);
     return mapRuleFromDb(res.data);
-  }
-
-  async function insertAuditLog(entry) {
-    try {
-      var sb = getClient();
-      if (!sb) return null;
-      var res = await sb.from('audit_logs').insert(mapAuditToDb(entry)).select().single();
-      if (res.error) return null;
-      return mapAuditFromDb(res.data);
-    } catch (err) {
-      return null;
-    }
   }
 
   // Apaga do registo de auditoria as entradas com mais de N meses (só Administradores; v2.18.0).
@@ -806,13 +927,29 @@
 
   async function saveSettings(settings) {
     var sb = getClient();
-    var res = await sb.from('app_settings').upsert({
-      id: 1,
-      custom_holidays: settings.customHolidays || [],
-      alert_only_working_days: settings.alertOnlyWorkingDays !== false,
-      idle_logout_minutes: App.idleLogoutMinutes(settings),
-      email_notifications: settings.emailNotifications === true
-    }).select().single();
+    var res = await sb.from('app_settings').upsert(withRevision(mapSettingsToDb(settings), settings)).select().single();
+    if (res.error) throw saveError(res.error);
+    return mapSettingsFromDb(res.data);
+  }
+
+  // Substitui os dados do Serviço pelos de uma cópia de segurança (só Administradores; v2.21.0). Tudo ou nada.
+  async function restoreBackup(backup) {
+    var org = backup.organization || {};
+    var res = await getClient().rpc('restore_backup', {
+      p: {
+        exported_at: backup.exportedAt ? new Date(backup.exportedAt).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) : null,
+        areas: (org.areas || []).map(mapAreaToDb),
+        sectors: (org.sectors || []).map(mapSectorToDb),
+        members: backup.members.map(mapMemberToDb),
+        assignments: (backup.assignments || []).map(mapAssignmentToDb),
+        absences: backup.absences.map(mapAbsenceToDb),
+        intern_rotations: (backup.internRotations || []).map(mapRotationToDb),
+        intern_evaluations: (backup.internEvaluations || []).map(mapEvaluationToDb),
+        student_evaluations: (backup.studentEvaluations || []).map(mapStudentEvaluationToDb),
+        coverage_rules: (backup.coverageRules || []).map(mapRuleToDb),
+        settings: backup.settings ? mapSettingsToDb(backup.settings) : null
+      }
+    });
     if (res.error) throw res.error;
     return res.data;
   }
@@ -826,10 +963,10 @@
       var haveAreas = (await fetchAllRows('areas', 'sort_order')).map(function (a) { return a.id; });
       var haveSectors = (await fetchAllRows('sectors', 'sort_order')).map(function (x) { return x.id; });
       for (var ai = 0; ai < org.areas.length; ai++) {
-        if (haveAreas.indexOf(org.areas[ai].id) < 0) await upsertArea(org.areas[ai]);
+        if (haveAreas.indexOf(org.areas[ai].id) < 0) await upsertArea(Object.assign({}, org.areas[ai], { revision: 0 }));
       }
       for (var si = 0; si < org.sectors.length; si++) {
-        if (haveSectors.indexOf(org.sectors[si].id) < 0) await upsertSector(org.sectors[si]);
+        if (haveSectors.indexOf(org.sectors[si].id) < 0) await upsertSector(Object.assign({}, org.sectors[si], { revision: 0 }));
       }
     }
     if (localState.members && localState.members.length) {
@@ -864,27 +1001,18 @@
       var r6 = await sb.from('student_evaluations').upsert(localState.studentEvaluations.map(mapStudentEvaluationToDb));
       if (r6.error) throw r6.error;
     }
-    await saveSettings(localState.settings || { customHolidays: [], alertOnlyWorkingDays: true });
+    await saveSettings(Object.assign({}, localState.settings || { customHolidays: [], alertOnlyWorkingDays: true }, { revision: 0 }));
   }
 
   function subscribeRealtime(onChange) {
     var sb = getClient();
     if (!sb) return;
     unsubscribeRealtime();
-    realtimeChannel = sb
-      .channel('servico-mi-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, onChange)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'member_assignments' }, onChange)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'areas' }, onChange)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sectors' }, onChange)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'absences' }, onChange)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'intern_rotations' }, onChange)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'intern_evaluations' }, onChange)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'student_evaluations' }, onChange)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'coverage_rules' }, onChange)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, onChange)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'audit_logs' }, onChange)
-      .subscribe();
+    realtimeChannel = sb.channel('servico-mi-realtime');
+    ['members', 'member_assignments', 'areas', 'sectors'].concat(Object.keys(PARTIAL)).forEach(function (table) {
+      realtimeChannel.on('postgres_changes', { event: '*', schema: 'public', table: table }, function () { onChange(table); });
+    });
+    realtimeChannel.subscribe();
   }
 
   function unsubscribeRealtime() {
@@ -934,7 +1062,14 @@
     upsertStudentEvaluation: upsertStudentEvaluation,
     deleteStudentEvaluation: deleteStudentEvaluation,
     upsertCoverageRule: upsertCoverageRule,
-    insertAuditLog: insertAuditLog,
+    forgetData: forgetData,
+    restoreBackup: restoreBackup,
+    needsMfa: needsMfa,
+    hasMfa: hasMfa,
+    verifyMfa: verifyMfa,
+    startMfa: startMfa,
+    confirmMfa: confirmMfa,
+    removeMfa: removeMfa,
     saveSettings: saveSettings,
     recordServiceBackup: recordServiceBackup,
     purgeAuditLogs: purgeAuditLogs,

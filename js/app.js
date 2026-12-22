@@ -967,6 +967,7 @@
     var items = isCloud
       ? [
         { act: 'password', label: 'Mudar palavra-passe', icon: '<rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path>' },
+        { act: 'mfa', label: 'Verificação em dois passos', icon: '<rect x="6" y="2" width="12" height="20" rx="2"></rect><path d="M9.5 12l2 2 3.5-4"></path>' },
         { act: 'switch', label: 'Entrar com outra conta', icon: '<path d="M16 3h5v5"></path><path d="M21 3l-7 7"></path><path d="M8 21H3v-5"></path><path d="M3 21l7-7"></path>' },
         { act: 'logout', label: 'Terminar sessão', danger: true, icon: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line>' }
       ]
@@ -1000,6 +1001,8 @@
       closeUserMenu();
       if (act === 'password') {
         App.Modals.openChangePasswordModal();
+      } else if (act === 'mfa') {
+        App.Modals.openMfaSettingsModal();
       } else if (act === 'logout') {
         var ok = await App.Modals.openConfirmModal({
           title: 'Terminar sessão',
@@ -1320,6 +1323,10 @@
       updateLoginGate();
       if (App.Cloud && typeof App.Cloud.consumeRecoveryRedirect === 'function' && App.Cloud.consumeRecoveryRedirect()) {
         App.Modals.openPasswordRecoveryModal();
+        return;
+      }
+      if (App.Store.getState().mfaPendingUser) {
+        App.Modals.openMfaChallengeModal(App.Store.getState().mfaPendingUser);
         return;
       }
       if (App.Store.isCloudProfileLinked && !App.Store.isCloudProfileLinked()) {
