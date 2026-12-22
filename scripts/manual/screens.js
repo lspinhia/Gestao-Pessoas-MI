@@ -212,6 +212,12 @@ async function main() {
   await page.waitForTimeout(300);
   await shot('escalas-editar', { selector: '#modal-root .modal-card' });
   await page.evaluate(() => App.Modals.closeModal());
+  await page.locator('[data-duty-tab="totais"]').click();
+  await page.locator('[data-duty-sort="total"]').click();
+  await page.locator('[data-rich-tip^="duty:total"]').nth(3).hover();
+  await page.waitForTimeout(500);
+  await shot('escalas-totais', { clip: { x: 256, y: 0, width: 1184, height: 620 } });
+  await page.locator('[data-duty-tab="escala"]').click();
 
   // Página inicial (v2.24.0), vista por um Coordenador e por um membro
   for (const [name, role] of [['inicio', 'coordenador'], ['inicio-membro', 'membro']]) {

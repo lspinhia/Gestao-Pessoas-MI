@@ -1,4 +1,4 @@
-// Separador «Escalas» (v2.23.0): urgências interna e externa de cada mês, avisos, trocas, turnos extra, equipas e importação.
+// Separador «Escalas» (v2.23.0; em abas desde a v2.26.0): urgências interna e externa de cada mês, avisos, trocas, turnos extra, equipas e importação.
 // O cálculo está em App.Duty (js/duty.js) e as gravações em App.Store.
 (function (global) {
   'use strict';
@@ -7,12 +7,16 @@
   App.Views = App.Views || {};
   var D = App.Dates;
   var esc = function (s) { return App.escapeHtml(s); };
-  var ui = { month: null, person: '' };
+  var ui = { month: null, person: '', tab: 'escala', sort: { by: 'name', desc: false } };
   var WEEK = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 
   function month() {
     if (!ui.month) ui.month = D.todayISO().slice(0, 7);
     return ui.month;
+  }
+
+  function weekday(iso) {
+    return WEEK[(new Date(iso + 'T00:00:00Z').getUTCDay() + 6) % 7];
   }
 
   function range() {
@@ -25,6 +29,16 @@
   function shiftMonth(delta) {
     var d = new Date(Date.UTC(Number(month().slice(0, 4)), Number(month().slice(5)) - 1 + delta, 1));
     ui.month = d.toISOString().slice(0, 7);
+  }
+
+  function monthPicker() {
+    var y = Number(month().slice(0, 4));
+    var now = Number(D.todayISO().slice(0, 4));
+    var years = '';
+    for (var n = Math.min(y, now - 2); n <= Math.max(y, now + 2); n++) years += '<option' + (n === y ? ' selected' : '') + '>' + n + '</option>';
+    return '<select id="duty-month" class="input-select" aria-label="Mês">' + D.MONTH_NAMES.map(function (name, i) {
+      return '<option value="' + D.pad2(i + 1) + '"' + (D.pad2(i + 1) === month().slice(5) ? ' selected' : '') + '>' + name + '</option>';
+    }).join('') + '</select><select id="duty-year" class="input-select" aria-label="Ano">' + years + '</select>';
   }
 
   function personLabel(e) {
@@ -77,34 +91,73 @@
           list.map(function (e) { return chip(e, warn, canManage); }).join(' ') + '</td>';
       };
       return '<tr class="' + (work ? '' : 'duty-off') + (iso === today ? ' duty-today' : '') + '"><th scope="row"' + (hol ? ' data-tooltip="' + esc(hol.name) + '"' : '') + '>' + Number(iso.slice(8)) + ' <small>' +
-        WEEK[(new Date(iso + 'T00:00:00Z').getUTCDay() + 6) % 7] + (hol ? ' ★' : '') + '</small></th>' + internal('dia') + internal('noite') + external('dia') + external('noite') + '</tr>';
+        weekday(iso) + (hol ? ' ★' : '') + '</small></th>' + internal('dia') + internal('noite') + external('dia') + external('noite') + '</tr>';
     }).join('');
     var nums = function () { var h = ''; for (var n = 1; n <= slots; n++) h += '<th' + (n === 1 ? ' class="duty-first"' : '') + '>' + n + '.º</th>'; return h; };
-    return '<div class="table-wrap duty-wrap"><table class="data-table duty-table"><thead><tr><th rowspan="2">Dia</th><th colspan="' + slots + '" class="duty-first">Interna · Dia</th><th colspan="' + slots + '" class="duty-first">Interna · Noite</th>' +
-      '<th rowspan="2" class="duty-first">Externa · Dia</th><th rowspan="2" class="duty-first">Externa · Noite</th></tr><tr>' + nums() + nums() + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    return '<div class="table-wrap duty-sticky"><table class="data-table duty-table"><thead><tr><th rowspan="2">Dia</th><th colspan="' + slots + '" class="duty-first">Urg. Interna · Dia</th><th colspan="' + slots + '" class="duty-first">Urg. Interna · Noite</th>' +
+      '<th rowspan="2" class="duty-first">Urg. Externa · Dia</th><th rowspan="2" class="duty-first">Urg. Externa · Noite</th></tr><tr>' + nums() + nums() + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '<p class="duty-legend">Dia: 14-20h nos dias úteis; 8-20h nos fins de semana, feriados e tolerâncias. Noite: 20-8h. ★ feriado · ⇄ troca · ⚠ aviso' + (canManage ? ' · Clique num nome para o alterar, remover ou trocar; clique em + para acrescentar alguém.' : '') + '</p>';
   }
 
-  // Turnos de cada pessoa no mês.
+  // Turnos de cada pessoa no mês: ordenáveis por coluna e, em cada número, um pop-up com as datas e as horas.
+  var TOTAL_COLS = [
+    { id: 'internadia', label: 'Urg. Interna, dia', has: function (e) { return e.service === 'interna' && e.shift === 'dia'; } },
+    { id: 'internanoite', label: 'Urg. Interna, noite', has: function (e) { return e.service === 'interna' && e.shift === 'noite'; } },
+    { id: 'externadia', label: 'Urg. Externa, dia', has: function (e) { return e.service === 'externa' && e.shift === 'dia'; } },
+    { id: 'externanoite', label: 'Urg. Externa, noite', has: function (e) { return e.service === 'externa' && e.shift === 'noite'; } },
+    { id: 'off', label: 'Em dias não úteis', mixed: true, has: function (e) { return !App.Duty.isWorkday(e.iso); } },
+    { id: 'total', label: 'Total', mixed: true, has: function () { return true; } },
+    { id: 'warn', label: 'Avisos' }
+  ];
+  var totals = {}; // por pessoa: { id, name, entries, warnings }
+
+  function totalsOf(t, col) {
+    return col.has ? t.entries.filter(col.has) : t.warnings;
+  }
+
   function totalsTable(entries, warnings) {
-    var by = {};
+    totals = {};
     entries.forEach(function (e) {
       if (!e.memberId) return;
-      var t = by[e.memberId] = by[e.memberId] || { id: e.memberId, name: e.name, internadia: 0, internanoite: 0, externadia: 0, externanoite: 0, off: 0, total: 0, warn: 0 };
-      t[e.service + e.shift]++;
-      t.total++;
-      if (!App.Duty.isWorkday(e.iso)) t.off++;
+      (totals[e.memberId] = totals[e.memberId] || { id: e.memberId, name: e.name, entries: [], warnings: [] }).entries.push(e);
     });
-    warnings.forEach(function (w) { if (by[w.memberId]) by[w.memberId].warn++; });
-    var list = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'pt'); });
-    if (!list.length) return '';
-    return '<div class="card"><div class="card-header"><h3 class="card-title">Turnos por Pessoa</h3></div><div class="table-wrap" style="max-height:420px;overflow:auto;"><table class="data-table"><thead><tr><th>Pessoa</th>' +
-      '<th class="num">Interna, dia</th><th class="num">Interna, noite</th><th class="num">Externa, dia</th><th class="num">Externa, noite</th><th class="num">Em dias não úteis</th><th class="num">Total</th><th class="num">Avisos</th></tr></thead><tbody>' +
-      list.map(function (t) {
-        return '<tr' + (t.warn ? ' class="row-over"' : '') + '><td><button type="button" class="member-name-link" data-duty-person="' + esc(t.id) + '">' + esc(t.name) + '</button></td><td class="num">' + [t.internadia, t.internanoite, t.externadia, t.externanoite, t.off].join('</td><td class="num">') +
-          '</td><td class="num"><strong>' + t.total + '</strong></td><td class="num">' + (t.warn ? '<span class="badge badge-over">⚠ ' + t.warn + '</span>' : '0') + '</td></tr>';
-      }).join('') + '</tbody></table></div></div>';
+    warnings.forEach(function (w) { if (totals[w.memberId]) totals[w.memberId].warnings.push(w); });
+    var col = TOTAL_COLS.find(function (c) { return c.id === ui.sort.by; });
+    var dir = ui.sort.desc ? -1 : 1;
+    var list = Object.keys(totals).map(function (k) { return totals[k]; }).sort(function (a, b) {
+      var byName = a.name.localeCompare(b.name, 'pt');
+      return col ? dir * (totalsOf(a, col).length - totalsOf(b, col).length) || byName : dir * byName;
+    });
+    if (!list.length) return '<div class="card"><div class="empty-state">Ninguém está escalado neste mês.</div></div>';
+    var head = function (id, label, cls) {
+      var on = ui.sort.by === id;
+      return '<th class="sortable' + cls + (on ? ' sorted' : '') + '" data-duty-sort="' + id + '" tabindex="0" aria-sort="' + (on ? (ui.sort.desc ? 'descending' : 'ascending') : 'none') + '" data-tooltip="Ordenar por ' + label + '">' + label +
+        (on ? '<span class="sort-ind">' + (ui.sort.desc ? '▼' : '▲') + '</span>' : '') + '</th>';
+    };
+    return '<div class="card"><div class="card-header"><h3 class="card-title">Turnos por Pessoa · ' + range().label + '</h3></div><div class="table-wrap duty-sticky"><table class="data-table duty-totals"><thead><tr>' + head('name', 'Pessoa', '') +
+      TOTAL_COLS.map(function (c) { return head(c.id, c.label, ' num'); }).join('') + '</tr></thead><tbody>' + list.map(function (t) {
+        return '<tr' + (t.warnings.length ? ' class="row-over"' : '') + '><td><button type="button" class="member-name-link" data-duty-person="' + esc(t.id) + '" data-tooltip="Ver na escala do mês">' + esc(t.name) + '</button></td>' + TOTAL_COLS.map(function (c) {
+          var n = totalsOf(t, c).length;
+          var text = c.id === 'total' ? '<strong>' + n + '</strong>' : c.id === 'warn' && n ? '<span class="badge badge-over">⚠ ' + n + '</span>' : n;
+          return '<td class="num">' + (n ? '<button type="button" class="tip-count" data-rich-tip="duty:' + c.id + '|' + esc(t.id) + '" aria-label="' + esc(t.name + ', ' + c.label + ': ' + n) + '">' + text + '</button>' : '0') + '</td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div><p class="duty-legend">Passe o cursor (ou toque) num número para ver as datas e as horas. Clique no título de uma coluna para ordenar.</p></div>';
   }
+
+  function totalsTip(arg) {
+    var cut = arg.indexOf('|');
+    var col = TOTAL_COLS.find(function (c) { return c.id === arg.slice(0, cut); });
+    var t = totals[arg.slice(cut + 1)];
+    if (!t || !col) return '';
+    var list = totalsOf(t, col);
+    return '<div class="rt-title">' + esc(t.name) + '</div><div class="rt-sec">' + esc(col.label) + ' (' + list.length + ')</div><div class="rt-names"' + (col.has && list.length > 12 ? ' style="columns:2;column-gap:18px;"' : '') + '>' + list.map(function (e) {
+      if (!col.has) return '<div>⚠ ' + esc(e.text) + '</div>';
+      return '<div>' + weekday(e.iso) + ', ' + D.formatDatePT(e.iso) + ' · ' + App.Duty.hours(e.iso, e.shift) + (col.mixed ? ' <small>' + (e.service === 'interna' ? 'Urg. Interna' : 'Urg. Externa') + '</small>' : '') +
+        (e.swap ? ' <small>⇄ troca</small>' : e.kind === 'extra' ? ' <small>extra</small>' : '') + '</div>';
+    }).join('') + '</div>';
+  }
+
+  if (App.RichTips) App.RichTips.register('duty', totalsTip);
 
   function changesCard(r, stale) {
     var s = App.Store.getState();
@@ -120,9 +173,9 @@
     }).concat(s.dutyShifts.filter(function (x) { return x.service === 'externa' && inMonth(x); }).map(function (x) {
       return line(x, 'shift', 'Turno extra: <strong>' + nm(x.memberId, x.personName) + '</strong>');
     })).sort(function (a, b) { return a.date.localeCompare(b.date); });
-    return '<div class="card"><div class="card-header"><h3 class="card-title">Trocas e Turnos Extra</h3><div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-secondary btn-sm" id="duty-new-swap">Registar troca</button>' +
-      '<button type="button" class="btn btn-secondary btn-sm" id="duty-new-extra">Turno extra na externa</button></div></div>' +
-      (rows.length ? '<div class="table-wrap"><table class="data-table"><thead><tr><th>Data</th><th>Turno</th><th>Alteração</th><th>Notas</th><th></th></tr></thead><tbody>' + rows.map(function (x) { return x.html; }).join('') + '</tbody></table></div>'
+    return '<div class="card"><div class="card-header"><h3 class="card-title">Trocas e Turnos Extra · ' + r.label + '</h3><div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-secondary btn-sm" id="duty-new-swap">Registar troca</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" id="duty-new-extra">Turno extra na Urg. Externa</button></div></div>' +
+      (rows.length ? '<div class="table-wrap duty-sticky"><table class="data-table"><thead><tr><th>Data</th><th>Turno</th><th>Alteração</th><th>Notas</th><th></th></tr></thead><tbody>' + rows.map(function (x) { return x.html; }).join('') + '</tbody></table></div>'
         : '<div class="empty-state">Sem trocas nem turnos extra neste mês.</div>') + '</div>';
   }
 
@@ -134,7 +187,7 @@
       var texts = warn[e.memberId + '|' + e.iso + '|' + e.shift] || [];
       var me = App.Store.getCurrentUser().id;
       var left = e.swap && e.swap.outMemberId === me;
-      return '<tr' + (texts.length ? ' class="row-over"' : '') + '><td>' + D.formatDatePT(e.iso) + ' <small>' + WEEK[(new Date(e.iso + 'T00:00:00Z').getUTCDay() + 6) % 7] + '</small></td><td>' + App.Duty.SERVICES[e.service] + ', ' + App.Duty.SHIFTS[e.shift].toLowerCase() +
+      return '<tr' + (texts.length ? ' class="row-over"' : '') + '><td>' + D.formatDatePT(e.iso) + ' <small>' + weekday(e.iso) + '</small></td><td>' + App.Duty.SERVICES[e.service] + ', ' + App.Duty.SHIFTS[e.shift].toLowerCase() +
         (e.team ? ' (equipa ' + e.team + ')' : '') + '</td><td>' + App.Duty.hours(e.iso, e.shift) + '</td>' + (many ? '<td>' + esc(personLabel(e)) + '</td>' : '') + '<td>' + (left ? '<span class="badge">Trocado: não faz este turno</span> ' : '') + (e.swap ? esc(swapTip(e)) : '') + (e.kind === 'extra' ? 'Turno extra' : '') +
         texts.map(function (t) { return '<div><span class="over-mark">⚠</span> ' + esc(t) + '</div>'; }).join('') + '</td></tr>';
     }).join('') + '</tbody></table></div>';
@@ -156,21 +209,29 @@
     var opts = Object.keys(people).sort(function (a, b) { return people[a].localeCompare(people[b], 'pt'); });
     if (ui.person && !people[ui.person]) ui.person = '';
     var shown = warnings.filter(function (w) { return !ui.person || w.memberId === ui.person; });
-    return '<div class="stack-md"><div class="card"><div class="card-header" style="margin-bottom:0;"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-      '<button type="button" class="btn btn-secondary btn-sm" id="duty-prev" aria-label="Mês anterior">◀</button><strong style="min-width:140px;text-align:center;">' + r.label + '</strong><button type="button" class="btn btn-secondary btn-sm" id="duty-next" aria-label="Mês seguinte">▶</button>' +
-      '<button type="button" class="btn btn-secondary btn-sm" id="duty-today">Hoje</button>' +
-      (all ? '<select id="duty-person" class="input-select" aria-label="Pessoa"><option value="">Todas as pessoas</option>' + opts.map(function (id) { return '<option value="' + esc(id) + '"' + (id === ui.person ? ' selected' : '') + '>' + esc(people[id]) + '</option>'; }).join('') + '</select>' : '') + '</div>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + (all ? '<button type="button" class="btn btn-secondary btn-sm" id="duty-teams">Equipas da externa</button>' : '') +
-      (canManage ? (hasInternal ? '<button type="button" class="btn btn-ghost btn-sm" id="duty-clear">Apagar a interna deste mês</button>' : '') +
-        '<label class="btn btn-primary btn-sm" style="cursor:pointer;" data-tooltip="Escala da Urgência Interna, um mês por ficheiro. Substitui a escala desse mês; as trocas mantêm-se.">Importar Excel<input type="file" id="duty-file" accept=".xlsx" class="hidden"></label><button type="button" class="btn btn-primary btn-sm" id="duty-link">Importar de ligação</button>' : '') + '</div></div></div>' +
-      (all && !s.dutyRotation ? '<div class="banner banner-warning"><div>Falta a rotação das equipas da Urgência Externa: enquanto não for carregada no Supabase, só aparecem os turnos extra.</div></div>' : '') +
-      (all && s.dutyRotation && !s.dutyTeams.length ? '<div class="banner banner-info"><div>Ainda ninguém tem equipa da Urgência Externa. Indique-as em <strong>Equipas da externa</strong> ou na ficha de cada pessoa.</div></div>' : '') +
-      (all && !hasInternal ? '<div class="banner banner-info"><div>A escala da Urgência Interna de ' + r.label.toLowerCase() + ' ainda não foi importada.' + (canManage ? ' Importe-a do Excel ou de uma ligação do Google Drive, ou preencha-a na tabela, com o botão +.' : '') + '</div></div>' : '') +
-      (all && shown.length ? '<div class="card duty-warnings"><div class="card-header"><h3 class="card-title">⚠ Avisos (' + shown.length + ')</h3></div><ul>' + shown.map(function (w) {
+    var tabs = [['escala', 'Escala do Mês']].concat(canManage ? [['trocas', 'Trocas e Turnos Extra']] : [], [['totais', 'Turnos por Pessoa']]);
+    var tab = all && tabs.some(function (t) { return t[0] === ui.tab; }) ? ui.tab : 'escala';
+    var bar = '<div class="duty-bar"><div class="duty-month">' +
+      '<button type="button" class="btn btn-secondary btn-sm" id="duty-prev" aria-label="Mês anterior">◀</button>' + monthPicker() +
+      '<button type="button" class="btn btn-secondary btn-sm" id="duty-next" aria-label="Mês seguinte">▶</button><button type="button" class="btn btn-secondary btn-sm" id="duty-today">Hoje</button></div>' +
+      (all ? '<div class="inner-tabs" role="tablist">' + tabs.map(function (t) {
+        return '<button type="button" role="tab" class="inner-tab' + (t[0] === tab ? ' active' : '') + '" data-duty-tab="' + t[0] + '" aria-selected="' + (t[0] === tab) + '">' + t[1] + '</button>';
+      }).join('') + '</div>' : '') + '</div>';
+    if (!all) return '<div class="stack-md">' + bar + '<div class="card"><div class="card-header"><h3 class="card-title">Os Meus Turnos de ' + r.label + '</h3></div>' + ownTable(entries, warn) + '</div></div>';
+    if (tab === 'trocas') return '<div class="stack-md">' + bar + changesCard(r, stale) + '</div>';
+    if (tab === 'totais') return '<div class="stack-md">' + bar + totalsTable(entries, warnings) + '</div>';
+    return '<div class="stack-md">' + bar + '<div class="duty-tools"><select id="duty-person" class="input-select" aria-label="Pessoa"><option value="">Todas as pessoas</option>' +
+      opts.map(function (id) { return '<option value="' + esc(id) + '"' + (id === ui.person ? ' selected' : '') + '>' + esc(people[id]) + '</option>'; }).join('') + '</select>' +
+      '<div><button type="button" class="btn btn-secondary btn-sm" id="duty-teams">Equipas da Urg. Externa</button>' +
+      (canManage ? (hasInternal ? '<button type="button" class="btn btn-ghost btn-sm" id="duty-clear">Apagar a Urg. Interna deste mês</button>' : '') +
+        '<label class="btn btn-primary btn-sm" style="cursor:pointer;" data-tooltip="Escala da Urgência Interna, um mês por ficheiro. Substitui a escala desse mês; as trocas mantêm-se.">Importar Excel<input type="file" id="duty-file" accept=".xlsx" class="hidden"></label><button type="button" class="btn btn-primary btn-sm" id="duty-link">Importar de ligação</button>' : '') + '</div></div>' +
+      (!s.dutyRotation ? '<div class="banner banner-warning"><div>Falta a rotação das equipas da Urgência Externa: enquanto não for carregada no Supabase, só aparecem os turnos extra.</div></div>' : '') +
+      (s.dutyRotation && !s.dutyTeams.length ? '<div class="banner banner-info"><div>Ainda ninguém tem equipa da Urgência Externa. Indique-as em <strong>Equipas da Urg. Externa</strong> ou na ficha de cada pessoa.</div></div>' : '') +
+      (!hasInternal ? '<div class="banner banner-info"><div>A escala da Urgência Interna de ' + r.label.toLowerCase() + ' ainda não foi importada.' + (canManage ? ' Importe-a do Excel ou de uma ligação do Google Drive, ou preencha-a na tabela, com o botão +.' : '') + '</div></div>' : '') +
+      (shown.length ? '<div class="card duty-warnings"><div class="card-header"><h3 class="card-title">⚠ Avisos (' + shown.length + ')</h3></div><ul>' + shown.map(function (w) {
         return '<li><strong>' + esc(w.name) + '</strong> · ' + esc(w.text) + '</li>';
       }).join('') + '</ul></div>' : '') +
-      '<div class="card"><div class="card-header"><h3 class="card-title">' + (all ? 'Escala de ' : 'Os Meus Turnos de ') + r.label + '</h3></div>' + (all ? monthTable(entries, warn, r, canManage) : ownTable(entries, warn)) + '</div>' +
-      (canManage ? changesCard(r, stale) : '') + (all ? totalsTable(entries, shown) : '') + '</div>';
+      '<div class="card"><div class="card-header"><h3 class="card-title">Escala de ' + r.label + '</h3></div>' + monthTable(entries, warn, r, canManage) + '</div></div>';
   }
 
   // ---------------------------------------------------------------------------
@@ -219,7 +280,7 @@
   function openSwapModal(x) {
     x = x || { service: 'interna', date: D.todayISO(), shift: 'noite' };
     var root = openForm(x.id ? 'Editar Troca' : 'Registar Troca',
-      '<div class="form-grid">' + choice('sw-service', 'Urgência', { interna: 'Interna', externa: 'Externa' }, x.service) + choice('sw-shift', 'Turno', App.Duty.SHIFTS, x.shift) +
+      '<div class="form-grid">' + choice('sw-service', 'Urgência', { interna: 'Urg. Interna', externa: 'Urg. Externa' }, x.service) + choice('sw-shift', 'Turno', App.Duty.SHIFTS, x.shift) +
       '<div class="form-field full"><label for="sw-date">Data</label><input type="date" id="sw-date" class="input" value="' + esc(x.date) + '"></div>' +
       '<div class="form-field full"><label for="sw-out">Quem sai</label><select id="sw-out" class="input-select"></select></div>' +
       '<div class="form-field full"><label for="sw-in">Quem entra</label><select id="sw-in" class="input-select">' + peopleOptions(x.inMemberId, 'Pessoa de fora do Serviço') + '</select></div>' +
@@ -462,6 +523,29 @@
     root.querySelector('#lk-url').focus();
   }
 
+  // Títulos das colunas sempre visíveis: uma tabela que caiba na largura acompanha o scroll da página; as outras (telemóvel,
+  // janelas estreitas) têm scroll próprio, porque um elemento com scroll horizontal não deixa fixar os títulos na página.
+  function layout(container) {
+    var bar = container.querySelector('.duty-bar');
+    if (!bar || !bar.getBoundingClientRect) return;
+    var topbar = document.querySelector('.topbar');
+    var top = topbar ? Math.round(topbar.getBoundingClientRect().height) : 0;
+    var pinned = global.innerWidth >= 1024 && global.innerHeight >= 620;
+    bar.classList.toggle('pinned', pinned);
+    container.style.setProperty('--duty-top', top + 'px');
+    container.style.setProperty('--duty-head', top + (pinned ? Math.round(bar.getBoundingClientRect().height) : 0) + 'px');
+    container.querySelectorAll('.duty-sticky').forEach(function (wrap) {
+      var table = wrap.querySelector('table');
+      wrap.classList.add('fits');
+      wrap.classList.toggle('fits', table.offsetWidth <= wrap.clientWidth);
+      table.style.setProperty('--duty-row', table.tHead.rows[0].getBoundingClientRect().height + 'px');
+    });
+  }
+  if (global.addEventListener) global.addEventListener('resize', function () {
+    var bar = document.querySelector('.duty-bar');
+    if (bar) layout(bar.closest('.stack-md').parentNode);
+  });
+
   function bind(container, redraw) {
     var q = function (sel) { return container.querySelector(sel); };
     var click = function (sel, fn) { if (q(sel)) q(sel).addEventListener('click', fn); };
@@ -469,6 +553,27 @@
     click('#duty-prev', function () { shiftMonth(-1); redraw(); });
     click('#duty-next', function () { shiftMonth(1); redraw(); });
     click('#duty-today', function () { ui.month = null; redraw(); });
+    ['#duty-month', '#duty-year'].forEach(function (sel) {
+      if (q(sel)) q(sel).addEventListener('change', function () { ui.month = q('#duty-year').value + '-' + q('#duty-month').value; redraw(); });
+    });
+    var openTab = function (id) {
+      ui.tab = id;
+      redraw();
+      if (global.scrollTo) global.scrollTo(0, 0);
+    };
+    container.querySelectorAll('[data-duty-tab]').forEach(function (b) { b.addEventListener('click', function () { openTab(b.getAttribute('data-duty-tab')); }); });
+    container.querySelectorAll('[data-duty-sort]').forEach(function (th) {
+      var by = th.getAttribute('data-duty-sort');
+      var sort = function () {
+        ui.sort = { by: by, desc: ui.sort.by === by ? !ui.sort.desc : by !== 'name' };
+        redraw();
+        var again = document.querySelector('[data-duty-sort="' + by + '"]');
+        if (again) again.focus({ preventScroll: true });
+      };
+      th.addEventListener('click', sort);
+      th.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); sort(); } });
+    });
+    layout(container);
     click('#duty-teams', openTeamsModal);
     click('#duty-link', openLinkModal);
     click('#duty-new-swap', function () { openSwapModal(null); });
@@ -490,7 +595,7 @@
       if (q('#duty-file')) q('#duty-file').value = '';
     });
     container.querySelectorAll('[data-duty-person]').forEach(function (b) {
-      b.addEventListener('click', function () { var id = b.getAttribute('data-duty-person'); ui.person = ui.person === id ? '' : id; redraw(); });
+      b.addEventListener('click', function () { ui.person = b.getAttribute('data-duty-person'); openTab('escala'); });
     });
     var find = function (kind, id) { return (kind === 'swap' ? state.dutySwaps : state.dutyShifts).find(function (x) { return x.id === id; }); };
     container.querySelectorAll('[data-duty]').forEach(function (b) {
@@ -539,5 +644,5 @@
     }).join('') + '</div></div>';
   }
 
-  App.Views.Escalas = { showMonth: function (key) { ui.month = key; }, render: render, bind: bind, dayCard: dayCard, renderTeams: renderTeams, openImportModal: openImportModal };
+  App.Views.Escalas = { showMonth: function (key, tab) { ui.month = key; if (tab) ui.tab = tab; }, render: render, bind: bind, dayCard: dayCard, renderTeams: renderTeams, openImportModal: openImportModal };
 })(typeof window !== 'undefined' ? window : this);

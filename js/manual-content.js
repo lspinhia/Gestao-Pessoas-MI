@@ -702,12 +702,13 @@
             id: 'd-es-mes', title: 'A escala do mês',
             blocks: [
               { t: 'fig', src: 'escalas.jpg', cap: 'Escalas: avisos e escala do mês.' },
+              { t: 'p', x: 'O mês escolhe-se no topo e vale para as três abas: [[Escala do Mês]], [[Trocas e Turnos Extra]] (para quem gere a escala) e [[Turnos por Pessoa]]. Ao percorrer uma tabela, os títulos das colunas ficam sempre visíveis.' },
               { t: 'p', x: 'Cada linha é um dia. À esquerda, a **Urgência Interna**, com o 1.º, o 2.º e o 3.º elemento de dia e de noite; à direita, a **Urgência Externa**, com a equipa e as pessoas do Serviço que a integram. Os fins de semana, os feriados e as tolerâncias têm fundo amarelo. A lista [[Todas as pessoas]] realça os turnos de uma só pessoa.' },
               { t: 'table', head: ['Turno', 'Dias úteis', 'Fins de semana, feriados e tolerâncias'], rows: [
-                ['Interna, dia', '14-20h', '8-20h'],
-                ['Interna, noite', '20-8h', '20-8h'],
-                ['Externa, dia', 'Não há', '8-20h'],
-                ['Externa, noite', '20-8h', '20-8h']
+                ['Urg. Interna, dia', '14-20h', '8-20h'],
+                ['Urg. Interna, noite', '20-8h', '20-8h'],
+                ['Urg. Externa, dia', 'Não há', '8-20h'],
+                ['Urg. Externa, noite', '20-8h', '20-8h']
               ] },
               { t: 'p', x: 'Quem não gere a escala vê apenas [[Os Meus Turnos]]. No calendário [[Diário]], um quadro mostra quem está de Urgência nesse dia.' }
             ]
@@ -747,19 +748,26 @@
           {
             id: 'd-es-externa', title: 'Urgência Externa: equipas e turnos extra', aud: 'gestao',
             blocks: [
-              { t: 'p', x: 'A rotação das 16 equipas é fixa e já está na app. Basta indicar a equipa de cada pessoa, na sua ficha ou em [[Escalas]] › [[Equipas da externa]], com a data de início.' },
+              { t: 'p', x: 'A rotação das 16 equipas é fixa e já está na app. Basta indicar a equipa de cada pessoa, na sua ficha ou em [[Escalas]] › [[Equipas da Urg. Externa]], com a data de início.' },
               { t: 'list', items: [
                 '**Mais de uma equipa:** acrescente tantas quantas a pessoa integrar.',
                 '**Mudar de equipa:** escreva a data de início da nova, carregue em [[Terminar]] na linha da antiga (acaba na véspera) e acrescente a nova.',
-                '**Turno fora da rotação:** [[Turno extra na externa]], com a data, o turno e o nome.'
+                '**Turno fora da rotação:** [[Trocas e Turnos Extra]] › [[Turno extra na Urg. Externa]], com a data, o turno e o nome.'
               ] }
             ]
           },
           {
             id: 'd-es-trocas', title: 'Trocas', aud: 'gestao',
             blocks: [
-              { t: 'p', x: 'Clique no nome de quem sai, na escala, e depois em [[Registar troca]] (ou use o botão com esse nome por baixo da escala), e escolha quem entra. Se o turno passar para alguém de fora do Serviço, escolha essa opção; o nome é facultativo. O turno passa a contar para quem entra e a escala mostra ⇄.' },
+              { t: 'p', x: 'Clique no nome de quem sai, na escala, e depois em [[Registar troca]] (ou use o botão com esse nome na aba [[Trocas e Turnos Extra]]), e escolha quem entra. Se o turno passar para alguém de fora do Serviço, escolha essa opção; o nome é facultativo. O turno passa a contar para quem entra e a escala mostra ⇄.' },
               { t: 'note', x: 'Se uma nova importação retirar da escala a pessoa que saía, a troca fica assinalada como **Sem efeito**: confirme-a e apague-a.' }
+            ]
+          },
+          {
+            id: 'd-es-totais', title: 'Turnos por pessoa', aud: 'gestao',
+            blocks: [
+              { t: 'fig', src: 'escalas-totais.jpg', cap: 'Turnos por Pessoa: datas e horas de cada número.' },
+              { t: 'p', x: 'A aba [[Turnos por Pessoa]] conta os turnos de cada pessoa no mês, com as trocas e os turnos extra já aplicados. Passe o cursor (ou toque) num número para ver as datas e as horas; clique no título de uma coluna para ordenar e clique no nome para realçar essa pessoa na escala.' }
             ]
           },
           {
@@ -769,7 +777,7 @@
               { t: 'list', items: [
                 '**Ausência:** pessoa escalada num dia em que está de férias, de baixa ou de licença.',
                 '**Noites em dias seguidos,** juntando a Urgência Interna e a Externa.',
-                '**Dois turnos ao mesmo tempo:** na Interna e na Externa, à mesma hora.'
+                '**Dois turnos ao mesmo tempo:** na Urg. Interna e na Urg. Externa, à mesma hora.'
               ] },
               { t: 'note', x: 'Dia e noite na mesma data são aceitáveis e não geram aviso.' }
             ]

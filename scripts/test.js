@@ -2392,7 +2392,7 @@ async function testDutyRotas223() {
   let w = App.Duty.warnings('2027-01-01', '2027-01-31');
   assert.strictEqual(w.filter((x) => x.type === 'ausencia').map((x) => x.memberId + x.iso).join(), 'ana2027-01-12');
   const runs = w.filter((x) => x.type === 'noites').map((x) => x.text);
-  assert.ok(runs.length === 2 && /06\/01 \(externa\), 07\/01 \(externa\)/.test(runs[0]) && /11\/01 \(externa\), 12\/01 \(interna\), 13\/01 \(interna\)/.test(runs[1]), runs.join('|'));
+  assert.ok(runs.length === 2 && /06\/01 \(Urg\. Externa\), 07\/01 \(Urg\. Externa\)/.test(runs[0]) && /11\/01 \(Urg\. Externa\), 12\/01 \(Urg\. Interna\), 13\/01 \(Urg\. Interna\)/.test(runs[1]), runs.join('|'));
   assert.strictEqual(App.Duty.clashesWithAbsence({ memberId: 'rui', startDate: '2027-01-12', endDate: '2027-01-12', period: 'full', reason: 'Férias' }).length, 2);
   assert.strictEqual(App.Duty.clashesWithAbsence({ memberId: 'rui', startDate: '2027-01-12', endDate: '2027-01-12', period: 'morning', reason: 'Férias' }).length, 0);
 
@@ -2419,12 +2419,20 @@ async function testDutyRotas223() {
   // Ecrãs por perfil.
   App.Views.Escalas.showMonth('2027-01');
   const html = App.Views.Escalas.render();
-  assert.ok(html.includes('Importar Excel') && html.includes('Sem efeito') && html.includes('Turnos por Pessoa'));
+  assert.ok(html.includes('Importar Excel') && html.includes('data-duty-tab="trocas"') && html.includes('data-duty-tab="totais"') && !html.includes('Sem efeito'));
+  App.Views.Escalas.showMonth('2027-01', 'trocas');
+  const swaps = App.Views.Escalas.render();
+  assert.ok(swaps.includes('Sem efeito') && !swaps.includes('Importar Excel') && swaps.includes('id="duty-month"'), 'The month stays above every tab');
+  App.Views.Escalas.showMonth('2027-01', 'totais');
+  const totals = App.Views.Escalas.render();
+  assert.ok(totals.includes('data-rich-tip="duty:total|rui"') && totals.includes('data-duty-sort="externanoite"') && totals.includes('Urg. Interna, noite'));
+  App.Views.Escalas.showMonth('2027-01', 'trocas');
   as('ges');
-  assert.ok(!App.Views.Escalas.render().includes('Importar Excel'));
+  const gestor = App.Views.Escalas.render();
+  assert.ok(gestor.includes('Escala de Janeiro') && !gestor.includes('Importar Excel') && !gestor.includes('data-duty-tab="trocas"'), 'Without that tab, the rota is shown');
   as('rui');
   const own = App.Views.Escalas.render();
-  assert.ok(own.includes('Os Meus Turnos') && !own.includes('Pessoa Desconhecida') && !own.includes('Ana Sofia'));
+  assert.ok(own.includes('Os Meus Turnos') && !own.includes('data-duty-tab') && !own.includes('Pessoa Desconhecida') && !own.includes('Ana Sofia'));
 
   // Cópia de segurança e base de dados. A rotação do Serviço não pode constar do repositório, que é público.
   as('adm');

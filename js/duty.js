@@ -153,11 +153,11 @@
         // O mesmo turno nas duas urgências.
         if (e.service === 'externa' && mine.some(function (x) { return x.service === 'interna' && x.iso === e.iso && x.shift === e.shift; })) {
           out.push({ type: 'simultaneo', iso: e.iso, memberId: id, name: name, keys: [key(e)],
-            text: 'Na Urgência Interna e na Externa ao mesmo tempo: ' + SHIFTS[e.shift].toLowerCase() + ' de ' + D.formatDatePT(e.iso) });
+            text: 'Na Urg. Interna e na Urg. Externa ao mesmo tempo: ' + SHIFTS[e.shift].toLowerCase() + ' de ' + D.formatDatePT(e.iso) });
         }
       });
       var nights = {};
-      mine.forEach(function (e) { if (e.shift === 'noite') nights[e.iso] = (nights[e.iso] ? nights[e.iso] + ' e ' : '') + (e.service === 'interna' ? 'interna' : 'externa'); });
+      mine.forEach(function (e) { if (e.shift === 'noite') nights[e.iso] = (nights[e.iso] ? nights[e.iso] + ' e ' : '') + (e.service === 'interna' ? 'Urg. Interna' : 'Urg. Externa'); });
       Object.keys(nights).sort().forEach(function (iso) {
         if (nights[D.addDaysISO(iso, -1)] || !nights[D.addDaysISO(iso, 1)]) return;
         var run = [];

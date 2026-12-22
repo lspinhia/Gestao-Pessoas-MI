@@ -152,7 +152,7 @@
     var order = App.CONFIG.AREAS.map(function (x) { return x.id; });
     var rank = function (id) { var i = order.indexOf(id); return (App.AREA_BADGES[id] ? 0 : 1000) + (i < 0 ? 500 : i); };
     var count = function (id, kind, html, label) {
-      return '<button type="button" class="home-count" data-rich-tip="home:' + kind + '|' + esc(id) + '" aria-label="' + esc(label + ' em ' + App.getAreaMeta(id).name) + ': ver nomes">' + html + '</button>';
+      return '<button type="button" class="tip-count" data-rich-tip="home:' + kind + '|' + esc(id) + '" aria-label="' + esc(label + ' em ' + App.getAreaMeta(id).name) + ': ver nomes">' + html + '</button>';
     };
     var body = Object.keys(areas).sort(function (x, y) { return rank(x) - rank(y); }).map(function (id) {
       var meta = App.getAreaMeta(id);
