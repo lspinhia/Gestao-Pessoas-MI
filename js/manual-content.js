@@ -703,12 +703,17 @@
             blocks: [
               { t: 'fig', src: 'escalas.jpg', cap: 'Escalas: avisos e escala do mês.' },
               { t: 'p', x: 'O mês escolhe-se no topo e vale para as três abas: [[Escala do Mês]], [[Trocas e Turnos Extra]] (para quem gere a escala) e [[Turnos por Pessoa]]. Ao percorrer uma tabela, os títulos das colunas ficam sempre visíveis.' },
-              { t: 'p', x: 'Cada linha é um dia. À esquerda, a **Urgência Interna**, com o 1.º, o 2.º e o 3.º elemento de dia e de noite; à direita, a **Urgência Externa**, com a equipa e as pessoas do Serviço que a integram. Os fins de semana, os feriados e as tolerâncias têm fundo amarelo. A lista [[Todas as pessoas]] realça os turnos de uma só pessoa.' },
+              { t: 'p', x: 'Cada linha é um dia. À esquerda, a **Urgência Interna**, com uma linha para cada escala (UI-1, UI-2 e UI-3) e o 1.º, o 2.º e o 3.º elemento de dia e de noite; à direita, a **Urgência Externa**, com a equipa e as pessoas do Serviço que a integram. Os fins de semana, os feriados e as tolerâncias têm fundo amarelo. Os botões [[Todas]], [[UI-1]], [[UI-2]] e [[UI-3]] escolhem as escalas visíveis (uma ou várias); a escolha fica memorizada neste dispositivo. A lista [[Todas as pessoas]] realça os turnos de uma só pessoa.' },
               { t: 'table', head: ['Turno', 'Dias úteis', 'Fins de semana, feriados e tolerâncias'], rows: [
                 ['Urg. Interna, dia', '14-20h', '8-20h'],
                 ['Urg. Interna, noite', '20-8h', '20-8h'],
                 ['Urg. Externa, dia', 'Não há', '8-20h'],
                 ['Urg. Externa, noite', '20-8h', '20-8h']
+              ] },
+              { t: 'table', head: ['Escala', 'Enfermarias'], rows: [
+                ['UI-1', 'Med. 1-A, Med. 1-B, Med. 1-C e Med. 1-D'],
+                ['UI-2', 'Med. 2-A, Med. 2-B, Med. 2-C e Med. 2-D'],
+                ['UI-3', 'Med. 3-B e Med. 3-C']
               ] },
               { t: 'p', x: 'Quem não gere a escala vê apenas [[Os Meus Turnos]]. No calendário [[Diário]], um quadro mostra quem está de Urgência nesse dia.' }
             ]
@@ -720,12 +725,12 @@
               { t: 'p', x: 'A escala continua a ser feita no Excel; a app recebe o resultado. Importam os Administradores e os Coordenadores das áreas com escalas.' },
               { t: 'steps', items: [
                 '**A partir do Google Drive:** em [[Escalas]], carregue em [[Importar de ligação]] e cole a ligação da folha, que tem de estar partilhada com «Qualquer pessoa com o link». **A partir de um ficheiro .xlsx:** carregue em [[Importar Excel]] e escolha-o.',
-                'O mês e o ano são lidos da própria folha.',
+                'Confirme a que escala pertence: UI-1, UI-2 ou UI-3. A app sugere-a a partir do título da folha («Medicina 2» corresponde à UI-2). O mês e o ano são lidos da própria folha.',
                 'Confirme quem é cada pessoa. A app sugere a ficha com o nome mais parecido e lembra-se das escolhas na importação seguinte.',
                 'Leia os avisos e carregue em [[Importar]].'
               ] },
               { t: 'list', items: [
-                '**Importar de novo** o mesmo mês substitui a escala anterior desse mês, incluindo o que tenha sido alterado à mão; as trocas registadas mantêm-se.',
+                '**Importar de novo** o mesmo mês substitui a escala anterior dessa UI, sem tocar nas outras duas, incluindo o que tenha sido alterado à mão; as trocas registadas mantêm-se.',
                 '**Partilha por ligação:** enquanto estiver ativa, quem tiver a ligação consegue ler os nomes e os turnos. Depois de importar, pode voltar a restringir o acesso no Google Drive.',
                 '**Nomes sem ficha na app** ficam na escala, em itálico, mas sem avisos.',
                 '**Se os dias da semana do ficheiro não corresponderem ao mês indicado,** a app recusa-o: confirme as células do ano e do mês.'
@@ -777,7 +782,7 @@
               { t: 'list', items: [
                 '**Ausência:** pessoa escalada num dia em que está de férias, de baixa ou de licença.',
                 '**Noites em dias seguidos,** juntando a Urgência Interna e a Externa.',
-                '**Dois turnos ao mesmo tempo:** na Urg. Interna e na Urg. Externa, à mesma hora.'
+                '**Dois turnos ao mesmo tempo:** em duas escalas da Urgência Interna, ou numa delas e na Externa.'
               ] },
               { t: 'note', x: 'Dia e noite na mesma data são aceitáveis e não geram aviso.' }
             ]

@@ -2362,14 +2362,14 @@ async function testDutyRotas223() {
   const rows = parsed.rows.map((r) => Object.assign({}, r, { memberId: App.Duty.matchName(r.personName).memberId }));
   for (const id of ['coa', 'ges', 'ana']) {
     as(id);
-    await assert.rejects(() => S.importDutyMonth('2027-01', rows), /Sem permissão/, id);
+    await assert.rejects(() => S.importDutyMonth('2027-01', rows, 'UI-2'), /Sem permissão/, id);
   }
   assert.strictEqual(S.Permissions.canViewDuty(), true);
   as('coa');
   assert.strictEqual(S.Permissions.canViewDuty(), false, 'Pilot: other areas do not see the tab');
   as('coo');
-  await S.importDutyMonth('2027-01', rows);
-  await S.importDutyMonth('2027-01', rows);
+  await S.importDutyMonth('2027-01', rows, 'UI-2');
+  await S.importDutyMonth('2027-01', rows, 'UI-2');
   assert.strictEqual(st.dutyShifts.length, 5, 'A new import replaces the month');
   assert.strictEqual(App.Duty.matchName('Ana Martins').sure, true, 'Earlier choices are remembered');
 
@@ -2392,15 +2392,15 @@ async function testDutyRotas223() {
   let w = App.Duty.warnings('2027-01-01', '2027-01-31');
   assert.strictEqual(w.filter((x) => x.type === 'ausencia').map((x) => x.memberId + x.iso).join(), 'ana2027-01-12');
   const runs = w.filter((x) => x.type === 'noites').map((x) => x.text);
-  assert.ok(runs.length === 2 && /06\/01 \(Urg\. Externa\), 07\/01 \(Urg\. Externa\)/.test(runs[0]) && /11\/01 \(Urg\. Externa\), 12\/01 \(Urg\. Interna\), 13\/01 \(Urg\. Interna\)/.test(runs[1]), runs.join('|'));
+  assert.ok(runs.length === 2 && /06\/01 \(Urg\. Externa\), 07\/01 \(Urg\. Externa\)/.test(runs[0]) && /11\/01 \(Urg\. Externa\), 12\/01 \(UI-2\), 13\/01 \(UI-2\)/.test(runs[1]), runs.join('|'));
   assert.strictEqual(App.Duty.clashesWithAbsence({ memberId: 'rui', startDate: '2027-01-12', endDate: '2027-01-12', period: 'full', reason: 'Férias' }).length, 2);
   assert.strictEqual(App.Duty.clashesWithAbsence({ memberId: 'rui', startDate: '2027-01-12', endDate: '2027-01-12', period: 'morning', reason: 'Férias' }).length, 0);
 
   // Trocas: com alguém do Serviço e com alguém de fora; mantêm-se depois de uma nova importação.
-  await S.saveDuty('swap', { service: 'interna', date: '2027-01-12', shift: 'noite', outMemberId: 'rui', inMemberId: 'rui2' });
+  await S.saveDuty('swap', { service: 'interna', unit: 'UI-2', date: '2027-01-12', shift: 'noite', outMemberId: 'rui', inMemberId: 'rui2' });
   await S.saveDuty('swap', { service: 'externa', date: '2027-01-07', shift: 'noite', outMemberId: 'rui', inMemberId: null, inName: '' });
-  await assert.rejects(() => S.saveDuty('swap', { service: 'interna', date: '2027-01-12', shift: 'noite', outMemberId: 'rui', inMemberId: 'ana' }), /Já há uma troca/);
-  await S.importDutyMonth('2027-01', rows);
+  await assert.rejects(() => S.saveDuty('swap', { service: 'interna', unit: 'UI-2', date: '2027-01-12', shift: 'noite', outMemberId: 'rui', inMemberId: 'ana' }), /Já há uma troca/);
+  await S.importDutyMonth('2027-01', rows, 'UI-2');
   const at = (iso, shift, service) => App.Duty.list(iso, iso).filter((e) => e.shift === shift && e.service === service)[0];
   assert.ok(at('2027-01-12', 'noite', 'interna').memberId === 'rui2' && at('2027-01-12', 'noite', 'interna').outName === 'Rui Costa');
   assert.ok(at('2027-01-07', 'noite', 'externa').outside);
@@ -2411,7 +2411,7 @@ async function testDutyRotas223() {
   await S.saveDuty('shift', { service: 'externa', date: '2027-01-13', shift: 'noite', memberId: 'rui', personName: 'Rui Costa' });
   assert.ok(App.Duty.warnings('2027-01-13', '2027-01-13').some((x) => x.type === 'simultaneo'));
   // Troca sem efeito, se a pessoa que saía deixar de estar na escala.
-  await S.importDutyMonth('2027-01', rows.filter((r) => r.date !== '2027-01-12'));
+  await S.importDutyMonth('2027-01', rows.filter((r) => r.date !== '2027-01-12'), 'UI-2');
   const stale = [];
   App.Duty.list('2027-01-01', '2027-01-31', stale);
   assert.strictEqual(stale.length, 1);
@@ -2501,7 +2501,7 @@ async function testRotaEditing225() {
     person('ana', 'Ana Um', 'Med. 1-D', 'membro'), person('rui', 'Rui Dois', 'Med. 2-A', 'membro'), person('eva', 'Eva Quatro', 'Med. X', 'membro')];
   st.absences = [{ id: 'a1', memberId: 'ana', startDate: today, endDate: today, period: 'morning', reason: 'Formação', status: 'aprovada' }];
   const as = (id) => { st.demoUserId = id; };
-  const add = (x) => S.saveDuty('shift', Object.assign({ service: 'interna', date: '2027-01-12', shift: 'noite', slot: 1, memberId: 'ana', personName: 'Ana Um' }, x));
+  const add = (x) => S.saveDuty('shift', Object.assign({ service: 'interna', unit: 'UI-2', date: '2027-01-12', shift: 'noite', slot: 1, memberId: 'ana', personName: 'Ana Um' }, x));
 
   // Só quem importa pode alterar a escala interna.
   for (const id of ['ges', 'ana']) { as(id); await assert.rejects(() => add({}), /Sem permissão/, id); }
@@ -2517,7 +2517,7 @@ async function testRotaEditing225() {
   await S.deleteDuty('shift', guest.id);
   assert.strictEqual(App.Duty.list('2027-01-12', '2027-01-12').filter((e) => e.shift === 'noite').map((e) => e.slot + e.name).join(), '1Rui Dois');
   App.Views.Escalas.showMonth('2027-01');
-  assert.ok(/data-duty-add="2027-01-12~noite~2"/.test(App.Views.Escalas.render()) && App.Views.Escalas.render().includes('~I' + first.id));
+  assert.ok(/data-duty-add="2027-01-12~noite~2~UI-2"/.test(App.Views.Escalas.render()) && App.Views.Escalas.render().includes('~I' + first.id));
   as('ges');
   assert.ok(!App.Views.Escalas.render().includes('data-duty-add='), 'Those who only read the rota get no edit buttons');
 
@@ -2577,6 +2577,70 @@ async function testRotaEditing225() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// v2.27.0: três escalas da Urgência Interna (UI-1, UI-2 e UI-3)
+// ---------------------------------------------------------------------------
+async function testDutyUnits227() {
+  const { sandbox } = createAppSandbox();
+  const App = sandbox.App;
+  const ExcelJS = require(path.join(rootDir, 'vendor/exceljs.min.js'));
+  sandbox.ExcelJS = ExcelJS;
+  const S = App.Store;
+  const st = S.getState();
+  const person = (id, name, sector, role) => ({ id, title: '', name, email: id + '@x.pt', sector, category: 'Especialista', role, vacationQuota: 22, active: true, teamMember: true });
+  st.members = [person('adm', 'Adm', 'Direção', 'administrador'), person('ana', 'Ana Um', 'Med. 1-D', 'membro'), person('rui', 'Rui Dois', 'Med. 2-A', 'membro'), person('eva', 'Eva Três', 'Med. 3-B', 'membro')];
+  st.absences = [];
+  st.demoUserId = 'adm';
+  const row = (memberId, personName, slot, shift) => ({ date: '2027-01-12', shift: shift || 'noite', slot, memberId, personName });
+  const names = (unit) => App.Duty.list('2027-01-12', '2027-01-12').filter((e) => e.unit === unit).map((e) => e.name).join();
+
+  // Cada importação substitui apenas a sua UI.
+  await assert.rejects(() => S.importDutyMonth('2027-01', [row('ana', 'Ana Um', 1)]), /Indique a UI/);
+  await S.importDutyMonth('2027-01', [row('ana', 'Ana Um', 1)], 'UI-1');
+  await S.importDutyMonth('2027-01', [row('rui', 'Rui Dois', 1), row('ana', 'Ana Um', 2)], 'UI-2');
+  await S.importDutyMonth('2027-01', [row('eva', 'Eva Três', 1)], 'UI-3');
+  await S.importDutyMonth('2027-01', [row('eva', 'Eva Três', 1), row(null, 'Fulano', 2)], 'UI-3');
+  assert.deepStrictEqual([names('UI-1'), names('UI-2'), names('UI-3')], ['Ana Um', 'Rui Dois,Ana Um', 'Eva Três,Fulano']);
+
+  // A mesma pessoa em duas UI: um só aviso. As trocas aplicam-se à UI indicada.
+  const both = () => App.Duty.warnings('2027-01-01', '2027-01-31').filter((x) => x.type === 'simultaneo').map((x) => x.text);
+  assert.ok(both().length === 1 && /UI-1 e UI-2: noite/.test(both()[0]), both().join());
+  await assert.rejects(() => S.saveDuty('swap', { service: 'interna', date: '2027-01-12', shift: 'noite', outMemberId: 'ana', inMemberId: 'eva' }), /Indique a UI/);
+  await S.saveDuty('swap', { service: 'interna', unit: 'UI-2', date: '2027-01-12', shift: 'noite', outMemberId: 'ana', inMemberId: null, inName: 'Beltrano' });
+  assert.deepStrictEqual([names('UI-1'), names('UI-2'), both().length], ['Ana Um', 'Rui Dois,Beltrano', 0]);
+  await S.saveDuty('shift', { service: 'interna', unit: 'UI-1', date: '2027-01-12', shift: 'noite', slot: 2, memberId: 'rui', personName: 'Rui Dois' });
+  assert.strictEqual(both().length, 1, 'Rostered twice: a warning, never a refusal');
+
+  // Uma linha por UI; a Urgência Externa e o dia abrangem todas.
+  App.Views.Escalas.showMonth('2027-01', 'escala');
+  const html = App.Views.Escalas.render();
+  assert.strictEqual((html.match(/class="duty-unit"/g) || []).length, 93);
+  assert.strictEqual((html.match(/<th scope="row" rowspan="3"/g) || []).length, 31);
+  assert.ok(html.includes('data-duty-unit="ALL"') && html.includes('data-duty-unit="UI-3"'));
+
+  // O título da folha sugere a UI.
+  const read = async (title) => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Jan');
+    ws.getCell('B1').value = title;
+    ws.getCell('D4').value = 'Dia'; ws.getCell('G4').value = 'Noite'; ws.getCell('K4').value = 'Ano'; ws.getCell('L4').value = 2027; ws.getCell('K5').value = 'Mês'; ws.getCell('L5').value = 1;
+    [1, 2, 3, 1, 2, 3].forEach((n, i) => { ws.getCell(5, 4 + i).value = n; });
+    ws.getCell('B6').value = 1; ws.getCell('D6').value = 'Fulano de Tal';
+    return (await App.Duty.parseWorkbook(await wb.xlsx.writeBuffer())).unit;
+  };
+  assert.strictEqual(await read('Escala Urgência Interna Medicina 2'), 'UI-2');
+  assert.strictEqual(await read('Escala UI-3 Janeiro'), 'UI-3');
+  assert.strictEqual(await read('Escala Urgência Interna 2027'), '');
+
+  // Os registos anteriores são da UI-2.
+  assert.strictEqual(App.Duty.withUnit({ service: 'interna' }).unit, 'UI-2');
+  assert.strictEqual(App.Duty.withUnit({ service: 'externa' }).unit, undefined);
+  const migration = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.27.0_escalas_ui1_ui2_ui3.sql'), 'utf8');
+  [fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8'), migration].forEach((sql) => {
+    assert.ok(sql.includes('duty_shifts_unit_slot_idx') && sql.includes("set unit = 'UI-2' where service = 'interna' and unit is null") && sql.includes("where service = 'interna' and unit = p_unit"));
+  });
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -2608,7 +2672,8 @@ const tests = [
   ['Vacation days by year, carry-over, excess and change requests (2.22.0)', testVacationYears222],
   ['Emergency rotas: import, teams, swaps, extra shifts and warnings (2.23.0)', testDutyRotas223],
   ['Home page by profile (2.24.0)', testHomePage224],
-  ['Rota editing, import by link and names on the home page (2.25.0)', testRotaEditing225]
+  ['Rota editing, import by link and names on the home page (2.25.0)', testRotaEditing225],
+  ['Three internal emergency rotas: UI-1, UI-2 and UI-3 (2.27.0)', testDutyUnits227]
 ];
 
 (async function runAll() {

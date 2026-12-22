@@ -317,8 +317,8 @@
     };
   }
   var DUTY = {
-    shift: Object.assign({ table: 'duty_shifts' }, dutyMapper({ service: 'service', date: 'shift_date', shift: 'shift', slot: 'slot', memberId: 'member_id', personName: 'person_name', notes: 'notes' })),
-    swap: Object.assign({ table: 'duty_swaps' }, dutyMapper({ service: 'service', date: 'shift_date', shift: 'shift', outMemberId: 'out_member_id', outName: 'out_name',
+    shift: Object.assign({ table: 'duty_shifts' }, dutyMapper({ service: 'service', unit: 'unit', date: 'shift_date', shift: 'shift', slot: 'slot', memberId: 'member_id', personName: 'person_name', notes: 'notes' })),
+    swap: Object.assign({ table: 'duty_swaps' }, dutyMapper({ service: 'service', unit: 'unit', date: 'shift_date', shift: 'shift', outMemberId: 'out_member_id', outName: 'out_name',
       inMemberId: 'in_member_id', inName: 'in_name', notes: 'notes' })),
     team: Object.assign({ table: 'duty_teams' }, dutyMapper({ memberId: 'member_id', team: 'team', startDate: 'start_date', endDate: 'end_date' }))
   };
@@ -337,9 +337,10 @@
     if (!res.data || !res.data.length) throw new Error('O registo não foi apagado (sem permissão ou já inexistente). Atualize a página e tente de novo.');
   }
 
-  async function importDutyMonth(month, rows) {
+  async function importDutyMonth(month, rows, unit) {
     var res = await getClient().rpc('import_duty_month', {
       p_month: month + '-01',
+      p_unit: unit,
       p_rows: rows.map(function (x) { return { shift_date: x.date, shift: x.shift, slot: x.slot, member_id: x.memberId || null, person_name: x.personName }; })
     });
     if (res.error) throw res.error;

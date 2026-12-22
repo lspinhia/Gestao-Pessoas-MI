@@ -7,7 +7,8 @@
   App.Views = App.Views || {};
   var D = App.Dates;
   var esc = function (s) { return App.escapeHtml(s); };
-  var ui = { month: null, person: '', tab: 'escala', sort: { by: 'name', desc: false } };
+  var ui = { month: null, person: '', tab: 'escala', sort: { by: 'name', desc: false }, units: null };
+  var UNITS_KEY = 'gpmi_duty_units_v1';
   var WEEK = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 
   function month() {
@@ -29,6 +30,58 @@
   function shiftMonth(delta) {
     var d = new Date(Date.UTC(Number(month().slice(0, 4)), Number(month().slice(5)) - 1 + delta, 1));
     ui.month = d.toISOString().slice(0, 7);
+  }
+
+  // UI visíveis na escala do mês; «units» vazio = todas. A escolha fica memorizada neste dispositivo.
+  function pickedUnits() {
+    if (!ui.units) {
+      try { ui.units = JSON.parse(global.localStorage.getItem(UNITS_KEY)) || []; } catch (e) { ui.units = []; }
+      if (!Array.isArray(ui.units)) ui.units = [];
+    }
+    return ui.units;
+  }
+
+  function shownUnits() {
+    var some = App.Duty.UNITS.filter(function (u) { return pickedUnits().indexOf(u.id) >= 0; });
+    return some.length ? some : App.Duty.UNITS;
+  }
+
+  function toggleUnit(id) {
+    var on = pickedUnits();
+    var next = id === 'ALL' ? [] : on.indexOf(id) >= 0 ? on.filter(function (x) { return x !== id; }) : on.concat([id]);
+    ui.units = next.length === App.Duty.UNITS.length ? [] : next;
+    try { global.localStorage.setItem(UNITS_KEY, JSON.stringify(ui.units)); } catch (e) { /* ignorar */ }
+  }
+
+  function unitFilter() {
+    var on = pickedUnits();
+    var button = function (id, html, active) {
+      return '<button type="button" class="segmented-btn' + (active ? ' active' : '') + '" data-duty-unit="' + id + '" aria-pressed="' + active + '">' + html + '</button>';
+    };
+    return '<div class="segmented area-filter-seg" role="group" aria-label="Escalas da Urgência Interna visíveis">' + button('ALL', 'Todas', !on.length) + App.Duty.UNITS.map(function (u) {
+      return button(u.id, '<span class="team-area-dot" style="background:' + u.color + ';"></span>' + u.id, on.indexOf(u.id) >= 0);
+    }).join('') + '</div>';
+  }
+
+  // Escolha única da UI (importar, apagar): caixas com a mesma aparência dos filtros por enfermaria.
+  function unitChecks(selected, legend) {
+    return '<fieldset class="duty-unit-checks"><legend>' + legend + '</legend>' + App.Duty.UNITS.map(function (u) {
+      return '<label class="sector-check-pill' + (u.id === selected ? ' checked' : '') + '"><input type="radio" name="duty-unit" value="' + u.id + '"' + (u.id === selected ? ' checked' : '') + '> ' + u.id + '</label>';
+    }).join('') + '</fieldset>';
+  }
+
+  function readUnit(root) {
+    var el = root.querySelector('[name="duty-unit"]:checked');
+    return el ? el.value : '';
+  }
+
+  function bindUnitChecks(root, onChange) {
+    root.querySelectorAll('[name="duty-unit"]').forEach(function (el) {
+      el.addEventListener('change', function () {
+        root.querySelectorAll('[name="duty-unit"]').forEach(function (x) { x.closest('label').classList.toggle('checked', x.checked); });
+        if (onChange) onChange();
+      });
+    });
   }
 
   function monthPicker() {
@@ -70,31 +123,36 @@
   function monthTable(entries, warn, r, canManage) {
     var slots = entries.reduce(function (n, e) { return e.service === 'interna' ? Math.max(n, e.slot || 0) : n; }, 3);
     var today = D.todayISO();
+    var units = shownUnits();
     var by = {};
-    entries.forEach(function (e) { var k = e.iso + e.service + e.shift; (by[k] = by[k] || []).push(e); });
+    entries.forEach(function (e) { var k = e.iso + (e.unit || e.service) + e.shift; (by[k] = by[k] || []).push(e); });
     var rows = D.eachDayBetween(r.from, r.to).map(function (iso) {
       var teams = App.Duty.teamsOn(iso);
       var work = App.Duty.isWorkday(iso);
       var hol = D.getHoliday(iso, App.Store.getState().settings.customHolidays || []);
-      var internal = function (shift) {
-        var list = by[iso + 'interna' + shift] || [];
+      var internal = function (shift, unit) {
+        var list = by[iso + unit + shift] || [];
         var cells = '';
         for (var n = 1; n <= slots; n++) {
           var e = list.find(function (x) { return x.slot === n; });
-          cells += '<td' + (n === 1 ? ' class="duty-first"' : '') + '>' + (e ? chip(e, warn, canManage) : canManage ? '<button type="button" class="duty-add" data-duty-add="' + iso + '~' + shift + '~' + n + '" aria-label="Acrescentar pessoa: ' + D.formatDatePT(iso) + ', ' + App.Duty.SHIFTS[shift].toLowerCase() + ', ' + n + '.º elemento">+</button>' : '') + '</td>';
+          cells += '<td' + (n === 1 ? ' class="duty-first"' : '') + '>' + (e ? chip(e, warn, canManage) : canManage ? '<button type="button" class="duty-add" data-duty-add="' + iso + '~' + shift + '~' + n + '~' + unit + '" aria-label="Acrescentar pessoa: ' + unit + ', ' + D.formatDatePT(iso) + ', ' + App.Duty.SHIFTS[shift].toLowerCase() + ', ' + n + '.º elemento">+</button>' : '') + '</td>';
         }
         return cells;
       };
       var external = function (shift) {
         var list = by[iso + 'externa' + shift] || [];
-        return '<td class="duty-first">' + (teams && teams[shift] ? '<span class="duty-team">Equipa ' + teams[shift] + '</span> ' : (shift === 'dia' && work ? '<span class="duty-none">—</span>' : '')) +
+        return '<td class="duty-first" rowspan="' + units.length + '">' + (teams && teams[shift] ? '<span class="duty-team">Equipa ' + teams[shift] + '</span> ' : (shift === 'dia' && work ? '<span class="duty-none">—</span>' : '')) +
           list.map(function (e) { return chip(e, warn, canManage); }).join(' ') + '</td>';
       };
-      return '<tr class="' + (work ? '' : 'duty-off') + (iso === today ? ' duty-today' : '') + '"><th scope="row"' + (hol ? ' data-tooltip="' + esc(hol.name) + '"' : '') + '>' + Number(iso.slice(8)) + ' <small>' +
-        weekday(iso) + (hol ? ' ★' : '') + '</small></th>' + internal('dia') + internal('noite') + external('dia') + external('noite') + '</tr>';
+      var dayHead = '<th scope="row" rowspan="' + units.length + '"' + (hol ? ' data-tooltip="' + esc(hol.name) + '"' : '') + '>' + Number(iso.slice(8)) + ' <small>' +
+        weekday(iso) + (hol ? ' ★' : '') + '</small></th>';
+      return units.map(function (u, i) {
+        return '<tr class="' + (i ? '' : 'duty-day-first') + (work ? '' : ' duty-off') + (iso === today ? ' duty-today' : '') + '">' + (i ? '' : dayHead) + '<td class="duty-unit"><span class="team-area-dot" style="background:' + u.color + ';"></span>' + u.id + '</td>' +
+          internal('dia', u.id) + internal('noite', u.id) + (i ? '' : external('dia') + external('noite')) + '</tr>';
+      }).join('');
     }).join('');
     var nums = function () { var h = ''; for (var n = 1; n <= slots; n++) h += '<th' + (n === 1 ? ' class="duty-first"' : '') + '>' + n + '.º</th>'; return h; };
-    return '<div class="table-wrap duty-sticky"><table class="data-table duty-table"><thead><tr><th rowspan="2">Dia</th><th colspan="' + slots + '" class="duty-first">Urg. Interna · Dia</th><th colspan="' + slots + '" class="duty-first">Urg. Interna · Noite</th>' +
+    return '<div class="table-wrap duty-sticky"><table class="data-table duty-table"><thead><tr><th rowspan="2">Dia</th><th rowspan="2">UI</th><th colspan="' + slots + '" class="duty-first">Urg. Interna · Dia</th><th colspan="' + slots + '" class="duty-first">Urg. Interna · Noite</th>' +
       '<th rowspan="2" class="duty-first">Urg. Externa · Dia</th><th rowspan="2" class="duty-first">Urg. Externa · Noite</th></tr><tr>' + nums() + nums() + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '<p class="duty-legend">Dia: 14-20h nos dias úteis; 8-20h nos fins de semana, feriados e tolerâncias. Noite: 20-8h. ★ feriado · ⇄ troca · ⚠ aviso' + (canManage ? ' · Clique num nome para o alterar, remover ou trocar; clique em + para acrescentar alguém.' : '') + '</p>';
   }
@@ -152,7 +210,7 @@
     var list = totalsOf(t, col);
     return '<div class="rt-title">' + esc(t.name) + '</div><div class="rt-sec">' + esc(col.label) + ' (' + list.length + ')</div><div class="rt-names"' + (col.has && list.length > 12 ? ' style="columns:2;column-gap:18px;"' : '') + '>' + list.map(function (e) {
       if (!col.has) return '<div>⚠ ' + esc(e.text) + '</div>';
-      return '<div>' + weekday(e.iso) + ', ' + D.formatDatePT(e.iso) + ' · ' + App.Duty.hours(e.iso, e.shift) + (col.mixed ? ' <small>' + (e.service === 'interna' ? 'Urg. Interna' : 'Urg. Externa') + '</small>' : '') +
+      return '<div>' + weekday(e.iso) + ', ' + D.formatDatePT(e.iso) + ' · ' + App.Duty.hours(e.iso, e.shift) + (col.mixed || e.unit ? ' <small>' + App.Duty.shortLabel(e) + '</small>' : '') +
         (e.swap ? ' <small>⇄ troca</small>' : e.kind === 'extra' ? ' <small>extra</small>' : '') + '</div>';
     }).join('') + '</div>';
   }
@@ -164,7 +222,7 @@
     var inMonth = function (x) { return x.date >= r.from && x.date <= r.to; };
     var nm = function (id, name) { var m = id ? App.Store.getMemberById(id) : null; return esc(m ? m.name : name || 'Pessoa de fora do Serviço'); };
     var line = function (x, kind, what) {
-      return { date: x.date, html: '<tr><td>' + D.formatDatePT(x.date) + '</td><td>' + App.Duty.SERVICES[x.service] + ', ' + App.Duty.SHIFTS[x.shift].toLowerCase() + '</td><td>' + what + '</td><td>' + esc(x.notes || '') +
+      return { date: x.date, html: '<tr><td>' + D.formatDatePT(x.date) + '</td><td>' + App.Duty.serviceLabel(x) + ', ' + App.Duty.SHIFTS[x.shift].toLowerCase() + '</td><td>' + what + '</td><td>' + esc(x.notes || '') +
         '</td><td class="assign-actions"><button type="button" class="btn btn-ghost btn-sm" data-duty-edit="' + kind + '|' + esc(x.id) + '">Editar</button><button type="button" class="btn btn-ghost btn-sm" data-duty-del="' + kind + '|' + esc(x.id) + '">Apagar</button></td></tr>' };
     };
     var rows = s.dutySwaps.filter(inMonth).map(function (w) {
@@ -187,10 +245,14 @@
       var texts = warn[e.memberId + '|' + e.iso + '|' + e.shift] || [];
       var me = App.Store.getCurrentUser().id;
       var left = e.swap && e.swap.outMemberId === me;
-      return '<tr' + (texts.length ? ' class="row-over"' : '') + '><td>' + D.formatDatePT(e.iso) + ' <small>' + weekday(e.iso) + '</small></td><td>' + App.Duty.SERVICES[e.service] + ', ' + App.Duty.SHIFTS[e.shift].toLowerCase() +
+      return '<tr' + (texts.length ? ' class="row-over"' : '') + '><td>' + D.formatDatePT(e.iso) + ' <small>' + weekday(e.iso) + '</small></td><td>' + App.Duty.serviceLabel(e) + ', ' + App.Duty.SHIFTS[e.shift].toLowerCase() +
         (e.team ? ' (equipa ' + e.team + ')' : '') + '</td><td>' + App.Duty.hours(e.iso, e.shift) + '</td>' + (many ? '<td>' + esc(personLabel(e)) + '</td>' : '') + '<td>' + (left ? '<span class="badge">Trocado: não faz este turno</span> ' : '') + (e.swap ? esc(swapTip(e)) : '') + (e.kind === 'extra' ? 'Turno extra' : '') +
         texts.map(function (t) { return '<div><span class="over-mark">⚠</span> ' + esc(t) + '</div>'; }).join('') + '</td></tr>';
     }).join('') + '</tbody></table></div>';
+  }
+
+  function unitCount(unit, key) {
+    return App.Store.getState().dutyShifts.filter(function (x) { return x.service === 'interna' && x.unit === unit && x.date.slice(0, 7) === key; }).length;
   }
 
   function render() {
@@ -203,7 +265,8 @@
     var entries = App.Duty.list(r.from, r.to, stale);
     var warnings = App.Duty.warnings(r.from, r.to);
     var warn = warnIndex(warnings);
-    var hasInternal = s.dutyShifts.some(function (x) { return x.service === 'interna' && x.date.slice(0, 7) === month(); });
+    var missing = shownUnits().filter(function (u) { return !unitCount(u.id, month()); }).map(function (u) { return u.id; });
+    var hasInternal = App.Duty.UNITS.some(function (u) { return unitCount(u.id, month()); });
     var people = {};
     entries.forEach(function (e) { if (e.memberId) people[e.memberId] = e.name; });
     var opts = Object.keys(people).sort(function (a, b) { return people[a].localeCompare(people[b], 'pt'); });
@@ -220,14 +283,14 @@
     if (!all) return '<div class="stack-md">' + bar + '<div class="card"><div class="card-header"><h3 class="card-title">Os Meus Turnos de ' + r.label + '</h3></div>' + ownTable(entries, warn) + '</div></div>';
     if (tab === 'trocas') return '<div class="stack-md">' + bar + changesCard(r, stale) + '</div>';
     if (tab === 'totais') return '<div class="stack-md">' + bar + totalsTable(entries, warnings) + '</div>';
-    return '<div class="stack-md">' + bar + '<div class="duty-tools"><select id="duty-person" class="input-select" aria-label="Pessoa"><option value="">Todas as pessoas</option>' +
-      opts.map(function (id) { return '<option value="' + esc(id) + '"' + (id === ui.person ? ' selected' : '') + '>' + esc(people[id]) + '</option>'; }).join('') + '</select>' +
+    return '<div class="stack-md">' + bar + '<div class="duty-tools"><div>' + unitFilter() + '<select id="duty-person" class="input-select" aria-label="Pessoa"><option value="">Todas as pessoas</option>' +
+      opts.map(function (id) { return '<option value="' + esc(id) + '"' + (id === ui.person ? ' selected' : '') + '>' + esc(people[id]) + '</option>'; }).join('') + '</select></div>' +
       '<div><button type="button" class="btn btn-secondary btn-sm" id="duty-teams">Equipas da Urg. Externa</button>' +
-      (canManage ? (hasInternal ? '<button type="button" class="btn btn-ghost btn-sm" id="duty-clear">Apagar a Urg. Interna deste mês</button>' : '') +
-        '<label class="btn btn-primary btn-sm" style="cursor:pointer;" data-tooltip="Escala da Urgência Interna, um mês por ficheiro. Substitui a escala desse mês; as trocas mantêm-se.">Importar Excel<input type="file" id="duty-file" accept=".xlsx" class="hidden"></label><button type="button" class="btn btn-primary btn-sm" id="duty-link">Importar de ligação</button>' : '') + '</div></div>' +
+      (canManage ? (hasInternal ? '<button type="button" class="btn btn-ghost btn-sm" id="duty-clear">Apagar uma UI deste mês</button>' : '') +
+        '<label class="btn btn-primary btn-sm" style="cursor:pointer;" data-tooltip="Escala da Urgência Interna, uma UI e um mês por ficheiro. Substitui a escala dessa UI nesse mês; as trocas mantêm-se.">Importar Excel<input type="file" id="duty-file" accept=".xlsx" class="hidden"></label><button type="button" class="btn btn-primary btn-sm" id="duty-link">Importar de ligação</button>' : '') + '</div></div>' +
       (!s.dutyRotation ? '<div class="banner banner-warning"><div>Falta a rotação das equipas da Urgência Externa: enquanto não for carregada no Supabase, só aparecem os turnos extra.</div></div>' : '') +
       (s.dutyRotation && !s.dutyTeams.length ? '<div class="banner banner-info"><div>Ainda ninguém tem equipa da Urgência Externa. Indique-as em <strong>Equipas da Urg. Externa</strong> ou na ficha de cada pessoa.</div></div>' : '') +
-      (!hasInternal ? '<div class="banner banner-info"><div>A escala da Urgência Interna de ' + r.label.toLowerCase() + ' ainda não foi importada.' + (canManage ? ' Importe-a do Excel ou de uma ligação do Google Drive, ou preencha-a na tabela, com o botão +.' : '') + '</div></div>' : '') +
+      (missing.length ? '<div class="banner banner-info"><div>Ainda sem escala da Urgência Interna em ' + r.label.toLowerCase() + ': <strong>' + missing.join(', ') + '</strong>.' + (canManage ? ' Importe-a do Excel ou de uma ligação do Google Drive, ou preencha-a na tabela, com o botão +.' : '') + '</div></div>' : '') +
       (shown.length ? '<div class="card duty-warnings"><div class="card-header"><h3 class="card-title">⚠ Avisos (' + shown.length + ')</h3></div><ul>' + shown.map(function (w) {
         return '<li><strong>' + esc(w.name) + '</strong> · ' + esc(w.text) + '</li>';
       }).join('') + '</ul></div>' : '') +
@@ -237,12 +300,17 @@
   // ---------------------------------------------------------------------------
   // Janelas
   // ---------------------------------------------------------------------------
-  function peopleOptions(selected, first) {
+  // Com «unit», as pessoas das enfermarias dessa UI surgem primeiro.
+  function peopleOptions(selected, first, unit) {
     var list = App.Store.getActiveMembers().filter(function (m) { return (m.teamMember !== false && !App.isStudentCategory(m.category)) || m.id === selected; })
       .sort(function (a, b) { return a.name.localeCompare(b.name, 'pt'); });
-    return '<option value="">' + esc(first) + '</option>' + list.map(function (m) {
+    var option = function (m) {
       return '<option value="' + esc(m.id) + '"' + (m.id === selected ? ' selected' : '') + '>' + esc(m.name) + ' (' + esc(m.sector) + ')</option>';
-    }).join('');
+    };
+    var u = App.Duty.UNITS.find(function (x) { return x.id === unit; });
+    var own = function (m) { return u.wards.indexOf(m.sector) >= 0; };
+    return '<option value="">' + esc(first) + '</option>' + (!u ? list.map(option).join('')
+      : '<optgroup label="' + u.id + '">' + list.filter(own).map(option).join('') + '</optgroup><optgroup label="Outras enfermarias">' + list.filter(function (m) { return !own(m); }).map(option).join('') + '</optgroup>');
   }
 
   function choice(id, label, map, value) {
@@ -266,11 +334,11 @@
   }
 
   // Avisos que uma alteração traria, só da pessoa que entra.
-  function previewWarnings(box, memberId, date, shift, service) {
+  function previewWarnings(box, memberId, date, shift, service, unit) {
     if (!memberId || !date) { box.innerHTML = ''; return; }
     var list = App.Duty.list(D.addDaysISO(date, -7), D.addDaysISO(date, 7));
-    if (!list.some(function (e) { return e.memberId === memberId && e.iso === date && e.shift === shift && e.service === service; })) {
-      list.push({ iso: date, shift: shift, service: service, memberId: memberId, name: '' });
+    if (!list.some(function (e) { return e.memberId === memberId && e.iso === date && e.shift === shift && e.service === service && (e.unit || null) === (unit || null); })) {
+      list.push({ iso: date, shift: shift, service: service, unit: unit || null, memberId: memberId, name: '' });
     }
     var found = App.Duty.warningsFor(list).filter(function (w) { return w.keys.indexOf(memberId + '|' + date + '|' + shift) >= 0; });
     box.innerHTML = found.map(function (w) { return '<div class="banner banner-warning"><div>⚠ ' + esc(w.text) + '. Pode gravar na mesma.</div></div>'; }).join('');
@@ -278,9 +346,12 @@
 
   // Trocas: «x» é uma troca existente ou o turno em que se clicou.
   function openSwapModal(x) {
-    x = x || { service: 'interna', date: D.todayISO(), shift: 'noite' };
+    x = x || { service: 'interna', unit: shownUnits()[0].id, date: D.todayISO(), shift: 'noite' };
+    var services = {};
+    App.Duty.UNITS.forEach(function (u) { services[u.id] = 'Urg. Interna ' + u.id; });
+    services.externa = 'Urg. Externa';
     var root = openForm(x.id ? 'Editar Troca' : 'Registar Troca',
-      '<div class="form-grid">' + choice('sw-service', 'Urgência', { interna: 'Urg. Interna', externa: 'Urg. Externa' }, x.service) + choice('sw-shift', 'Turno', App.Duty.SHIFTS, x.shift) +
+      '<div class="form-grid">' + choice('sw-service', 'Urgência', services, x.unit || x.service) + choice('sw-shift', 'Turno', App.Duty.SHIFTS, x.shift) +
       '<div class="form-field full"><label for="sw-date">Data</label><input type="date" id="sw-date" class="input" value="' + esc(x.date) + '"></div>' +
       '<div class="form-field full"><label for="sw-out">Quem sai</label><select id="sw-out" class="input-select"></select></div>' +
       '<div class="form-field full"><label for="sw-in">Quem entra</label><select id="sw-in" class="input-select">' + peopleOptions(x.inMemberId, 'Pessoa de fora do Serviço') + '</select></div>' +
@@ -290,20 +361,21 @@
         var out = rt.querySelector('#sw-out').value;
         if (!out) throw new Error('Escolha quem sai.');
         var inId = rt.querySelector('#sw-in').value || null;
-        await App.Store.saveDuty('swap', { id: x.id, revision: x.revision, service: q('#sw-service').value, shift: q('#sw-shift').value, date: q('#sw-date').value,
+        await App.Store.saveDuty('swap', { id: x.id, revision: x.revision, service: chosen().service, unit: chosen().unit, shift: q('#sw-shift').value, date: q('#sw-date').value,
           outMemberId: out.charAt(0) === '#' ? out.slice(1) : null, outName: out.charAt(0) === '#' ? '' : out.slice(1),
           inMemberId: inId, inName: inId ? '' : q('#sw-name').value.trim(), notes: q('#sw-notes').value.trim() });
         App.Modals.closeModal();
         App.UI.toast('Troca registada.', 'success');
       });
     var q = function (sel) { return root.querySelector(sel); };
+    var chosen = function () { var v = q('#sw-service').value; return v === 'externa' ? { service: v, unit: null } : { service: 'interna', unit: v }; };
     var wanted = x.outMemberId ? '#' + x.outMemberId : x.outName ? '=' + x.outName : '';
     // Só pode sair quem está escalado nesse turno.
     function fillOut() {
       var date = q('#sw-date').value;
       var opts = {};
       if (date) App.Duty.list(date, date).forEach(function (e) {
-        if (e.service !== q('#sw-service').value || e.shift !== q('#sw-shift').value) return;
+        if (e.service !== chosen().service || (e.unit || null) !== chosen().unit || e.shift !== q('#sw-shift').value) return;
         var own = e.swap && x.id && e.swap.id === x.id;
         if (own) return;
         if (e.memberId || e.name) opts[e.memberId ? '#' + e.memberId : '=' + e.name] = e.name;
@@ -314,7 +386,7 @@
     }
     function sync() {
       q('#sw-name-wrap').style.display = q('#sw-in').value ? 'none' : '';
-      previewWarnings(q('#sw-warn'), q('#sw-in').value, q('#sw-date').value, q('#sw-shift').value, q('#sw-service').value);
+      previewWarnings(q('#sw-warn'), q('#sw-in').value, q('#sw-date').value, q('#sw-shift').value, chosen().service, chosen().unit);
     }
     ['#sw-service', '#sw-shift', '#sw-date'].forEach(function (sel) { q(sel).addEventListener('change', function () { fillOut(); sync(); }); });
     q('#sw-in').addEventListener('change', sync);
@@ -344,27 +416,27 @@
   // Turno da Urgência Interna: acrescentar («x» sem id), alterar ou remover uma pessoa (v2.25.0).
   function openShiftModal(x) {
     var root = openForm(x.id ? 'Alterar Turno' : 'Acrescentar à Escala',
-      '<p style="margin:0;font-size:13.5px;"><strong>Urgência Interna, ' + App.Duty.SHIFTS[x.shift].toLowerCase() + ' de ' + D.formatDatePT(x.date) + '</strong> (' + App.Duty.hours(x.date, x.shift) + ') · ' + x.slot + '.º elemento</p>' +
-      '<div class="form-grid"><div class="form-field full"><label for="sh-person">Pessoa</label><select id="sh-person" class="input-select">' + peopleOptions(x.memberId, 'Sem ficha na app') + '</select></div>' +
+      '<p style="margin:0;font-size:13.5px;"><strong>Urgência Interna ' + x.unit + ', ' + App.Duty.SHIFTS[x.shift].toLowerCase() + ' de ' + D.formatDatePT(x.date) + '</strong> (' + App.Duty.hours(x.date, x.shift) + ') · ' + x.slot + '.º elemento</p>' +
+      '<div class="form-grid"><div class="form-field full"><label for="sh-person">Pessoa</label><select id="sh-person" class="input-select">' + peopleOptions(x.memberId, 'Sem ficha na app', x.unit) + '</select></div>' +
       '<div class="form-field full" id="sh-name-wrap"><label for="sh-name">Nome</label><input type="text" id="sh-name" class="input" maxlength="120" value="' + esc(x.memberId ? '' : x.personName || '') + '"></div></div>' +
       (x.id ? '<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-secondary btn-sm" id="sh-swap">Registar troca</button><button type="button" class="btn btn-danger btn-sm" id="sh-del">Remover da escala</button></div>' +
         '<small style="color:var(--text-light);">Altere aqui para corrigir a escala. Se a pessoa estava escalada e trocou com outra, use «Registar troca»: ficam visíveis quem saiu e quem entrou.</small>' : '') + '<div id="sh-warn"></div>',
       'Guardar', async function () {
         var m = App.Store.getMemberById(q('#sh-person').value);
-        await App.Store.saveDuty('shift', { id: x.id, revision: x.revision, service: 'interna', date: x.date, shift: x.shift, slot: x.slot, memberId: m ? m.id : null, personName: m ? m.name : q('#sh-name').value.trim() });
+        await App.Store.saveDuty('shift', { id: x.id, revision: x.revision, service: 'interna', unit: x.unit, date: x.date, shift: x.shift, slot: x.slot, memberId: m ? m.id : null, personName: m ? m.name : q('#sh-name').value.trim() });
         App.Modals.closeModal();
         App.UI.toast('Escala atualizada.', 'success');
       });
     var q = function (sel) { return root.querySelector(sel); };
     function sync() {
       q('#sh-name-wrap').style.display = q('#sh-person').value ? 'none' : '';
-      previewWarnings(q('#sh-warn'), q('#sh-person').value, x.date, x.shift, 'interna');
+      previewWarnings(q('#sh-warn'), q('#sh-person').value, x.date, x.shift, 'interna', x.unit);
     }
     q('#sh-person').addEventListener('change', sync);
     sync();
     if (!x.id) return;
     q('#sh-swap').addEventListener('click', function () {
-      openSwapModal({ service: 'interna', date: x.date, shift: x.shift, outMemberId: x.memberId, outName: x.memberId ? '' : x.personName });
+      openSwapModal({ service: 'interna', unit: x.unit, date: x.date, shift: x.shift, outMemberId: x.memberId, outName: x.memberId ? '' : x.personName });
     });
     App.Modals.onSave(q('#sh-del'), async function () {
       try {
@@ -457,6 +529,14 @@
     renderTeams(box, null);
   }
 
+  // Sem indicação no título: a UI da maioria das pessoas reconhecidas, pela enfermaria.
+  function guessUnit(ids) {
+    var votes = App.Duty.UNITS.map(function (u) {
+      return { id: u.id, n: ids.filter(function (id) { var m = id && App.Store.getMemberById(id); return m && u.wards.indexOf(m.sector) >= 0; }).length };
+    }).sort(function (a, b) { return b.n - a.n; });
+    return votes[0].n > votes[1].n ? votes[0].id : '';
+  }
+
   // Importação: confirma a correspondência entre os nomes do Excel e as pessoas da app antes de gravar.
   function openImportModal(parsed) {
     var key = parsed.year + '-' + D.pad2(parsed.month);
@@ -469,11 +549,12 @@
     var order = function (n) { return n.match.sure ? 2 : n.match.memberId ? 1 : 0; };
     var keys = Object.keys(names).sort(function (a, b) { return order(names[a]) - order(names[b]) || a.localeCompare(b); });
     var state = App.Store.getState();
-    var previous = state.dutyShifts.filter(function (x) { return x.service === 'interna' && x.date.slice(0, 7) === key; }).length;
+    var suggested = parsed.unit || guessUnit(Object.keys(names).map(function (k) { return names[k].match.memberId; }));
     var title = D.MONTH_NAMES[parsed.month - 1] + ' de ' + parsed.year;
     var root = openForm('Importar Urgência Interna — ' + title,
-      '<div class="banner banner-info"><div><strong>' + parsed.rows.length + ' turnos</strong> de ' + keys.length + ' pessoas.' + (previous ? ' Substitui a escala deste mês já importada (' + previous + ' turnos), incluindo o que tenha sido alterado à mão na app. As trocas registadas mantêm-se.' : '') +
+      '<div class="banner banner-info"><div><strong>' + parsed.rows.length + ' turnos</strong> de ' + keys.length + ' pessoas.' +
       (parsed.missingDays ? ' Faltam ' + parsed.missingDays + ' dia(s) do mês no ficheiro.' : '') + '</div></div>' +
+      unitChecks(suggested, 'A que escala pertence?') + '<div id="imp-prev"></div>' +
       '<p style="margin:0;font-size:13px;">Confirme quem é cada pessoa. Os nomes sem ficha ficam na escala, mas sem avisos. A app lembra-se das escolhas na próxima importação.</p>' +
       '<div class="table-wrap" style="max-height:300px;overflow:auto;"><table class="data-table" style="min-width:0;"><thead><tr><th>Nome no Excel</th><th class="num">Turnos</th><th>Pessoa na app</th><th></th></tr></thead><tbody>' + keys.map(function (k, i) {
         var n = names[k];
@@ -481,10 +562,12 @@
           '<td>' + (n.match.sure ? '' : '<span class="badge badge-status-pendente">' + (n.match.memberId ? 'Confirmar' : n.match.candidates.length ? 'Vários possíveis' : 'Não encontrado') + '</span>') + '</td></tr>';
       }).join('') + '</tbody></table></div><div id="imp-warn"></div>',
       'Importar', async function () {
-        await App.Store.importDutyMonth(key, rows());
+        var unit = readUnit(root);
+        await App.Store.importDutyMonth(key, rows(), unit);
         ui.month = key;
+        if (pickedUnits().length && pickedUnits().indexOf(unit) < 0) toggleUnit(unit);
         App.Modals.closeModal();
-        App.UI.toast('Escala de ' + title.toLowerCase() + ' importada.', 'success');
+        App.UI.toast('Escala importada: ' + title.toLowerCase() + '.', 'success');
         App.Router.navigate('escalas');
       });
     function rows() {
@@ -494,19 +577,38 @@
     }
     // Avisos da escala tal como ficaria, com a urgência externa e as trocas já registadas.
     function preview() {
+      var unit = readUnit(root);
+      var previous = unit ? unitCount(unit, key) : 0;
+      root.querySelector('#imp-prev').innerHTML = previous ? '<div class="banner banner-warning"><div>Substitui a escala da ' + unit + ' já registada neste mês (' + previous + ' turnos), incluindo o que tenha sido alterado à mão na app. As trocas registadas mantêm-se.</div></div>' : '';
       var from = key + '-01';
       var to = key + '-' + D.pad2(new Date(Date.UTC(parsed.year, parsed.month, 0)).getUTCDate());
-      var fresh = rows().map(function (x) { return { id: '', service: 'interna', date: x.date, shift: x.shift, slot: x.slot, memberId: x.memberId, personName: x.personName }; });
+      var fresh = rows().map(function (x) { return { id: '', service: 'interna', unit: unit, date: x.date, shift: x.shift, slot: x.slot, memberId: x.memberId, personName: x.personName }; });
       var kept = state.dutyShifts;
-      state.dutyShifts = kept.filter(function (x) { return x.service !== 'interna' || x.date.slice(0, 7) !== key; }).concat(fresh);
+      state.dutyShifts = kept.filter(function (x) { return x.service !== 'interna' || x.unit !== unit || x.date.slice(0, 7) !== key; }).concat(fresh);
       var found;
       try { found = App.Duty.warnings(from, to); } finally { state.dutyShifts = kept; }
       root.querySelector('#imp-warn').innerHTML = found.length
         ? '<div class="banner banner-warning"><div><strong>⚠ ' + found.length + ' aviso(s).</strong> Pode importar na mesma.<ul style="margin:6px 0 0 18px;padding:0;max-height:160px;overflow:auto;">' + found.map(function (w) { return '<li><strong>' + esc(w.name) + '</strong> · ' + esc(w.text) + '</li>'; }).join('') + '</ul></div></div>'
         : '<div class="banner banner-info"><div>Sem avisos.</div></div>';
     }
+    bindUnitChecks(root, preview);
     root.querySelectorAll('[data-imp]').forEach(function (el) { el.addEventListener('change', preview); });
     preview();
+  }
+
+  function openClearModal() {
+    var root = openForm('Apagar uma Escala de ' + range().label, unitChecks('', 'Que escala da Urgência Interna quer apagar?') +
+      '<p style="margin:0;font-size:13px;">Apaga todos os turnos dessa UI neste mês, incluindo o que tenha sido alterado à mão. Pode voltar a importá-la. As trocas registadas mantêm-se.</p>',
+      'Apagar', async function () {
+        var unit = readUnit(root);
+        if (!unit) throw new Error('Escolha a UI.');
+        if (!unitCount(unit, month())) throw new Error('A ' + unit + ' não tem turnos neste mês.');
+        await App.Store.importDutyMonth(month(), [], unit);
+        App.Modals.closeModal();
+        App.UI.toast('Escala apagada: ' + unit + '.', 'info');
+      });
+    root.querySelector('#duty-save').classList.replace('btn-primary', 'btn-danger');
+    bindUnitChecks(root);
   }
 
   // Importação a partir da ligação de uma folha do Google (v2.25.0). A folha tem de estar partilhada por ligação.
@@ -573,18 +675,13 @@
       th.addEventListener('click', sort);
       th.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); sort(); } });
     });
+    container.querySelectorAll('[data-duty-unit]').forEach(function (b) { b.addEventListener('click', function () { toggleUnit(b.getAttribute('data-duty-unit')); redraw(); }); });
     layout(container);
     click('#duty-teams', openTeamsModal);
     click('#duty-link', openLinkModal);
     click('#duty-new-swap', function () { openSwapModal(null); });
     click('#duty-new-extra', function () { openExtraModal(null); });
-    click('#duty-clear', async function () {
-      if (!await App.Modals.openConfirmModal({ title: 'Apagar a escala', message: 'Apagar a escala da Urgência Interna de ' + range().label.toLowerCase() + '? Perdem-se também as alterações feitas à mão. Pode voltar a importá-la. As trocas registadas mantêm-se.', confirmLabel: 'Apagar', danger: true })) return;
-      try {
-        await App.Store.importDutyMonth(month(), []);
-        App.UI.toast('Escala apagada.', 'info');
-      } catch (err) { App.UI.toast(err.message, 'error'); }
-    });
+    click('#duty-clear', openClearModal);
     if (q('#duty-person')) q('#duty-person').addEventListener('change', function () { ui.person = q('#duty-person').value; redraw(); });
     if (q('#duty-file')) q('#duty-file').addEventListener('change', async function () {
       var file = q('#duty-file').files[0];
@@ -612,7 +709,7 @@
     container.querySelectorAll('[data-duty-add]').forEach(function (b) {
       b.addEventListener('click', function () {
         var p = b.getAttribute('data-duty-add').split('~');
-        openShiftModal({ date: p[0], shift: p[1], slot: Number(p[2]) });
+        openShiftModal({ date: p[0], shift: p[1], slot: Number(p[2]), unit: p[3] });
       });
     });
     container.querySelectorAll('[data-duty-edit]').forEach(function (b) {
@@ -637,10 +734,10 @@
     var warn = warnIndex(App.Duty.warnings(iso, iso));
     if (!entries.length) return '';
     var groups = {};
-    entries.forEach(function (e) { var k = e.service + e.shift; (groups[k] = groups[k] || { e: e, items: [] }).items.push(e); });
+    entries.forEach(function (e) { var k = (e.unit || e.service) + e.shift; (groups[k] = groups[k] || { e: e, items: [] }).items.push(e); });
     return '<div class="card"><div class="card-header"><h3 class="card-title">Urgência</h3></div><div class="duty-day">' + Object.keys(groups).map(function (k) {
       var g = groups[k];
-      return '<div><strong>' + App.Duty.SERVICES[g.e.service] + ' · ' + App.Duty.SHIFTS[g.e.shift] + '</strong> <small>' + App.Duty.hours(iso, g.e.shift) + '</small><div>' + g.items.map(function (e) { return chip(e, warn, false); }).join(' ') + '</div></div>';
+      return '<div><strong>' + App.Duty.serviceLabel(g.e) + ' · ' + App.Duty.SHIFTS[g.e.shift] + '</strong> <small>' + App.Duty.hours(iso, g.e.shift) + '</small><div>' + g.items.map(function (e) { return chip(e, warn, false); }).join(' ') + '</div></div>';
     }).join('') + '</div></div>';
   }
 

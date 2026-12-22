@@ -59,7 +59,7 @@
     App.Duty.warnings(today, to).forEach(function (w) { if (w.memberId === user.id) w.keys.forEach(function (k) { warned[k] = w.text; }); });
     return card('turnos', 'Os Meus Próximos Turnos', list(mine.map(function (e) {
       var w = warned[e.memberId + '|' + e.iso + '|' + e.shift];
-      return '<li><strong>' + dayText(e.iso, today) + '</strong><span>' + App.Duty.SERVICES[e.service] + ', ' + App.Duty.SHIFTS[e.shift].toLowerCase() + ' <small>' + App.Duty.hours(e.iso, e.shift) + '</small>' +
+      return '<li><strong>' + dayText(e.iso, today) + '</strong><span>' + App.Duty.serviceLabel(e) + ', ' + App.Duty.SHIFTS[e.shift].toLowerCase() + ' <small>' + App.Duty.hours(e.iso, e.shift) + '</small>' +
         (w ? ' <span class="over-mark" data-tooltip="' + esc(w) + '">⚠</span>' : '') + '</span></li>';
     }), 'Sem turnos de urgência nos próximos ' + DUTY_AHEAD + ' dias.'), ['escalas', 'Ver escalas']);
   }

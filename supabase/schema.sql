@@ -201,7 +201,6 @@ create table if not exists public.duty_shifts (
   check (member_id is not null or person_name <> ''),
   check ((service = 'interna') = (slot is not null))
 );
-create unique index if not exists duty_shifts_slot_idx on public.duty_shifts (shift_date, shift, slot) where service = 'interna';
 create unique index if not exists duty_shifts_extra_idx on public.duty_shifts (shift_date, shift, member_id) where service = 'externa';
 create index if not exists duty_shifts_member_idx on public.duty_shifts (member_id);
 
@@ -221,6 +220,18 @@ create table if not exists public.duty_swaps (
   check (in_member_id is distinct from out_member_id or in_member_id is null)
 );
 create unique index if not exists duty_swaps_out_idx on public.duty_swaps (service, shift_date, shift, coalesce(out_member_id, out_name));
+
+-- v2.27.0: a Urgência Interna tem três escalas (UI-1, UI-2 e UI-3). As anteriores a esta versão são da UI-2.
+alter table public.duty_shifts add column if not exists unit text;
+alter table public.duty_swaps add column if not exists unit text;
+update public.duty_shifts set unit = 'UI-2' where service = 'interna' and unit is null;
+update public.duty_swaps set unit = 'UI-2' where service = 'interna' and unit is null;
+alter table public.duty_shifts drop constraint if exists duty_shifts_unit_check;
+alter table public.duty_shifts add constraint duty_shifts_unit_check check (case when service = 'interna' then unit is not null and unit in ('UI-1', 'UI-2', 'UI-3') else unit is null end);
+alter table public.duty_swaps drop constraint if exists duty_swaps_unit_check;
+alter table public.duty_swaps add constraint duty_swaps_unit_check check (case when service = 'interna' then unit is not null and unit in ('UI-1', 'UI-2', 'UI-3') else unit is null end);
+drop index if exists public.duty_shifts_slot_idx;
+create unique index if not exists duty_shifts_unit_slot_idx on public.duty_shifts (shift_date, shift, unit, slot) where service = 'interna';
 
 create table if not exists public.duty_teams (
   id text primary key default gen_random_uuid()::text,
@@ -1192,7 +1203,7 @@ create policy vacation_write on public.vacation_entitlements for all to authenti
   using ((select private.is_admin()) or private.coord_manages(member_id, make_date(year, 1, 1), make_date(year, 12, 31)))
   with check ((select private.is_admin()) or private.coord_manages(member_id, make_date(year, 1, 1), make_date(year, 12, 31)));
 
--- ESCALAS (v2.23.0). public.import_duty_month() substitui a escala interna de um mês inteiro; desde a v2.25.0, também se altera turno a turno.
+-- ESCALAS (v2.23.0). public.import_duty_month() substitui a escala de uma UI num mês inteiro; desde a v2.25.0, também se altera turno a turno.
 create policy duty_shifts_select on public.duty_shifts for select to authenticated
   using ((select private.sees_duty()) or member_id = (select private.get_my_member_id())
     or ((select private.get_my_role()) = 'consulta' and private.same_sector_member(member_id)));
@@ -1528,8 +1539,8 @@ returns text language sql immutable set search_path = '' as $$
       "change_end": "Novo fim pedido", "change_period": "Novo período pedido", "change_note": "Motivo do pedido"},
     "vacation_entitlements": {"year": "Ano", "days": "Dias do ano", "carried": "Dias de anos anteriores", "proposed_days": "Dias preenchidos pelo próprio",
       "proposed_carried": "Dias de anos anteriores preenchidos pelo próprio", "proposed_note": "Nota do próprio", "decision_note": "Nota da decisão"},
-    "duty_shifts": {"service": "Urgência", "shift_date": "Data", "shift": "Turno", "slot": "Elemento", "member_id": "Pessoa", "person_name": "Nome na escala", "notes": "Notas"},
-    "duty_swaps": {"service": "Urgência", "shift_date": "Data", "shift": "Turno", "out_member_id": "Sai", "out_name": "Sai (nome)",
+    "duty_shifts": {"service": "Urgência", "unit": "Grupo", "shift_date": "Data", "shift": "Turno", "slot": "Elemento", "member_id": "Pessoa", "person_name": "Nome na escala", "notes": "Notas"},
+    "duty_swaps": {"service": "Urgência", "unit": "Grupo", "shift_date": "Data", "shift": "Turno", "out_member_id": "Sai", "out_name": "Sai (nome)",
       "in_member_id": "Entra", "in_name": "Entra (de fora do Serviço)", "notes": "Notas"},
     "duty_teams": {"team": "Equipa", "start_date": "Início", "end_date": "Fim"},
     "coverage_rules": {"category": "Categoria", "min_present": "Mínimo de presenças"},
@@ -1654,11 +1665,11 @@ begin
       v_what := 'Dias de férias de ' || v_person || ' em ' || (v_row ->> 'year');
     when 'duty_shifts' then
       v_entity := 'escala';
-      v_what := case when v_row ->> 'service' = 'interna' then 'Turno de ' else 'Turno extra de ' end || coalesce(v_person, v_row ->> 'person_name') || ': Urgência ' || initcap(v_row ->> 'service') || ', ' ||
+      v_what := case when v_row ->> 'service' = 'interna' then 'Turno de ' else 'Turno extra de ' end || coalesce(v_person, v_row ->> 'person_name') || ': Urgência ' || initcap(v_row ->> 'service') || coalesce(' ' || (v_row ->> 'unit'), '') || ', ' ||
         to_char((v_row ->> 'shift_date')::date, 'DD/MM/YYYY') || ' (' || (v_row ->> 'shift') || ')';
     when 'duty_swaps' then
       v_entity := 'troca';
-      v_what := 'Troca na Urgência ' || initcap(v_row ->> 'service') || ', ' || to_char((v_row ->> 'shift_date')::date, 'DD/MM/YYYY') ||
+      v_what := 'Troca na Urgência ' || initcap(v_row ->> 'service') || coalesce(' ' || (v_row ->> 'unit'), '') || ', ' || to_char((v_row ->> 'shift_date')::date, 'DD/MM/YYYY') ||
         ' (' || (v_row ->> 'shift') || '): sai ' || coalesce(v_person, v_row ->> 'out_name') || ', entra ' ||
         coalesce(private.person_label(v_row ->> 'in_member_id'), nullif(v_row ->> 'in_name', ''), 'pessoa de fora do Serviço');
     when 'duty_teams' then
@@ -1795,11 +1806,11 @@ begin
     delete from public.duty_shifts where true;
     delete from public.duty_swaps where true;
     delete from public.duty_teams where true;
-    insert into public.duty_shifts (id, service, shift_date, shift, slot, member_id, person_name, notes)
-      select id, service, shift_date, shift, slot, member_id, coalesce(person_name, ''), coalesce(notes, '')
+    insert into public.duty_shifts (id, service, unit, shift_date, shift, slot, member_id, person_name, notes)
+      select id, service, case when service = 'interna' then coalesce(unit, 'UI-2') end, shift_date, shift, slot, member_id, coalesce(person_name, ''), coalesce(notes, '')
         from jsonb_populate_recordset(null::public.duty_shifts, p -> 'duty_shifts') r where r.member_id is null or exists (select 1 from public.members m where m.id = r.member_id);
-    insert into public.duty_swaps (id, service, shift_date, shift, out_member_id, out_name, in_member_id, in_name, notes, created_at)
-      select id, service, shift_date, shift, out_member_id, coalesce(out_name, ''), (select m.id from public.members m where m.id = r.in_member_id), coalesce(in_name, ''),
+    insert into public.duty_swaps (id, service, unit, shift_date, shift, out_member_id, out_name, in_member_id, in_name, notes, created_at)
+      select id, service, case when service = 'interna' then coalesce(unit, 'UI-2') end, shift_date, shift, out_member_id, coalesce(out_name, ''), (select m.id from public.members m where m.id = r.in_member_id), coalesce(in_name, ''),
           coalesce(notes, ''), coalesce(created_at, now())
         from jsonb_populate_recordset(null::public.duty_swaps, coalesce(p -> 'duty_swaps', '[]'::jsonb)) r where r.out_member_id is null or exists (select 1 from public.members m where m.id = r.out_member_id);
     insert into public.duty_teams (id, member_id, team, start_date, end_date)
@@ -1902,9 +1913,10 @@ revoke execute on function public.request_absence_change(text, text, date, date,
 grant execute on function public.request_absence_change(text, text, date, date, text, text) to authenticated;
 
 -- (e) Escalas (v2.23.0)
--- Importa a escala da Urgência Interna de um mês, substituindo a que existir. Tudo ou nada; uma só entrada na auditoria.
--- Sem linhas, apaga a escala do mês. As trocas registadas mantêm-se.
-create or replace function public.import_duty_month(p_month date, p_rows jsonb)
+-- Importa a escala de um mês de uma das três UI, substituindo a que existir nessa UI. Tudo ou nada; uma só entrada na auditoria.
+-- Sem linhas, apaga a escala da UI nesse mês. As trocas registadas mantêm-se.
+drop function if exists public.import_duty_month(date, jsonb);
+create or replace function public.import_duty_month(p_month date, p_rows jsonb, p_unit text default null)
 returns integer language plpgsql security definer set search_path = '' as $$
 declare
   v_from date := date_trunc('month', p_month)::date;
@@ -1916,28 +1928,31 @@ begin
   if not coalesce((select private.manages_duty()), false) then
     raise exception 'Só os Administradores e os Coordenadores das áreas com escalas podem importar.' using errcode = '42501';
   end if;
+  if p_unit is null or p_unit not in ('UI-1', 'UI-2', 'UI-3') then
+    raise exception 'Falta indicar a UI (UI-1, UI-2 ou UI-3). Se a app não a pedir, atualize-a para a versão 2.27.0 ou posterior.';
+  end if;
   if jsonb_typeof(p_rows) is distinct from 'array' then raise exception 'A escala não tem o formato esperado.'; end if;
   if exists (select 1 from jsonb_array_elements(p_rows) x where (x ->> 'shift_date')::date not between v_from and v_to) then
     raise exception 'A escala tem dias fora do mês indicado.';
   end if;
   perform set_config('gpmi.skip_audit', '1', true);
-  delete from public.duty_shifts where service = 'interna' and shift_date between v_from and v_to;
+  delete from public.duty_shifts where service = 'interna' and unit = p_unit and shift_date between v_from and v_to;
   get diagnostics v_old = row_count;
-  insert into public.duty_shifts (service, shift_date, shift, slot, member_id, person_name)
-    select 'interna', shift_date, shift, slot, member_id, left(trim(coalesce(person_name, '')), 200)
+  insert into public.duty_shifts (service, unit, shift_date, shift, slot, member_id, person_name)
+    select 'interna', p_unit, shift_date, shift, slot, member_id, left(trim(coalesce(person_name, '')), 200)
       from jsonb_populate_recordset(null::public.duty_shifts, p_rows);
   get diagnostics v_count = row_count;
   perform set_config('gpmi.skip_audit', '', true);
   select * into v_actor from public.members where user_id = auth.uid() limit 1;
   insert into public.audit_logs (actor_id, actor_name, actor_role, area, sector, action, entity_type, entity_id, summary)
   values (v_actor.id, coalesce(private.person_label(v_actor.id), 'Sistema'), coalesce(v_actor.role, ''), coalesce(private.sector_area(v_actor.sector), ''),
-    coalesce(v_actor.sector, ''), case when v_count = 0 then 'eliminar' else 'importar' end, 'escala', to_char(v_from, 'YYYY-MM'),
-    format('Escala da Urgência Interna de %s: %s turnos%s', to_char(v_from, 'MM/YYYY'), v_count, case when v_old > 0 then format(' (substitui %s)', v_old) else '' end));
+    coalesce(v_actor.sector, ''), case when v_count = 0 then 'eliminar' else 'importar' end, 'escala', p_unit || ' ' || to_char(v_from, 'YYYY-MM'),
+    format('Escala da Urgência Interna %s de %s: %s turnos%s', p_unit, to_char(v_from, 'MM/YYYY'), v_count, case when v_old > 0 then format(' (substitui %s)', v_old) else '' end));
   return v_count;
 end;
 $$;
-revoke execute on function public.import_duty_month(date, jsonb) from public, anon;
-grant execute on function public.import_duty_month(date, jsonb) to authenticated;
+revoke execute on function public.import_duty_month(date, jsonb, text) from public, anon;
+grant execute on function public.import_duty_month(date, jsonb, text) to authenticated;
 
 -- ---------------------------------------------------------------------
 -- 10. Realtime

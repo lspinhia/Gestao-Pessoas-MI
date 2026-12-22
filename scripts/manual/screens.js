@@ -198,9 +198,22 @@ async function main() {
   await page.evaluate(async (list) => {
     for (let i = 0; i < 14; i++) await App.Store.saveDuty('team', { memberId: list[i % list.length].id, team: 1 + (i % 8), startDate: App.Dates.todayISO().slice(0, 7) + '-01', endDate: null });
   }, people);
+  await page.evaluate(async (m) => {
+    const S = App.Store;
+    for (const u of [App.Duty.UNITS[0], App.Duty.UNITS[2]]) {
+      const list = S.getState().members.filter((x) => u.wards.includes(x.sector) && x.category !== 'Aluno');
+      const rows = [];
+      App.Dates.eachDayBetween(m + '-01', m + '-28').forEach((date) => ['dia', 'noite'].forEach((shift) => [1, 2, 3].forEach((slot) => {
+        const p = list[rows.length % list.length];
+        rows.push({ date, shift, slot, memberId: p.id, personName: p.name });
+      })));
+      await S.importDutyMonth(m, rows, u.id);
+    }
+  }, month);
   await go('escalas');
   await page.setInputFiles('#duty-file', { name: 'escala.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: await dutyWorkbook(month, people) });
   await page.waitForSelector('[data-imp]');
+  await page.locator('[name="duty-unit"][value="UI-2"]').check();
   await page.waitForTimeout(300);
   await shot('escalas-importar', { selector: '#modal-root .modal-card' });
   await page.locator('#duty-save').click();

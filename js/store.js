@@ -262,8 +262,8 @@
   }
 
   function setDuty(data) {
-    state.dutyShifts = data.dutyShifts || [];
-    state.dutySwaps = data.dutySwaps || [];
+    state.dutyShifts = (data.dutyShifts || []).map(App.Duty.withUnit);
+    state.dutySwaps = (data.dutySwaps || []).map(App.Duty.withUnit);
     state.dutyTeams = data.dutyTeams || [];
     state.dutyRotation = data.dutyRotation || null;
   }
@@ -2857,7 +2857,7 @@
   // Escalas de urgência (v2.23.0)
   // ---------------------------------------------------------------------------
   function dutyLabel(x) {
-    return App.Duty.SERVICES[x.service] + ', ' + D.formatDatePT(x.date) + ' (' + x.shift + ')';
+    return App.Duty.serviceLabel(x) + ', ' + D.formatDatePT(x.date) + ' (' + x.shift + ')';
   }
 
   // Tipos de registo: turnos (da escala interna e extra na externa), trocas e equipas. Em modo Cloud, a base de dados aplica as mesmas regras.
@@ -2869,7 +2869,8 @@
         if (!x.memberId && !(x.service === 'interna' && x.personName)) throw new Error(x.service === 'interna' ? 'Escolha a pessoa ou escreva o nome.' : 'Escolha a pessoa.');
         if (!x.date) throw new Error('Indique a data.');
         if (x.service === 'interna') {
-          var same = state.dutyShifts.filter(function (e) { return e.id !== x.id && e.service === 'interna' && e.date === x.date && e.shift === x.shift; });
+          if (!x.unit) throw new Error('Indique a UI.');
+          var same = state.dutyShifts.filter(function (e) { return e.id !== x.id && e.service === 'interna' && e.unit === x.unit && e.date === x.date && e.shift === x.shift; });
           if (same.some(function (e) { return e.slot === x.slot; })) throw new Error('Esse lugar já está ocupado: atualize a página.');
           if (same.some(function (e) { return x.memberId ? e.memberId === x.memberId : !e.memberId && App.Duty.normalizeName(e.personName) === App.Duty.normalizeName(x.personName); })) {
             throw new Error('Esta pessoa já está escalada nesse turno.');
@@ -2888,10 +2889,11 @@
       can: function () { return Permissions.canManageDuty(); },
       check: function (x) {
         if (!x.date) throw new Error('Indique a data.');
+        if (x.service === 'interna' && !x.unit) throw new Error('Indique a UI.');
         if (!x.outMemberId && !x.outName) throw new Error('Indique quem sai.');
         if (x.inMemberId && x.inMemberId === x.outMemberId) throw new Error('Quem entra tem de ser diferente de quem sai.');
         if (state.dutySwaps.some(function (w) {
-          return w.id !== x.id && w.service === x.service && w.date === x.date && w.shift === x.shift && (w.outMemberId || w.outName) === (x.outMemberId || x.outName);
+          return w.id !== x.id && w.service === x.service && (w.unit || null) === (x.unit || null) && w.date === x.date && w.shift === x.shift && (w.outMemberId || w.outName) === (x.outMemberId || x.outName);
         })) throw new Error('Já há uma troca desta pessoa nesse turno: altere a existente.');
       },
       text: function (x) { return 'Troca: ' + dutyLabel(x); }
@@ -2943,17 +2945,18 @@
     return record;
   }
 
-  // Substitui a escala da Urgência Interna de um mês («AAAA-MM») pela importada; sem linhas, apaga-a. As trocas mantêm-se.
-  async function importDutyMonth(month, rows) {
+  // Substitui a escala de uma UI num mês («AAAA-MM») pela importada; sem linhas, apaga-a. As trocas mantêm-se.
+  async function importDutyMonth(month, rows, unit) {
     if (!Permissions.canManageDuty()) throw new Error('Sem permissão para importar escalas.');
+    if (!App.Duty.UNITS.some(function (u) { return u.id === unit; })) throw new Error('Indique a UI a que pertence a escala.');
     if (state.mode === 'cloud') {
-      await App.Cloud.importDutyMonth(month, rows);
+      await App.Cloud.importDutyMonth(month, rows, unit);
       await refreshFromCloud(['duty_shifts', 'audit_logs']);
       return;
     }
-    state.dutyShifts = state.dutyShifts.filter(function (x) { return x.service !== 'interna' || x.date.slice(0, 7) !== month; })
-      .concat(rows.map(function (x) { return Object.assign({ id: App.uuid(), revision: 0, service: 'interna', memberId: null, notes: '' }, x); }));
-    recordAudit(rows.length ? 'importar' : 'eliminar', 'escala', month, '', 'Escala da Urgência Interna de ' + month.slice(5) + '/' + month.slice(0, 4) + ': ' + rows.length + ' turnos');
+    state.dutyShifts = state.dutyShifts.filter(function (x) { return x.service !== 'interna' || x.unit !== unit || x.date.slice(0, 7) !== month; })
+      .concat(rows.map(function (x) { return Object.assign({ id: App.uuid(), revision: 0, service: 'interna', memberId: null, notes: '' }, x, { unit: unit }); }));
+    recordAudit(rows.length ? 'importar' : 'eliminar', 'escala', unit + ' ' + month, '', 'Escala da Urgência Interna ' + unit + ' de ' + month.slice(5) + '/' + month.slice(0, 4) + ': ' + rows.length + ' turnos');
     saveLocal();
     notify();
   }

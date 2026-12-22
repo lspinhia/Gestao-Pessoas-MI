@@ -1,7 +1,7 @@
 // Escalas de urgência (v2.23.0): cálculo dos turnos, dos avisos e leitura do ficheiro Excel da Urgência Interna.
 // Não desenha nem grava nada: o ecrã está em js/views/escalas.js e as gravações em App.Store.
 //
-// Urgência Interna: turnos importados do Excel (1.º, 2.º e 3.º elemento, de dia e de noite).
+// Urgência Interna: três escalas (UI-1, UI-2 e UI-3; v2.27.0) importadas do Excel, com 1.º, 2.º e 3.º elemento, de dia e de noite.
 // Urgência Externa: rotação fixa das equipas, cruzada com as equipas de cada pessoa, mais os turnos extra.
 // Em ambas, as trocas registadas aplicam-se por cima, pela ordem em que foram registadas.
 (function (global) {
@@ -11,6 +11,13 @@
   var D = App.Dates;
 
   var SERVICES = { interna: 'Urgência Interna', externa: 'Urgência Externa' };
+  // As três escalas da Urgência Interna e as enfermarias de onde vêm as pessoas (servem para sugerir a escala a importar).
+  var UNITS = [
+    { id: 'UI-1', color: '#2f7fd0', wards: ['Med. 1-A', 'Med. 1-B', 'Med. 1-C', 'Med. 1-D'] },
+    { id: 'UI-2', color: '#17908c', wards: ['Med. 2-A', 'Med. 2-B', 'Med. 2-C', 'Med. 2-D'] },
+    { id: 'UI-3', color: '#b45309', wards: ['Med. 3-B', 'Med. 3-C'] }
+  ];
+  var LEGACY_UNIT = 'UI-2'; // única escala registada antes da v2.27.0
   var SHIFTS = { dia: 'Dia', noite: 'Noite' };
   // Ausências com que não se deve estar escalado.
   var AWAY = ['Férias', 'Baixa/Atestado', 'Licença'];
@@ -26,6 +33,20 @@
   // Dia: 14-20h nos dias úteis e 8-20h nos fins de semana, feriados e tolerâncias. Noite: 20-8h.
   function hours(iso, shift) {
     return shift === 'noite' ? '20-8h' : (isWorkday(iso) ? '14-20h' : '8-20h');
+  }
+
+  // Completa os registos anteriores à v2.27.0 (Modo Local e cópias de segurança antigas).
+  function withUnit(x) {
+    return x.service === 'interna' && !x.unit ? Object.assign({}, x, { unit: LEGACY_UNIT }) : x;
+  }
+
+  // «Urgência Interna UI-1» ou «Urgência Externa».
+  function serviceLabel(x) {
+    return SERVICES[x.service] + (x.service === 'interna' && x.unit ? ' ' + x.unit : '');
+  }
+
+  function shortLabel(x) {
+    return x.service === 'interna' ? x.unit || 'Urg. Interna' : 'Urg. Externa';
   }
 
   function daysBetween(a, b) {
@@ -68,14 +89,14 @@
     return swap.outMemberId ? entry.memberId === swap.outMemberId : !entry.memberId && normalizeName(entry.name) === normalizeName(swap.outName);
   }
 
-  // Turnos de um intervalo: [{ iso, shift, service, slot, team, kind, memberId, name, swap, outName, outside }].
+  // Turnos de um intervalo: [{ iso, shift, service, unit, slot, team, kind, memberId, name, swap, outName, outside }].
   // «staleSwaps» recebe as trocas que não correspondem a ninguém escalado (por exemplo, depois de uma nova importação).
   function list(from, to, staleSwaps) {
     var s = st();
     var out = [];
     var inRange = function (x) { return x.date >= from && x.date <= to; };
     (s.dutyShifts || []).filter(inRange).forEach(function (x) {
-      out.push({ iso: x.date, shift: x.shift, service: x.service, slot: x.slot || null, kind: x.service === 'interna' ? 'escala' : 'extra',
+      out.push({ iso: x.date, shift: x.shift, service: x.service, unit: x.unit || null, slot: x.slot || null, kind: x.service === 'interna' ? 'escala' : 'extra',
         shiftId: x.id, memberId: x.memberId || null, name: nameOf(x.memberId, x.personName), notes: x.notes || '' });
     });
     if (s.dutyRotation && (s.dutyTeams || []).length) {
@@ -95,12 +116,12 @@
     (s.dutySwaps || []).filter(inRange).slice().sort(function (a, b) {
       return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
     }).forEach(function (w) {
-      var e = out.find(function (x) { return x.iso === w.date && x.shift === w.shift && x.service === w.service && samePerson(x, w); });
+      var e = out.find(function (x) { return x.iso === w.date && x.shift === w.shift && x.service === w.service && (x.unit || null) === (w.unit || null) && samePerson(x, w); });
       if (!e) {
         // Quem só vê os seus turnos não vê o de quem saiu: mostra-se o turno em que entrou.
         var me = App.Store.getCurrentUser().id;
         if (w.inMemberId === me && !App.Store.Permissions.canSeeAllDuty()) {
-          out.push({ iso: w.date, shift: w.shift, service: w.service, slot: null, kind: 'troca', memberId: me, name: nameOf(me), swap: w,
+          out.push({ iso: w.date, shift: w.shift, service: w.service, unit: w.unit || null, slot: null, kind: 'troca', memberId: me, name: nameOf(me), swap: w,
             outName: nameOf(w.outMemberId, w.outName), notes: w.notes || '' });
         } else if (staleSwaps) staleSwaps.push(w);
         return;
@@ -113,12 +134,12 @@
     });
     return out.filter(function (e) { return canSee(e.memberId) || (e.swap && canSee(e.swap.outMemberId)); }).sort(function (a, b) {
       return a.iso.localeCompare(b.iso) || (a.service === b.service ? 0 : a.service === 'interna' ? -1 : 1) ||
-        a.shift.localeCompare(b.shift) || (a.slot || 0) - (b.slot || 0) || a.name.localeCompare(b.name, 'pt');
+        a.shift.localeCompare(b.shift) || String(a.unit || '').localeCompare(String(b.unit || '')) || (a.slot || 0) - (b.slot || 0) || a.name.localeCompare(b.name, 'pt');
     });
   }
 
   function shiftText(e) {
-    return SERVICES[e.service] + ', ' + SHIFTS[e.shift].toLowerCase() + ' de ' + D.formatDatePT(e.iso) + ' (' + hours(e.iso, e.shift) + ')';
+    return serviceLabel(e) + ', ' + SHIFTS[e.shift].toLowerCase() + ' de ' + D.formatDatePT(e.iso) + ' (' + hours(e.iso, e.shift) + ')';
   }
 
   // A ausência apanha este turno? A noite começa às 20h: uma ausência de meio dia não a impede.
@@ -150,14 +171,16 @@
             text: shiftText(e) + ': está de ' + (a.reason === 'Baixa/Atestado' ? 'baixa' : a.reason.toLowerCase()) + ' (' + D.formatDatePT(a.startDate) + ' a ' + D.formatDatePT(a.endDate) +
               (a.status === 'pendente' ? ', pedido por aprovar' : '') + ')' });
         });
-        // O mesmo turno nas duas urgências.
-        if (e.service === 'externa' && mine.some(function (x) { return x.service === 'interna' && x.iso === e.iso && x.shift === e.shift; })) {
+        // O mesmo turno em mais de uma escala (UI-1, UI-2, UI-3 ou Urgência Externa).
+        var same = mine.filter(function (x) { return x.iso === e.iso && x.shift === e.shift; });
+        var where = same.map(shortLabel).filter(function (t, i, all) { return all.indexOf(t) === i; });
+        if (where.length > 1 && same[0] === e) {
           out.push({ type: 'simultaneo', iso: e.iso, memberId: id, name: name, keys: [key(e)],
-            text: 'Na Urg. Interna e na Urg. Externa ao mesmo tempo: ' + SHIFTS[e.shift].toLowerCase() + ' de ' + D.formatDatePT(e.iso) });
+            text: 'Ao mesmo tempo em ' + where.join(' e ') + ': ' + SHIFTS[e.shift].toLowerCase() + ' de ' + D.formatDatePT(e.iso) });
         }
       });
       var nights = {};
-      mine.forEach(function (e) { if (e.shift === 'noite') nights[e.iso] = (nights[e.iso] ? nights[e.iso] + ' e ' : '') + (e.service === 'interna' ? 'Urg. Interna' : 'Urg. Externa'); });
+      mine.forEach(function (e) { if (e.shift === 'noite') nights[e.iso] = (nights[e.iso] ? nights[e.iso] + ' e ' : '') + shortLabel(e); });
       Object.keys(nights).sort().forEach(function (iso) {
         if (nights[D.addDaysISO(iso, -1)] || !nights[D.addDaysISO(iso, 1)]) return;
         var run = [];
@@ -271,7 +294,15 @@
       });
     }
     if (!rows.length) throw new Error('O ficheiro não tem ninguém escalado.');
-    return { year: year, month: month, rows: rows, missingDays: last - Object.keys(seen).length };
+    // A escala a que pertence, se o título a disser («UI-1», «Medicina 1»…).
+    var unit = '';
+    for (var ur = 1; ur <= head && !unit; ur++) {
+      for (var uc = 1; uc <= maxCol && !unit; uc++) {
+        var label = String(get(ur, uc)).match(/\b(?:UI|Medicina)[\s-]*([123])\b/i);
+        if (label) unit = 'UI-' + label[1];
+      }
+    }
+    return { year: year, month: month, unit: unit, rows: rows, missingDays: last - Object.keys(seen).length };
   }
 
   async function parseWorkbook(buffer) {
@@ -344,6 +375,10 @@
 
   App.Duty = {
     SERVICES: SERVICES,
+    UNITS: UNITS,
+    withUnit: withUnit,
+    serviceLabel: serviceLabel,
+    shortLabel: shortLabel,
     SHIFTS: SHIFTS,
     hours: hours,
     isWorkday: isWorkday,
