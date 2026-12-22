@@ -2580,6 +2580,73 @@ async function testRotaEditing225() {
 // ---------------------------------------------------------------------------
 // v2.27.0: três escalas da Urgência Interna (UI-1, UI-2 e UI-3)
 // ---------------------------------------------------------------------------
+// v2.28.0: escalas atualizadas a partir das folhas do Google.
+async function testDutySheets228() {
+  const { sandbox } = createAppSandbox();
+  sandbox.URL = URL;
+  const App = sandbox.App;
+  const S = App.Store;
+  const st = S.getState();
+  const person = (id, name, sector, role) => ({ id, title: '', name, email: id + '@x.pt', sector, category: 'Especialista', role, vacationQuota: 22, active: true, teamMember: true });
+  st.members = [person('adm', 'Adm', 'Direção', 'administrador'), person('ana', 'Ana Um', 'Med. 1-D', 'membro'), person('rui', 'Rui Dois', 'Med. 1-D', 'membro'), person('eva', 'Eva Três', 'Med. 1-D', 'membro')];
+  st.absences = [];
+  st.demoUserId = 'adm';
+  const day = '2027-01-12';
+  const row = (memberId, personName, slot) => ({ date: day, shift: 'noite', slot, memberId, personName });
+  const stale = [];
+  const names = () => { stale.length = 0; return App.Duty.list(day, day, stale).map((e) => e.name + (e.swap ? '⇄' + e.outName : '')).join(); };
+  const swap = (out, into) => S.saveDuty('swap', { service: 'interna', unit: 'UI-1', date: day, shift: 'noite', outMemberId: out, inMemberId: into });
+
+  // Uma troca registada na app e depois passada para a folha não se aplica duas vezes.
+  await S.importDutyMonth('2027-01', [row('ana', 'Ana Um', 1)], 'UI-1');
+  await swap('ana', 'rui');
+  assert.deepStrictEqual([names(), stale.length], ['Rui Dois⇄Ana Um', 0]);
+  await S.importDutyMonth('2027-01', [row('rui', 'Rui Dois', 1)], 'UI-1');
+  assert.deepStrictEqual([names(), stale.length], ['Rui Dois⇄Ana Um', 0], 'The sheet already has the swap');
+  await swap('rui', 'eva');
+  assert.deepStrictEqual([names(), stale.length], ['Eva Três⇄Rui Dois', 0]);
+  await S.importDutyMonth('2027-01', [row('eva', 'Eva Três', 1)], 'UI-1');
+  assert.deepStrictEqual([names(), stale.length], ['Eva Três⇄Rui Dois', 0], 'Chained swaps, both already in the sheet');
+  await S.importDutyMonth('2027-01', [row(null, 'Fulano', 1)], 'UI-1');
+  assert.deepStrictEqual([names(), stale.length], ['Fulano', 2], 'Swaps that no longer match anyone are still flagged');
+  // Quem só vê os seus turnos vê o turno uma única vez.
+  await S.importDutyMonth('2027-01', [row('rui', 'Rui Dois', 1)], 'UI-1');
+  st.dutySwaps = st.dutySwaps.filter((w) => w.inMemberId === 'rui');
+  st.demoUserId = 'rui';
+  assert.strictEqual(App.Duty.list(day, day).length, 1);
+  st.demoUserId = 'adm';
+
+  // Avisos, nomes por confirmar e registo de alterações.
+  App.Views.Escalas.showMonth('2027-01', 'escala');
+  assert.ok(!App.Views.Escalas.render().includes('duty-refresh'), 'Local mode has no sheets to refresh');
+  st.dutyShifts[0] = Object.assign({}, st.dutyShifts[0], { memberId: null, personName: 'Nova <b>', unconfirmed: true });
+  st.dutyLinks = [{ id: 'l', unit: 'UI-1', month: '2027-01', url: 'https://docs.google.com/spreadsheets/d/abcdefghijklmnopqrstuvwxyz/export?format=xlsx', readAt: '2026-12-22T10:00:00Z', error: 'A folha é agora de outro mês.' }];
+  st.dutySheetChanges = [{ id: 'c', unit: 'UI-1', date: day, shift: 'noite', slot: 1, outMemberId: 'rui', outName: 'Rui Dois', inMemberId: null, inName: 'Nova <b>', overrode: true, createdAt: '2026-12-22T10:00:00Z' }];
+  st.mode = 'cloud';
+  st.cloudUser = { id: 'u' };
+  st.members[0].userId = 'u';
+  const html = App.Views.Escalas.render();
+  assert.ok(html.includes('id="duty-refresh"') && html.includes('A folha é agora de outro mês.') && html.includes('data-duty-name="Nova &lt;b&gt;"') && !html.includes('Nova <b>'));
+  assert.ok(html.includes('Alterações vindas das folhas (1)') && html.includes('Substituiu uma alteração feita na app') && html.includes('/abcdefghijklmnopqrstuvwxyz/edit"'));
+  assert.ok(App.Views.Home.render().includes('Nomes novos por confirmar'));
+
+  // Atualizar: relê a escala só quando faz falta; ao abrir, uma falha não incomoda ninguém.
+  const calls = [];
+  App.Cloud.refreshDutySheets = async (force) => { calls.push(force); throw new Error('falhou'); };
+  await assert.rejects(() => S.refreshDutySheets(true), /falhou/);
+  assert.strictEqual(await S.autoRefreshDutySheets(), null);
+  assert.deepStrictEqual(calls, [true], 'Not asked again within five minutes');
+  st.mode = 'local';
+
+  // A leitura da folha no servidor é a mesma da app, e a base de dados só aceita ligações do Google.
+  const block = (file) => { const x = fs.readFileSync(path.join(rootDir, file), 'utf8'); return x.slice(x.indexOf('// <leitura-da-folha>'), x.indexOf('// </leitura-da-folha>')); };
+  assert.ok(block('js/duty.js').length > 1000 && block('js/duty.js') === block('supabase/functions/atualizar-escalas/index.ts'), 'Copy the reading block from js/duty.js to the Edge Function');
+  const sql = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
+  const allowed = new RegExp(sql.match(/url ~ '([^']+)'/)[1]);
+  ['https://docs.google.com/spreadsheets/d/abcdefghijklmnopqrstuvwxyz/edit?usp=sharing', 'https://docs.google.com/spreadsheets/d/abcdefghijklmnopqrstuvwxyz/edit?resourcekey=0-aB_c&gid=1'].forEach((l) => assert.ok(allowed.test(App.Duty.sheetUrl(l)), l));
+  assert.ok(!allowed.test('https://evil.pt/x'));
+}
+
 async function testDutyUnits227() {
   const { sandbox } = createAppSandbox();
   const App = sandbox.App;
@@ -2673,7 +2740,8 @@ const tests = [
   ['Emergency rotas: import, teams, swaps, extra shifts and warnings (2.23.0)', testDutyRotas223],
   ['Home page by profile (2.24.0)', testHomePage224],
   ['Rota editing, import by link and names on the home page (2.25.0)', testRotaEditing225],
-  ['Three internal emergency rotas: UI-1, UI-2 and UI-3 (2.27.0)', testDutyUnits227]
+  ['Three internal emergency rotas: UI-1, UI-2 and UI-3 (2.27.0)', testDutyUnits227],
+  ['Rotas kept up to date from Google sheets (2.28.0)', testDutySheets228]
 ];
 
 (async function runAll() {

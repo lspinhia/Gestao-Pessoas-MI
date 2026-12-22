@@ -16,6 +16,8 @@
     auditLogs: [],
     vacationEntitlements: [],
     dutyShifts: [],
+    dutyLinks: [],
+    dutySheetChanges: [],
     dutySwaps: [],
     dutyTeams: [],
     dutyRotation: null,
@@ -188,6 +190,8 @@
       return m.userId === user.id && m.active !== false && m.role !== 'sem_acesso';
     });
     App.Cloud.subscribeRealtime(queueRefresh);
+    lastSheetCheck = 0;
+    autoRefreshDutySheets();
     if (App.Backup && typeof App.Backup.maybeRunWeekly === 'function') {
       App.Backup.maybeRunWeekly();
     }
@@ -263,6 +267,8 @@
 
   function setDuty(data) {
     state.dutyShifts = (data.dutyShifts || []).map(App.Duty.withUnit);
+    state.dutyLinks = data.dutyLinks || [];
+    state.dutySheetChanges = data.dutySheetChanges || [];
     state.dutySwaps = (data.dutySwaps || []).map(App.Duty.withUnit);
     state.dutyTeams = data.dutyTeams || [];
     state.dutyRotation = data.dutyRotation || null;
@@ -2920,6 +2926,7 @@
     var record = Object.assign({ createdAt: new Date().toISOString() }, existing, payload);
     record.id = record.id || App.uuid();
     record.revision = revisionOf(payload, existing);
+    if (kind === 'shift') record.unconfirmed = false;
     if (!k.can(record) || (existing && !k.can(existing))) throw new Error('Sem permissão para alterar as escalas.');
     k.check(record);
     if (state.mode === 'cloud') record = await App.Cloud.upsertDuty(kind, record);
@@ -2945,12 +2952,44 @@
     return record;
   }
 
+  // Relê as folhas do Google ligadas às escalas (v2.28.0). O servidor lê-as e aplica só o que mudou.
+  async function refreshDutySheets(force) {
+    if (state.mode !== 'cloud' || !Permissions.canViewDuty()) return null;
+    lastSheetCheck = Date.now();
+    var res = await App.Cloud.refreshDutySheets(force);
+    if (res.changed || (res.checked && Permissions.canManageDuty())) await refreshFromCloud(['duty_shifts']);
+    return res;
+  }
+
+  // Ao abrir a app, ao voltar a ela e ao abrir o separador «Escalas», no máximo de 5 em 5 minutos. Uma falha nunca incomoda quem usa a app.
+  var lastSheetCheck = 0;
+  function autoRefreshDutySheets() {
+    if (state.mode !== 'cloud' || Date.now() - lastSheetCheck < 5 * 60000) return Promise.resolve(null);
+    return refreshDutySheets(false).catch(function (e) {
+      console.warn('Folhas das escalas não atualizadas:', e && e.message ? e.message : e);
+      return null;
+    });
+  }
+  if (global.document && global.document.addEventListener) {
+    global.document.addEventListener('visibilitychange', function () {
+      if (!global.document.hidden && state.cloudProfileLinked) autoRefreshDutySheets();
+    });
+  }
+
+  // Confirma quem é um nome novo vindo de uma folha; sem «memberId», é alguém de fora do Serviço.
+  async function confirmDutyName(name, memberId) {
+    if (!Permissions.canManageDuty()) throw new Error('Sem permissão para alterar as escalas.');
+    await App.Cloud.confirmDutyName(name, memberId);
+    await refreshFromCloud(['duty_shifts', 'audit_logs']);
+  }
+
   // Substitui a escala de uma UI num mês («AAAA-MM») pela importada; sem linhas, apaga-a. As trocas mantêm-se.
-  async function importDutyMonth(month, rows, unit) {
+  // Com «link», em modo Cloud, a escala passa a acompanhar essa folha do Google (v2.28.0).
+  async function importDutyMonth(month, rows, unit, link) {
     if (!Permissions.canManageDuty()) throw new Error('Sem permissão para importar escalas.');
     if (!App.Duty.UNITS.some(function (u) { return u.id === unit; })) throw new Error('Indique a UI a que pertence a escala.');
     if (state.mode === 'cloud') {
-      await App.Cloud.importDutyMonth(month, rows, unit);
+      await App.Cloud.importDutyMonth(month, rows, unit, link);
       await refreshFromCloud(['duty_shifts', 'audit_logs']);
       return;
     }
@@ -3636,6 +3675,9 @@
     saveDuty: saveDuty,
     deleteDuty: deleteDuty,
     importDutyMonth: importDutyMonth,
+    refreshDutySheets: refreshDutySheets,
+    autoRefreshDutySheets: autoRefreshDutySheets,
+    confirmDutyName: confirmDutyName,
     isOverBalance: isOverBalance,
     deleteAbsence: deleteAbsence,
     saveMember: saveMember,

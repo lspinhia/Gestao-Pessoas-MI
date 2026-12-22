@@ -128,6 +128,14 @@
         items.push({ iso: w.iso, html: '<li><strong>' + esc(w.name) + '</strong><span><span class="over-mark">⚠</span> ' + esc(w.text) + '</span></li>' });
       });
     }
+    // Folhas do Google que não se conseguiram ler e nomes novos por confirmar (v2.28.0).
+    if (S.Permissions.canViewDuty() && S.Permissions.canManageDuty()) {
+      (S.getState().dutyLinks || []).forEach(function (l) {
+        if (l.error && l.month >= today.slice(0, 7)) items.push({ iso: '', html: '<li><strong>Escala da ' + l.unit + ', ' + l.month.slice(5) + '/' + l.month.slice(0, 4) + '</strong><span><span class="over-mark">⚠</span> A folha não foi atualizada: ' + esc(l.error) + '</span></li>' });
+      });
+      var unknown = App.Views.Escalas.unknownNames();
+      if (unknown.length) items.push({ iso: '', html: '<li><strong>Escalas</strong><span><span class="over-mark">⚠</span> Nomes novos por confirmar: ' + esc(unknown.map(function (n) { return n.name; }).join(', ')) + '</span></li>' });
+    }
     items.sort(function (a, b) { return a.iso.localeCompare(b.iso); });
     return card('alertas', 'Alertas dos Próximos ' + AHEAD + ' Dias' + (items.length ? ' (' + items.length + ')' : ''), list(items.map(function (x) { return x.html; }), 'Sem alertas de cobertura nem das escalas.'));
   }
