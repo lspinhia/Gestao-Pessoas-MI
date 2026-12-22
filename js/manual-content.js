@@ -731,9 +731,23 @@
               ] },
               { t: 'list', items: [
                 '**Importar de novo** o mesmo mês substitui a escala anterior dessa UI, sem tocar nas outras duas, incluindo o que tenha sido alterado à mão; as trocas registadas mantêm-se.',
-                '**Partilha por ligação:** enquanto estiver ativa, quem tiver a ligação consegue ler os nomes e os turnos. Depois de importar, pode voltar a restringir o acesso no Google Drive.',
+                '**Partilha por ligação:** enquanto estiver ativa, quem tiver a ligação consegue ler os nomes e os turnos. Se restringir o acesso no Google Drive, a app deixa de poder acompanhar a folha.',
                 '**Nomes sem ficha na app** ficam na escala, em itálico, mas sem avisos.',
                 '**Se os dias da semana do ficheiro não corresponderem ao mês indicado,** a app recusa-o: confirme as células do ano e do mês.'
+              ] }
+            ]
+          },
+          {
+            id: 'd-es-folhas', title: 'Escalas atualizadas a partir da folha', aud: 'gestao',
+            blocks: [
+              { t: 'p', x: 'Uma escala importada com [[Importar de ligação]] passa a acompanhar a folha do Google. Sempre que alguém com o separador [[Escalas]] abre a app, as folhas são lidas de novo (no máximo de 5 em 5 minutos) e a escala recebe o que nelas mudou. Para não esperar, carregue em [[Atualizar agora]]. Cada UI e cada mês têm a sua ligação: importe-a uma vez por mês.' },
+              { t: 'list', items: [
+                '**Alterações vindas das folhas:** lista, na [[Escala do Mês]], de cada turno alterado, com quem saiu e quem entrou.',
+                '**O que alterou na app mantém-se,** exceto se a folha mudar depois nesse mesmo turno. Nesse caso fica o que está na folha, com a indicação de que substituiu uma alteração feita na app.',
+                '**Trocas:** mantêm-se. Se também passar a troca para a folha, a app reconhece-a e não a aplica duas vezes.',
+                '**Nomes novos** que a app não reconheça entram na escala com um **?**. Carregue no nome, no aviso do topo, e indique quem é ou que é alguém de fora do Serviço.',
+                '**Se a folha deixar de estar acessível,** mudar de mês, ficar vazia ou perder mais de 30% dos turnos, nada muda na escala e surge um aviso no topo e no [[Início]] de quem a gere. Se a folha estiver certa, importe-a outra vez.',
+                '**Deixar de acompanhar:** importe um ficheiro Excel para a mesma UI e o mesmo mês. As folhas deixam de ser lidas uma semana depois do fim do mês.'
               ] }
             ]
           },
@@ -765,7 +779,7 @@
             id: 'd-es-trocas', title: 'Trocas', aud: 'gestao',
             blocks: [
               { t: 'p', x: 'Clique no nome de quem sai, na escala, e depois em [[Registar troca]] (ou use o botão com esse nome na aba [[Trocas e Turnos Extra]]), e escolha quem entra. Se o turno passar para alguém de fora do Serviço, escolha essa opção; o nome é facultativo. O turno passa a contar para quem entra e a escala mostra ⇄.' },
-              { t: 'note', x: 'Se uma nova importação retirar da escala a pessoa que saía, a troca fica assinalada como **Sem efeito**: confirme-a e apague-a.' }
+              { t: 'note', x: 'Se uma nova importação retirar da escala a pessoa que saía, a troca fica assinalada como **Sem efeito**: confirme-a e apague-a. Se a escala importada já trouxer a pessoa que entra, a troca não se aplica outra vez.' }
             ]
           },
           {

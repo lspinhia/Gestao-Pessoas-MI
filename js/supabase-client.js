@@ -312,12 +312,13 @@
         var row = { id: x.id };
         Object.keys(fields).forEach(function (k) { row[fields[k]] = x[k] === undefined ? null : x[k]; });
         ['person_name', 'out_name', 'in_name', 'notes'].forEach(function (c) { if (c in row) row[c] = row[c] || ''; });
+        if ('unconfirmed' in row) row.unconfirmed = !!row.unconfirmed;
         return row;
       }
     };
   }
   var DUTY = {
-    shift: Object.assign({ table: 'duty_shifts' }, dutyMapper({ service: 'service', unit: 'unit', date: 'shift_date', shift: 'shift', slot: 'slot', memberId: 'member_id', personName: 'person_name', notes: 'notes' })),
+    shift: Object.assign({ table: 'duty_shifts' }, dutyMapper({ service: 'service', unit: 'unit', date: 'shift_date', shift: 'shift', slot: 'slot', memberId: 'member_id', personName: 'person_name', notes: 'notes', unconfirmed: 'unconfirmed' })),
     swap: Object.assign({ table: 'duty_swaps' }, dutyMapper({ service: 'service', unit: 'unit', date: 'shift_date', shift: 'shift', outMemberId: 'out_member_id', outName: 'out_name',
       inMemberId: 'in_member_id', inName: 'in_name', notes: 'notes' })),
     team: Object.assign({ table: 'duty_teams' }, dutyMapper({ memberId: 'member_id', team: 'team', startDate: 'start_date', endDate: 'end_date' }))
@@ -337,10 +338,43 @@
     if (!res.data || !res.data.length) throw new Error('O registo não foi apagado (sem permissão ou já inexistente). Atualize a página e tente de novo.');
   }
 
-  async function importDutyMonth(month, rows, unit) {
+  // Folhas do Google ligadas às escalas (v2.28.0): estado de cada ligação e turnos que as folhas alteraram.
+  function mapDutyLinkFromDb(l) {
+    return { id: l.id, unit: l.unit, month: String(l.month).slice(0, 7), url: l.url, readAt: l.read_at || null, error: l.error || '' };
+  }
+
+  function mapSheetChangeFromDb(c) {
+    return { id: c.id, service: 'interna', unit: c.unit, date: c.shift_date, shift: c.shift, slot: c.slot, outMemberId: c.out_member_id, outName: c.out_name || '',
+      inMemberId: c.in_member_id, inName: c.in_name || '', overrode: !!c.overrode, createdAt: c.created_at };
+  }
+
+  // Pede ao servidor que releia as folhas (Edge Function «atualizar-escalas»): { checked, changed, failed }.
+  async function refreshDutySheets(force) {
+    var res = await getClient().functions.invoke('atualizar-escalas', { body: { force: !!force } });
+    var payload = res && res.data;
+    if (res && res.error) {
+      var ctx = res.error.context;
+      if (ctx && typeof ctx.json === 'function') {
+        try { payload = await ctx.json(); } catch (e) { /* ignorar */ }
+      }
+      if (ctx && ctx.status === 404) throw new Error('A atualização automática ainda não está instalada no Supabase (função «atualizar-escalas»).');
+    }
+    if (!payload || !payload.ok) throw new Error((payload && payload.error) || 'Não foi possível atualizar as escalas. Confirme que tem rede e tente de novo.');
+    return payload;
+  }
+
+  async function confirmDutyName(name, memberId) {
+    var res = await getClient().rpc('confirm_duty_name', { p_name: name, p_member: memberId || null });
+    if (res.error) throw res.error;
+    return res.data;
+  }
+
+  // Com «link» (endereço dado por App.Duty.sheetUrl), a escala passa a acompanhar essa folha.
+  async function importDutyMonth(month, rows, unit, link) {
     var res = await getClient().rpc('import_duty_month', {
       p_month: month + '-01',
       p_unit: unit,
+      p_link: link || null,
       p_rows: rows.map(function (x) { return { shift_date: x.date, shift: x.shift, slot: x.slot, member_id: x.memberId || null, person_name: x.personName }; })
     });
     if (res.error) throw res.error;
@@ -871,6 +905,8 @@
     absences: mapRows('absences', 'start_date', false, mapAbsenceFromDb),
     vacation_entitlements: mapRows('vacation_entitlements', 'year', true, mapVacationFromDb),
     duty_shifts: mapRows('duty_shifts', 'shift_date', true, DUTY.shift.from),
+    duty_links: mapRows('duty_links', 'month', true, mapDutyLinkFromDb),
+    duty_sheet_changes: mapRows('duty_sheet_changes', 'shift_date', true, mapSheetChangeFromDb),
     duty_swaps: mapRows('duty_swaps', 'shift_date', true, DUTY.swap.from),
     duty_teams: mapRows('duty_teams', 'start_date', true, DUTY.team.from),
     duty_rotation: async function () {
@@ -901,7 +937,7 @@
   var PARTIAL = {
     absences: ['absences', 'anonymous', 'directory'],
     vacation_entitlements: ['vacation_entitlements'],
-    duty_shifts: ['duty_shifts'],
+    duty_shifts: ['duty_shifts', 'duty_links', 'duty_sheet_changes'],
     duty_swaps: ['duty_swaps'],
     duty_teams: ['duty_teams'],
     duty_rotation: ['duty_rotation'],
@@ -948,6 +984,8 @@
       anonAbsences: d.anonymous.absences,
       vacationEntitlements: d.vacation_entitlements,
       dutyShifts: d.duty_shifts,
+      dutyLinks: d.duty_links,
+      dutySheetChanges: d.duty_sheet_changes,
       dutySwaps: d.duty_swaps,
       dutyTeams: d.duty_teams,
       dutyRotation: d.duty_rotation,
@@ -1245,6 +1283,8 @@
     upsertDuty: upsertDuty,
     deleteDuty: deleteDuty,
     importDutyMonth: importDutyMonth,
+    refreshDutySheets: refreshDutySheets,
+    confirmDutyName: confirmDutyName,
     pushLocalDataToCloud: pushLocalDataToCloud,
     subscribeRealtime: subscribeRealtime,
     unsubscribeRealtime: unsubscribeRealtime

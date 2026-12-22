@@ -68,11 +68,6 @@
     });
   }
 
-  function normalizeName(text) {
-    return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ')
-      .split(' ').filter(function (w) { return w && ['de', 'da', 'do', 'das', 'dos', 'e', 'd', 'dr', 'dra', 'prof'].indexOf(w) < 0; }).join(' ');
-  }
-
   function nameOf(memberId, fallback) {
     var m = memberId ? App.Store.getMemberById(memberId) : null;
     return m ? m.name : (fallback || '');
@@ -97,7 +92,7 @@
     var inRange = function (x) { return x.date >= from && x.date <= to; };
     (s.dutyShifts || []).filter(inRange).forEach(function (x) {
       out.push({ iso: x.date, shift: x.shift, service: x.service, unit: x.unit || null, slot: x.slot || null, kind: x.service === 'interna' ? 'escala' : 'extra',
-        shiftId: x.id, memberId: x.memberId || null, name: nameOf(x.memberId, x.personName), notes: x.notes || '' });
+        shiftId: x.id, memberId: x.memberId || null, name: nameOf(x.memberId, x.personName), notes: x.notes || '', unconfirmed: !!x.unconfirmed && !x.memberId });
     });
     if (s.dutyRotation && (s.dutyTeams || []).length) {
       D.eachDayBetween(from, to).forEach(function (iso) {
@@ -113,24 +108,43 @@
         });
       });
     }
+    var onShift = function (x, w) { return x.iso === w.date && x.shift === w.shift && x.service === w.service && (x.unit || null) === (w.unit || null); };
+    var absorb = function (e, w) {
+      if (!e.swap) { e.swap = w; e.outName = nameOf(w.outMemberId, w.outName); }
+      absorbed.push(w);
+    };
+    var absorbed = [];
+    var loose = [];
     (s.dutySwaps || []).filter(inRange).slice().sort(function (a, b) {
       return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
     }).forEach(function (w) {
-      var e = out.find(function (x) { return x.iso === w.date && x.shift === w.shift && x.service === w.service && (x.unit || null) === (w.unit || null) && samePerson(x, w); });
+      var e = out.find(function (x) { return onShift(x, w) && samePerson(x, w); });
       if (!e) {
+        // A folha já traz quem entrou (v2.28.0): a troca só assinala o turno, sem o contar outra vez.
+        var done = !!w.inMemberId && out.find(function (x) { return onShift(x, w) && x.memberId === w.inMemberId; });
+        if (done) {
+          absorb(done, w);
+          return;
+        }
         // Quem só vê os seus turnos não vê o de quem saiu: mostra-se o turno em que entrou.
         var me = App.Store.getCurrentUser().id;
         if (w.inMemberId === me && !App.Store.Permissions.canSeeAllDuty()) {
           out.push({ iso: w.date, shift: w.shift, service: w.service, unit: w.unit || null, slot: null, kind: 'troca', memberId: me, name: nameOf(me), swap: w,
             outName: nameOf(w.outMemberId, w.outName), notes: w.notes || '' });
-        } else if (staleSwaps) staleSwaps.push(w);
+        } else loose.push(w);
         return;
       }
       e.outName = e.name;
       e.swap = w;
       e.memberId = w.inMemberId || null;
       e.outside = !w.inMemberId;
+      e.unconfirmed = false;
       e.name = nameOf(w.inMemberId, w.inName);
+    });
+    // Trocas em cadeia (A por B, B por C) em que a folha já só traz a última pessoa.
+    loose.reverse().forEach(function (w) {
+      if (absorbed.some(function (x) { return x.date === w.date && x.shift === w.shift && x.service === w.service && (x.unit || null) === (w.unit || null) && x.outMemberId && x.outMemberId === w.inMemberId; })) absorbed.push(w);
+      else if (staleSwaps) staleSwaps.push(w);
     });
     return out.filter(function (e) { return canSee(e.memberId) || (e.swap && canSee(e.swap.outMemberId)); }).sort(function (a, b) {
       return a.iso.localeCompare(b.iso) || (a.service === b.service ? 0 : a.service === 'interna' ? -1 : 1) ||
@@ -210,6 +224,13 @@
   // ---------------------------------------------------------------------------
   // Leitura do Excel da Urgência Interna (um mês por ficheiro)
   // ---------------------------------------------------------------------------
+  // O bloco entre as marcas está copiado, tal e qual, na Edge Function «atualizar-escalas» (os testes confirmam-no).
+  // <leitura-da-folha>
+  function normalizeName(text) {
+    return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ')
+      .split(' ').filter(function (w) { return w && ['de', 'da', 'do', 'das', 'dos', 'e', 'd', 'dr', 'dra', 'prof'].indexOf(w) < 0; }).join(' ');
+  }
+
   function cellValue(cell) {
     var v = cell ? cell.value : null;
     if (v && typeof v === 'object' && !(v instanceof Date)) {
@@ -304,6 +325,7 @@
     }
     return { year: year, month: month, unit: unit, rows: rows, missingDays: last - Object.keys(seen).length };
   }
+  // </leitura-da-folha>
 
   async function parseWorkbook(buffer) {
     if (!global.ExcelJS || !global.ExcelJS.Workbook) throw new Error('Biblioteca ExcelJS não carregada.');

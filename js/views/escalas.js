@@ -105,10 +105,10 @@
   // Um nome na escala, com a marca de aviso (⚠), de troca (⇄) ou de turno extra (+).
   function chip(e, warn, canManage) {
     var texts = (warn[e.memberId + '|' + e.iso + '|' + e.shift] || []).slice();
-    var tip = texts.map(function (t) { return '⚠ ' + t; }).concat(e.swap ? ['⇄ ' + swapTip(e)] : []).concat(e.kind === 'extra' ? ['Turno extra' + (e.notes ? ': ' + e.notes : '')] : []).join(' · ');
+    var tip = texts.map(function (t) { return '⚠ ' + t; }).concat(e.swap ? ['⇄ ' + swapTip(e)] : []).concat(e.unconfirmed ? ['Nome novo na folha: falta confirmar quem é'] : []).concat(e.kind === 'extra' ? ['Turno extra' + (e.notes ? ': ' + e.notes : '')] : []).join(' · ');
     var dim = ui.person && e.memberId !== ui.person;
-    var cls = 'duty-chip' + (texts.length ? ' duty-warn' : '') + (e.swap ? ' duty-swap' : '') + (!e.memberId ? ' duty-out' : '') + (dim ? ' duty-dim' : '');
-    var inner = esc(personLabel(e)) + (e.kind === 'extra' ? ' <small>extra</small>' : '') + (e.swap ? ' ⇄' : '') + (texts.length ? ' <span class="over-mark">⚠</span>' : '');
+    var cls = 'duty-chip' + (texts.length ? ' duty-warn' : '') + (e.swap ? ' duty-swap' : '') + (!e.memberId ? ' duty-out' : '') + (e.unconfirmed ? ' duty-unknown' : '') + (dim ? ' duty-dim' : '');
+    var inner = esc(personLabel(e)) + (e.kind === 'extra' ? ' <small>extra</small>' : '') + (e.unconfirmed ? ' <strong>?</strong>' : '') + (e.swap ? ' ⇄' : '') + (texts.length ? ' <span class="over-mark">⚠</span>' : '');
     var attrs = ' class="' + cls + '"' + (tip ? ' data-tooltip="' + esc(tip) + '"' : '');
     if (!canManage || e.kind === 'troca') return '<span' + attrs + '>' + inner + '</span>';
     return '<button type="button"' + attrs + ' data-duty="' + esc([e.service, e.iso, e.shift, e.swap ? 'S' + e.swap.id : e.kind === 'extra' ? 'X' + e.shiftId : e.kind === 'escala' ? 'I' + e.shiftId : 'P' + (e.memberId || '') + '|' + e.name].join('~')) + '">' + inner + '</button>';
@@ -237,6 +237,77 @@
         : '<div class="empty-state">Sem trocas nem turnos extra neste mês.</div>') + '</div>';
   }
 
+  // ---------------------------------------------------------------------------
+  // Folhas do Google ligadas às escalas (v2.28.0)
+  // ---------------------------------------------------------------------------
+  function timeText(iso) {
+    var d = new Date(iso);
+    var day = d.getFullYear() + '-' + D.pad2(d.getMonth() + 1) + '-' + D.pad2(d.getDate());
+    return (day === D.todayISO() ? 'hoje' : D.formatDatePT(day)) + ' às ' + D.pad2(d.getHours()) + ':' + D.pad2(d.getMinutes());
+  }
+
+  function linkOf(unit, key) {
+    return (App.Store.getState().dutyLinks || []).find(function (l) { return l.unit === unit && l.month === key; });
+  }
+
+  function refreshButton() {
+    return App.Store.getState().mode === 'cloud' ? '<button type="button" class="btn btn-secondary btn-sm" id="duty-refresh" data-tooltip="Lê de novo as folhas do Google ligadas às escalas. A app também o faz sozinha, sempre que alguém a abre.">Atualizar agora</button>' : '';
+  }
+
+  // Nomes novos vindos das folhas, por confirmar: [{ name, count }].
+  function unknownNames() {
+    var by = {};
+    App.Store.getState().dutyShifts.forEach(function (x) {
+      if (!x.unconfirmed || x.memberId) return;
+      var k = App.Duty.normalizeName(x.personName);
+      (by[k] = by[k] || { name: x.personName, count: 0 }).count++;
+    });
+    return Object.keys(by).sort().map(function (k) { return by[k]; });
+  }
+
+  // Só para quem gere a escala: folhas que não se conseguiram ler, nomes por confirmar e estado das ligações deste mês.
+  function sheetNotes() {
+    var links = App.Duty.UNITS.map(function (u) { return linkOf(u.id, month()); }).filter(Boolean);
+    var unknown = unknownNames();
+    return links.filter(function (l) { return l.error; }).map(function (l) {
+      return '<div class="banner banner-warning"><div><strong>⚠ A folha da ' + l.unit + ' não foi atualizada.</strong> ' + esc(l.error) + ' A última leitura foi ' + timeText(l.readAt) + ' e a escala mantém-se como estava.</div></div>';
+    }).join('') +
+      (unknown.length ? '<div class="banner banner-warning"><div><strong>Nomes novos nas folhas: falta confirmar quem são.</strong><div class="duty-names">' + unknown.map(function (n) {
+        return '<button type="button" class="btn btn-secondary btn-sm" data-duty-name="' + esc(n.name) + '">' + esc(n.name) + ' (' + n.count + ')</button>';
+      }).join('') + '</div></div></div>' : '') +
+      (links.length ? '<p class="duty-legend duty-links">Folhas acompanhadas: ' + links.map(function (l) {
+        return '<a href="' + esc(l.url.replace(/\/export\?format=xlsx&?/, '/edit?').replace(/\?$/, '')) + '" target="_blank" rel="noopener noreferrer">' + l.unit + '</a> (lida ' + timeText(l.readAt) + ')';
+      }).join(' · ') + '</p>' : '');
+  }
+
+  // O que as folhas mudaram neste mês, do mais recente para o mais antigo.
+  function sheetChangesCard(r) {
+    var units = shownUnits().map(function (u) { return u.id; });
+    var list = (App.Store.getState().dutySheetChanges || []).filter(function (c) { return c.date >= r.from && c.date <= r.to && units.indexOf(c.unit) >= 0; })
+      .sort(function (a, b) { return b.createdAt.localeCompare(a.createdAt) || a.date.localeCompare(b.date); });
+    if (!list.length) return '';
+    var nm = function (id, name) { var m = id ? App.Store.getMemberById(id) : null; return m || name ? '<strong>' + esc(m ? m.name : name) + '</strong>' : ''; };
+    return '<details class="card duty-sheet"><summary>Alterações vindas das folhas (' + list.length + ')</summary><div class="table-wrap"><table class="data-table"><thead><tr><th>Atualizado</th><th>Turno</th><th>Alteração</th></tr></thead><tbody>' + list.map(function (c) {
+      var out = nm(c.outMemberId, c.outName);
+      var into = nm(c.inMemberId, c.inName);
+      return '<tr><td>' + timeText(c.createdAt) + '</td><td>' + c.unit + ', ' + App.Duty.SHIFTS[c.shift].toLowerCase() + ' de ' + D.formatDatePT(c.date) + ', ' + c.slot + '.º</td><td>' +
+        [out ? 'sai ' + out : '', into ? 'entra ' + into : ''].filter(Boolean).join(', ') +
+        (c.overrode ? ' <span class="badge badge-over" data-tooltip="Este turno tinha sido alterado na app. Como a folha mudou depois, ficou o que está na folha.">⚠ Substituiu uma alteração feita na app</span>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table></div></details>';
+  }
+
+  function openNameModal(name) {
+    var guess = App.Duty.matchName(name);
+    var root = openForm('Confirmar Quem É', '<p style="margin:0;font-size:13.5px;">A folha traz um nome que a app não reconhece: <strong>' + esc(name) + '</strong>.</p>' +
+      '<div class="form-field"><label for="nm-person">Pessoa na app</label><select id="nm-person" class="input-select">' + peopleOptions(guess.memberId, 'É de fora do Serviço') + '</select></div>' +
+      '<small style="color:var(--text-light);">Aplica-se a todos os turnos com este nome. A app lembra-se da escolha.</small>',
+      'Confirmar', async function () {
+        await App.Store.confirmDutyName(name, root.querySelector('#nm-person').value || null);
+        App.Modals.closeModal();
+        App.UI.toast('Nome confirmado.', 'success');
+      });
+  }
+
   // Quem só vê os seus turnos.
   function ownTable(entries, warn) {
     var many = App.Store.getCurrentUser().role === 'consulta';
@@ -280,20 +351,21 @@
       (all ? '<div class="inner-tabs" role="tablist">' + tabs.map(function (t) {
         return '<button type="button" role="tab" class="inner-tab' + (t[0] === tab ? ' active' : '') + '" data-duty-tab="' + t[0] + '" aria-selected="' + (t[0] === tab) + '">' + t[1] + '</button>';
       }).join('') + '</div>' : '') + '</div>';
-    if (!all) return '<div class="stack-md">' + bar + '<div class="card"><div class="card-header"><h3 class="card-title">Os Meus Turnos de ' + r.label + '</h3></div>' + ownTable(entries, warn) + '</div></div>';
+    if (!all) return '<div class="stack-md">' + bar + '<div class="card"><div class="card-header"><h3 class="card-title">Os Meus Turnos de ' + r.label + '</h3>' + refreshButton() + '</div>' + ownTable(entries, warn) + '</div></div>';
     if (tab === 'trocas') return '<div class="stack-md">' + bar + changesCard(r, stale) + '</div>';
     if (tab === 'totais') return '<div class="stack-md">' + bar + totalsTable(entries, warnings) + '</div>';
     return '<div class="stack-md">' + bar + '<div class="duty-tools"><div>' + unitFilter() + '<select id="duty-person" class="input-select" aria-label="Pessoa"><option value="">Todas as pessoas</option>' +
       opts.map(function (id) { return '<option value="' + esc(id) + '"' + (id === ui.person ? ' selected' : '') + '>' + esc(people[id]) + '</option>'; }).join('') + '</select></div>' +
-      '<div><button type="button" class="btn btn-secondary btn-sm" id="duty-teams">Equipas da Urg. Externa</button>' +
+      '<div>' + refreshButton() + '<button type="button" class="btn btn-secondary btn-sm" id="duty-teams">Equipas da Urg. Externa</button>' +
       (canManage ? (hasInternal ? '<button type="button" class="btn btn-ghost btn-sm" id="duty-clear">Apagar uma UI deste mês</button>' : '') +
         '<label class="btn btn-primary btn-sm" style="cursor:pointer;" data-tooltip="Escala da Urgência Interna, uma UI e um mês por ficheiro. Substitui a escala dessa UI nesse mês; as trocas mantêm-se.">Importar Excel<input type="file" id="duty-file" accept=".xlsx" class="hidden"></label><button type="button" class="btn btn-primary btn-sm" id="duty-link">Importar de ligação</button>' : '') + '</div></div>' +
+      (canManage ? sheetNotes() : '') +
       (!s.dutyRotation ? '<div class="banner banner-warning"><div>Falta a rotação das equipas da Urgência Externa: enquanto não for carregada no Supabase, só aparecem os turnos extra.</div></div>' : '') +
       (s.dutyRotation && !s.dutyTeams.length ? '<div class="banner banner-info"><div>Ainda ninguém tem equipa da Urgência Externa. Indique-as em <strong>Equipas da Urg. Externa</strong> ou na ficha de cada pessoa.</div></div>' : '') +
       (missing.length ? '<div class="banner banner-info"><div>Ainda sem escala da Urgência Interna em ' + r.label.toLowerCase() + ': <strong>' + missing.join(', ') + '</strong>.' + (canManage ? ' Importe-a do Excel ou de uma ligação do Google Drive, ou preencha-a na tabela, com o botão +.' : '') + '</div></div>' : '') +
       (shown.length ? '<div class="card duty-warnings"><div class="card-header"><h3 class="card-title">⚠ Avisos (' + shown.length + ')</h3></div><ul>' + shown.map(function (w) {
         return '<li><strong>' + esc(w.name) + '</strong> · ' + esc(w.text) + '</li>';
-      }).join('') + '</ul></div>' : '') +
+      }).join('') + '</ul></div>' : '') + sheetChangesCard(r) +
       '<div class="card"><div class="card-header"><h3 class="card-title">Escala de ' + r.label + '</h3></div>' + monthTable(entries, warn, r, canManage) + '</div></div>';
   }
 
@@ -538,7 +610,8 @@
   }
 
   // Importação: confirma a correspondência entre os nomes do Excel e as pessoas da app antes de gravar.
-  function openImportModal(parsed) {
+  // Com «link», a escala passa a acompanhar essa folha.
+  function openImportModal(parsed, link) {
     var key = parsed.year + '-' + D.pad2(parsed.month);
     var names = {};
     parsed.rows.forEach(function (x) {
@@ -563,7 +636,7 @@
       }).join('') + '</tbody></table></div><div id="imp-warn"></div>',
       'Importar', async function () {
         var unit = readUnit(root);
-        await App.Store.importDutyMonth(key, rows(), unit);
+        await App.Store.importDutyMonth(key, rows(), unit, link);
         ui.month = key;
         if (pickedUnits().length && pickedUnits().indexOf(unit) < 0) toggleUnit(unit);
         App.Modals.closeModal();
@@ -579,7 +652,7 @@
     function preview() {
       var unit = readUnit(root);
       var previous = unit ? unitCount(unit, key) : 0;
-      root.querySelector('#imp-prev').innerHTML = previous ? '<div class="banner banner-warning"><div>Substitui a escala da ' + unit + ' já registada neste mês (' + previous + ' turnos), incluindo o que tenha sido alterado à mão na app. As trocas registadas mantêm-se.</div></div>' : '';
+      root.querySelector('#imp-prev').innerHTML = previous ? '<div class="banner banner-warning"><div>Substitui a escala da ' + unit + ' já registada neste mês (' + previous + ' turnos), incluindo o que tenha sido alterado à mão na app. As trocas registadas mantêm-se.' + (!link && linkOf(unit, key) ? ' <strong>Esta UI deixa de acompanhar a folha do Google.</strong>' : '') + '</div></div>' : '';
       var from = key + '-01';
       var to = key + '-' + D.pad2(new Date(Date.UTC(parsed.year, parsed.month, 0)).getUTCDate());
       var fresh = rows().map(function (x) { return { id: '', service: 'interna', unit: unit, date: x.date, shift: x.shift, slot: x.slot, memberId: x.memberId, personName: x.personName }; });
@@ -615,9 +688,10 @@
   function openLinkModal() {
     var root = openForm('Importar de uma Ligação do Google Drive',
       '<div class="form-field"><label for="lk-url">Ligação da folha</label><input type="url" id="lk-url" class="input" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off"></div>' +
-      '<div class="banner banner-info"><div>No Google Drive, a folha tem de estar partilhada com <strong>Qualquer pessoa com o link</strong>. Enquanto estiver, quem tiver a ligação consegue ler os nomes e os turnos. Depois de importar, pode voltar a restringir o acesso.</div></div>',
+      '<div class="banner banner-info"><div>No Google Drive, a folha tem de estar partilhada com <strong>Qualquer pessoa com o link</strong>. Enquanto estiver, quem tiver a ligação consegue ler os nomes e os turnos.' + (App.Store.getState().mode === 'cloud' ? ' A app passa a acompanhar a folha: as alterações que nela fizer entram na escala quando alguém abre a app ou carrega em <strong>Atualizar agora</strong>. Se restringir o acesso, a escala fica como estava.' : '') + '</div></div>',
       'Continuar', async function () {
-        openImportModal(await App.Duty.parseWorkbook(await App.Duty.fetchSheet(root.querySelector('#lk-url').value)));
+        var link = root.querySelector('#lk-url').value;
+        openImportModal(await App.Duty.parseWorkbook(await App.Duty.fetchSheet(link)), App.Duty.sheetUrl(link));
       });
     root.querySelector('#lk-url').addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter') { ev.preventDefault(); root.querySelector('#duty-save').click(); }
@@ -678,6 +752,17 @@
     container.querySelectorAll('[data-duty-unit]').forEach(function (b) { b.addEventListener('click', function () { toggleUnit(b.getAttribute('data-duty-unit')); redraw(); }); });
     layout(container);
     click('#duty-teams', openTeamsModal);
+    click('#duty-refresh', async function () {
+      q('#duty-refresh').disabled = true;
+      try {
+        var res = await App.Store.refreshDutySheets(true);
+        App.UI.toast(res.changed ? 'Escalas atualizadas: ' + res.changed + (res.changed === 1 ? ' turno alterado.' : ' turnos alterados.')
+          : res.failed ? 'Não foi possível ler ' + (res.failed === 1 ? 'uma das folhas' : res.failed + ' folhas') + '. A escala mantém-se como estava.' : 'As escalas estão atualizadas.', res.failed ? 'warning' : 'success');
+      } catch (err) { App.UI.toast(err.message, 'error'); }
+      if (q('#duty-refresh')) q('#duty-refresh').disabled = false;
+    });
+    container.querySelectorAll('[data-duty-name]').forEach(function (b) { b.addEventListener('click', function () { openNameModal(b.getAttribute('data-duty-name')); }); });
+    App.Store.autoRefreshDutySheets();
     click('#duty-link', openLinkModal);
     click('#duty-new-swap', function () { openSwapModal(null); });
     click('#duty-new-extra', function () { openExtraModal(null); });
@@ -741,5 +826,5 @@
     }).join('') + '</div></div>';
   }
 
-  App.Views.Escalas = { showMonth: function (key, tab) { ui.month = key; if (tab) ui.tab = tab; }, render: render, bind: bind, dayCard: dayCard, renderTeams: renderTeams, openImportModal: openImportModal };
+  App.Views.Escalas = { showMonth: function (key, tab) { ui.month = key; if (tab) ui.tab = tab; }, render: render, bind: bind, dayCard: dayCard, unknownNames: unknownNames, renderTeams: renderTeams, openImportModal: openImportModal };
 })(typeof window !== 'undefined' ? window : this);

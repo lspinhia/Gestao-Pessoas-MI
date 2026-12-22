@@ -3408,6 +3408,11 @@ button.duty-chip:hover, button.duty-chip:focus-visible { border-color: var(--bor
 .duty-team { font-size: 11px; font-weight: 700; color: var(--text-light); white-space: nowrap; }
 .duty-none { color: var(--text-light); }
 .duty-legend { margin: 8px 0 0; font-size: 12px; color: var(--text-light); }
+.duty-legend.duty-links { margin: 0; }
+.duty-names { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.duty-chip.duty-unknown { border: 1px dashed var(--warning); }
+.duty-sheet summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.duty-sheet .table-wrap { margin-top: 10px; max-height: 300px; overflow: auto; }
 .duty-warnings { border-left: 4px solid var(--danger); }
 .duty-warnings ul { margin: 0; padding-left: 18px; max-height: 190px; overflow: auto; font-size: 13px; }
 .duty-day { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; font-size: 13px; }
