@@ -251,6 +251,8 @@
       ) : '') +
       '  <div class="form-field full"><label for="abs-notes">Observações</label><textarea id="abs-notes" class="textarea" placeholder="Notas opcionais..."' + dis + '>' + App.escapeHtml(notesVal) + '</textarea></div>' +
       '</form>' +
+      (existing && existing.change ? '<div class="banner banner-warning"><div><strong>' + App.escapeHtml(App.Vacations.changeText(existing)) + '.</strong>' + (existing.change.note ? ' Motivo: ' + App.escapeHtml(existing.change.note) : '') +
+        (App.Store.Permissions.canDecideChange(existing) ? '<div style="margin-top:8px;display:flex;gap:8px;"><button type="button" class="btn btn-success btn-xs" id="abs-change-ok">Aceitar</button><button type="button" class="btn btn-danger btn-xs" id="abs-change-no">Recusar</button></div>' : '') + '</div></div>' : '') +
       '<div id="abs-preview-box" class="stack-md"></div>'
     );
 
@@ -262,6 +264,9 @@
     }
 
     var rightBtns = ['<button type="button" class="btn btn-secondary" id="abs-cancel">Fechar</button>'];
+    if (existing && App.Store.Permissions.canRequestChange(existing)) {
+      rightBtns.push('<button type="button" class="btn btn-primary" id="abs-request-change">' + (existing.change ? 'Ver o meu pedido' : 'Pedir cancelamento ou alteração') + '</button>');
+    }
     if (canEdit) {
       var saveLabel = isNew && App.isMemberRole(user.role) ? 'Submeter Pedido' : 'Guardar';
       rightBtns.push('<button type="button" class="btn btn-primary" id="abs-save">' + saveLabel + '</button>');
@@ -287,12 +292,15 @@
 
       var customHolidays = App.Store.getState().settings.customHolidays || [];
       var calc = D.calculateAbsenceDays({ startDate: sDate, endDate: eDate, period: per }, customHolidays);
-      var vac = App.Store.getMemberVacationBalance(mId, Number(sDate.slice(0, 4)));
-
       var vacInfo = '';
+      var overHtml = '';
       if (reas === 'Férias') {
-        var after = vac.remainingDays - calc.workingDays;
-        vacInfo = '<br><strong>Férias (' + vac.year + '):</strong> Disponíveis agora: ' + D.formatNumberPT(vac.remainingDays) + 'd · Após este pedido: <strong>' + D.formatNumberPT(after) + 'd</strong>';
+        // O saldo é calculado como ficaria com este registo, ano a ano (v2.22.0): editar não conta os dias duas vezes.
+        for (var vy = Number(sDate.slice(0, 4)); vy <= Number(eDate.slice(0, 4)); vy++) {
+          var vac = App.Store.getMemberVacationBalance(mId, vy, { id: existing ? existing.id : 'tmp-preview', memberId: mId, startDate: sDate, endDate: eDate, period: per, reason: reas, status: 'aprovada' });
+          vacInfo += '<br><strong>Férias (' + vy + '):</strong> ' + D.formatNumberPT(vac.quota) + ' dias (' + D.formatNumberPT(vac.baseDays) + ' do ano e ' + D.formatNumberPT(vac.carriedDays) + ' de anos anteriores) · Disponíveis com este registo: <strong>' + D.formatNumberPT(vac.remainingDays) + 'd</strong>';
+          if (vac.excessDays > 0) overHtml += '<div class="banner banner-danger"><div><strong>⚠ Excede o saldo de férias de ' + vy + ' em ' + D.formatNumberPT(vac.excessDays) + ' dia(s).</strong> Pode gravar na mesma: o excesso fica assinalado nos calendários, mapas e tabelas.</div></div>';
+        }
       }
 
       var simAlerts = App.Store.simulateAbsenceAlerts({
@@ -319,7 +327,7 @@
         '<div class="banner banner-info"><div>' +
         '<strong>Duração calculada:</strong> ' + D.formatNumberPT(calc.workingDays) + ' dia(s) útil(eis) (' + D.formatNumberPT(calc.calendarDays) + ' de calendário, excluindo fins-de-semana e feriados PT).' +
         vacInfo +
-        '</div></div>' + alertHtml
+        '</div></div>' + overHtml + alertHtml
       );
     }
 
@@ -330,6 +338,20 @@
     updatePreview();
 
     root.querySelector('#abs-cancel').addEventListener('click', closeModal);
+
+    var chgBtn = root.querySelector('#abs-request-change');
+    if (chgBtn) chgBtn.addEventListener('click', function () { App.Vacations.openChangeModal(existing.id); });
+    [['#abs-change-ok', true], ['#abs-change-no', false]].forEach(function (x) {
+      var btn = root.querySelector(x[0]);
+      if (!btn) return;
+      onSave(btn, async function () {
+        try {
+          if (await App.Vacations.decideChange(existing.id, x[1])) closeModal();
+        } catch (err) {
+          App.UI.toast(err.message, 'error');
+        }
+      });
+    });
 
     var saveBtn = root.querySelector('#abs-save');
     if (saveBtn) {
@@ -685,7 +707,7 @@
       '  <div class="form-field full" id="mem-curricular-year-wrap"><label for="mem-curricular-year">Ano Curricular / UC</label><input type="text" id="mem-curricular-year" class="input" list="mem-student-year-list" value="' + App.escapeHtml(currentStudentYear) + '" placeholder="Ex.: 6.º Ano"></div>' +
       '  <div class="form-field full team-only"><label for="mem-specialty">Especialidade (Ordem dos Médicos)</label><select id="mem-specialty" class="input-select">' + specOpts + '</select></div>' +
       '  <div class="form-field"><label for="mem-role"><span class="tip-label" data-tooltip="Define o âmbito de permissões: Administrador (todo o Serviço), Coordenador de Área (a sua área), Gestor de Sector (gere a enfermaria), Membro Plus (vê os nomes da enfermaria), Membro Clássico (dados próprios + números), Consulta (leitura) ou Sem Acesso (bloqueado).">Perfil de Acesso</span></label><select id="mem-role" class="input-select">' + roleOpts + '</select></div>' +
-      '  <div class="form-field team-only"><label for="mem-quota"><span class="tip-label" data-tooltip="Número máximo anual de dias úteis de férias atribuídos ao elemento (predefinição: 22; Alunos: 0).">Plafond Anual Férias (dias)</span></label><input type="number" id="mem-quota" class="input" min="0" max="60" value="' + Number(m.vacationQuota != null ? m.vacationQuota : 22) + '"></div>' +
+      '  <div class="form-field team-only"><label for="mem-quota"><span class="tip-label" data-tooltip="Dias úteis de férias habituais por ano (predefinição: 22; Alunos: 0). Valem nos anos sem um número próprio; para definir os dias de um ano, use Aprovações › Férias por Ano.">Plafond Anual Férias (dias)</span></label><input type="number" id="mem-quota" class="input" min="0" max="60" value="' + Number(m.vacationQuota != null ? m.vacationQuota : 22) + '"></div>' +
       '  <div class="form-field team-only"><label for="mem-stay-start"><span class="tip-label" data-tooltip="Para colocações temporárias (ex.: internos em estágio). Deixar vazio se elemento permanente.">Permanência — Data Início</span></label><input type="date" id="mem-stay-start" class="input" value="' + App.escapeHtml(m.stayStartDate || '') + '"></div>' +
       '  <div class="form-field team-only"><label for="mem-stay-end"><span class="tip-label" data-tooltip="Último dia da colocação temporária na equipa. Deixar vazio se permanente.">Permanência — Data Fim</span></label><input type="date" id="mem-stay-end" class="input" value="' + App.escapeHtml(m.stayEndDate || '') + '"></div>' +
       '  <div class="form-field full team-only"><small style="color:var(--text-light);">Deixe as datas de permanência vazias para elementos permanentes; preencha apenas para colocações temporárias no sector.</small></div>' +
@@ -2331,6 +2353,8 @@
     isDialogOpen: isDialogOpen,
     openConfirmModal: openConfirmModal,
     openPromptModal: openPromptModal,
+    openModalHtml: openModalHtml,
+    onSave: onSave,
     openAbsenceModal: openAbsenceModal,
     openMemberModal: openMemberModal,
     openInternModal: openInternModal,

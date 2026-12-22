@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.21.0',
+    APP_VERSION: '2.22.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-22',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -285,6 +285,25 @@
 
   // Tamanho mínimo das palavras-passe novas (v2.21.0; as existentes continuam válidas).
   App.MIN_PASSWORD = 10;
+
+  // Estado de uma ausência para mostrar ao utilizador (v2.22.0): distingue as canceladas e as que têm um pedido por decidir.
+  App.absenceStatus = function (absence) {
+    var st = App.CONFIG.STATUSES;
+    if (absence.status === 'rejeitada' && absence.cancelledAt) return { id: 'rejeitada', label: 'Cancelada' };
+    if (absence.status === 'aprovada' && absence.change) {
+      return { id: 'aprovada', label: absence.change.type === 'cancelar' ? 'Aprovada (cancelamento pedido)' : 'Aprovada (alteração pedida)' };
+    }
+    return st[absence.status] || st.pendente;
+  };
+
+  // Marca das férias que excedem o saldo (v2.22.0). Com «iso», só se esse dia estiver em excesso; sem «text», um símbolo em HTML.
+  App.overMark = function (absence, iso, text) {
+    if (!App.Store.isOverBalance(absence, iso)) return '';
+    return text !== undefined ? text : '<span class="over-mark" aria-label="Excede o saldo de férias">⚠</span>';
+  };
+  App.absenceClass = function (absence, iso, from, to) {
+    return (absence.status === 'pendente' ? ' pending' : '') + (App.Store.isOverBalance(absence, iso, from, to) ? ' over' : '');
+  };
 
   App.isMemberRole = function (role) {
     return role === 'membro' || role === 'membro_plus';

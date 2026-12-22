@@ -167,7 +167,7 @@
       var rows = myAbsences.map(function (a) {
         var rMeta = App.getReasonMeta(a.reason);
         var pMeta = App.CONFIG.PERIODS[a.period] || App.CONFIG.PERIODS.full;
-        var sMeta = App.CONFIG.STATUSES[a.status] || App.CONFIG.STATUSES.pendente;
+        var sMeta = App.absenceStatus(a);
         var calc = D.calculateAbsenceDays(a, customHolidays);
         var canEdit = App.Store.Permissions.canEditAbsence(a);
         return (
@@ -178,7 +178,8 @@
           '<td class="num">' + D.formatNumberPT(calc.workingDays) + 'd</td>' +
           '<td><span class="badge badge-status-' + App.escapeHtml(a.status) + '">' + App.escapeHtml(sMeta.label) + '</span></td>' +
           '<td>' + App.escapeHtml(a.decisionNote || a.notes || '—') + '</td>' +
-          '<td>' + (canEdit ? '<button type="button" class="btn btn-secondary btn-xs" data-open-absence="' + App.escapeHtml(a.id) + '">Editar / Cancelar</button>' : '—') + '</td>' +
+          '<td>' + (canEdit ? '<button type="button" class="btn btn-secondary btn-xs" data-open-absence="' + App.escapeHtml(a.id) + '">Editar / Cancelar</button>'
+            : (App.Store.Permissions.canRequestChange(a) ? '<button type="button" class="btn btn-secondary btn-xs" data-request-change="' + App.escapeHtml(a.id) + '">' + (a.change ? 'Ver o meu pedido' : 'Pedir cancelamento ou alteração') + '</button>' : '—')) + '</td>' +
           '</tr>'
         );
       }).join('');
@@ -186,10 +187,10 @@
       return (
         '<div class="stack-md">' +
         '  <div class="grid-4">' +
-        '    <div class="kpi-card"><div class="kpi-label">Plafond Férias (' + year + ')</div><div class="kpi-value">' + vac.quota + 'd</div></div>' +
+        '    <div class="kpi-card"><div class="kpi-label">Dias de Férias (' + year + ')</div><div class="kpi-value">' + D.formatNumberPT(vac.quota) + 'd</div><button type="button" class="btn btn-secondary btn-xs" data-vacation-days="' + App.escapeHtml(user.id) + '">Preencher os meus dias</button></div>' +
         '    <div class="kpi-card"><div class="kpi-label">Férias Aprovadas</div><div class="kpi-value">' + D.formatNumberPT(vac.usedDays) + 'd</div></div>' +
         '    <div class="kpi-card"><div class="kpi-label">Férias Pendentes</div><div class="kpi-value">' + D.formatNumberPT(vac.pendingDays) + 'd</div></div>' +
-        '    <div class="kpi-card"><div class="kpi-label">Disponível</div><div class="kpi-value" style="color:#0f766e;">' + D.formatNumberPT(vac.remainingDays) + 'd</div></div>' +
+        '    <div class="kpi-card"><div class="kpi-label">Disponível</div><div class="kpi-value" style="color:#0f766e;">' + D.formatNumberPT(vac.remainingDays) + 'd</div>' + App.Vacations.overBadge(vac) + '</div>' +
         '  </div>' +
         '  <div class="card">' +
         '    <div class="card-header"><h3 class="card-title">Os Meus Pedidos de Ausência</h3><button type="button" class="btn btn-primary btn-sm" id="btn-member-new-abs">Novo Pedido</button></div>' +
@@ -239,7 +240,7 @@
         '  <div style="font-size:13px;color:var(--text-muted);">' +
         '    <strong>Período:</strong> ' + D.formatDatePT(a.startDate) + ' a ' + D.formatDatePT(a.endDate) + ' (' + App.escapeHtml(pMeta.label) + ') · ' +
         '    <strong>' + D.formatNumberPT(calc.workingDays) + ' dias úteis</strong> · ' +
-        '    Saldo Férias: ' + D.formatNumberPT(vac.remainingDays) + 'd disponíveis' +
+        '    Saldo Férias: ' + D.formatNumberPT(vac.remainingDays) + 'd disponíveis ' + (App.Store.isOverBalance(a) ? App.Vacations.overBadge(vac) : '') +
         (a.notes ? '<br><strong>Nota:</strong> ' + App.escapeHtml(a.notes) : '') +
         '  </div>' +
         impactBanner +
@@ -256,7 +257,7 @@
       return true;
     }).slice(0, 12).map(function (a) {
       var m = App.Store.getMemberById(a.memberId);
-      var sMeta = App.CONFIG.STATUSES[a.status] || App.CONFIG.STATUSES.aprovada;
+      var sMeta = App.absenceStatus(a);
       return (
         '<tr>' +
         '<td>' + (m ? App.renderMemberLink(m) : '') + '</td>' +
@@ -276,7 +277,7 @@
       }).slice(0, 30);
       var auditRows = auditLogs.map(function (entry) {
         var dt = auditTime(entry);
-        var actionLabels = { criar: 'Criar', editar: 'Editar', eliminar: 'Eliminar', aprovar: 'Aprovar', rejeitar: 'Rejeitar', repor: 'Repor cópia', 'delete': 'Limpar' };
+        var actionLabels = { criar: 'Criar', editar: 'Editar', eliminar: 'Eliminar', aprovar: 'Aprovar', rejeitar: 'Rejeitar', repor: 'Repor cópia', cancelar: 'Cancelar', 'delete': 'Limpar' };
         var actionCls = entry.action === 'aprovar'
           ? 'badge-status-aprovada'
           : (entry.action === 'rejeitar' || entry.action === 'eliminar' ? 'badge-status-rejeitada' : 'badge-sector');
@@ -309,6 +310,8 @@
       (approvalsAreaHtml ? '<div class="toolbar-card no-print">' + approvalsAreaHtml + '</div>' : '') +
       '  <div class="card-header" style="margin-bottom:0;"><h3 class="card-title">Pedidos Pendentes para Aprovação (' + pending.length + ')</h3></div>' +
       (pendingCards || '<div class="banner banner-success"><div>Não existem pedidos pendentes no seu âmbito de aprovação.</div></div>') +
+      App.Vacations.renderPending(approvalMemberAllowed) +
+      App.Vacations.renderYearTable(approvalMemberAllowed) +
       '  <div class="card"><div class="card-header"><h3 class="card-title">Decisões Recentes</h3></div>' +
       '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Pessoa</th><th>Sector</th><th>Datas</th><th>Razão</th><th>Estado</th><th>Nota</th></tr></thead><tbody>' +
       (recentDecided || '<tr><td colspan="6" class="empty-state">Sem histórico recente.</td></tr>') +
@@ -464,7 +467,7 @@
         '<td>' + (m.teamMember === false ? '—' : App.escapeHtml(m.specialty || App.CONFIG.DEFAULT_SPECIALTY)) + '</td>' +
         '<td>' + (m.teamMember === false ? '—' : App.escapeHtml(stayLabel)) + '</td>' +
         '<td><span class="badge ' + App.escapeHtml(roleCls) + '">' + App.escapeHtml(roleMeta.label) + '</span></td>' +
-        (m.teamMember === false ? '<td class="num">—</td>' : '<td class="num">' + D.formatNumberPT(vac.usedDays) + ' / ' + vac.quota + 'd<br><small style="color:var(--primary);">Disp.: ' + D.formatNumberPT(vac.remainingDays) + 'd</small></td>') +
+        (m.teamMember === false ? '<td class="num">—</td>' : '<td class="num">' + D.formatNumberPT(vac.usedDays) + ' / ' + D.formatNumberPT(vac.quota) + 'd<br><small style="color:var(--primary);">Disp.: ' + D.formatNumberPT(vac.remainingDays) + 'd</small>' + (vac.excessDays > 0 ? '<br>' + App.Vacations.overBadge(vac) : '') + '</td>') +
         '<td>' + (m.active === false ? '<span class="badge badge-status-rejeitada">Inativo</span>' : '<span class="badge badge-status-aprovada">Ativo</span>') + '</td>' +
         (canManage ? (!App.Store.Permissions.canManageMember(m) && m.id !== user.id
           ? '<td style="white-space:nowrap;"><small style="color:var(--text-light);" data-tooltip="Pessoa de outra área ou com perfil de gestão: só para consulta.">Só consulta</small></td>'
@@ -886,7 +889,7 @@
       { id: 'aparencia', label: 'Aparência' },
       { id: 'cobertura', label: 'Regras de Cobertura' },
       orgHtml ? { id: 'organizacao', label: 'Áreas e Enfermarias' } : null,
-      { id: 'feriados', label: 'Feriados' },
+      { id: 'feriados', label: 'Feriados e Férias' },
       { id: 'dados', label: 'Cloud e Cópias de Segurança' },
       checkHtml ? { id: 'verificacao', label: 'Verificação de Colocações' + (lastCheckCount ? ' (' + lastCheckCount + ')' : '') } : null
     ].filter(Boolean);
@@ -966,6 +969,7 @@
       otherYearsHtml +
       '      <div class="table-wrap" style="max-height:280px;overflow-y:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Feriado</th><th>Tipo</th><th>Ação</th></tr></thead><tbody>' + holidayRowsHtml + '</tbody></table></div>' +
       '    </div>' +
+      vacationSettingsHtml() +
       '</section>' +
       pane('dados') +
       '    <div class="card">' +
@@ -1091,6 +1095,20 @@
     if (!d || isNaN(d.getTime())) return 'ainda não realizada neste dispositivo';
     function p(n) { return n < 10 ? '0' + n : String(n); }
     return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' às ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  // Férias que passam de um ano para o seguinte (só Administradores; v2.22.0).
+  function vacationSettingsHtml() {
+    if (!App.Store.Permissions.isAdmin()) return '';
+    var v = App.Store.getVacationSettings();
+    var limit = v.limit ? v.limit.split('-') : ['04', '30'];
+    return '<div class="card" id="vacation-settings"><div class="card-header"><h3 class="card-title">Férias que Transitam de Ano</h3></div>' +
+      '<div class="form-grid">' +
+      '  <div class="form-field"><label for="set-vac-mode">Prazo para gozar os dias de anos anteriores</label><select id="set-vac-mode" class="input-select"><option value="">Sem limite de tempo</option><option value="date"' + (v.limit ? ' selected' : '') + '>Até uma data de cada ano</option></select></div>' +
+      '  <div class="form-field" id="set-vac-date-wrap"' + (v.limit ? '' : ' style="display:none;"') + '><label for="set-vac-day">Dia e mês</label><div style="display:flex;gap:8px;"><input type="number" id="set-vac-day" class="input" min="1" max="31" value="' + Number(limit[1]) + '" style="width:80px;">' +
+      '    <select id="set-vac-month" class="input-select" aria-label="Mês">' + D.MONTH_NAMES.map(function (n, i) { return '<option value="' + D.pad2(i + 1) + '"' + (Number(limit[0]) === i + 1 ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></div></div>' +
+      '  <div class="form-field"><label for="set-vac-start"><span class="tip-label" data-tooltip="Os dias por gozar deste ano e dos seguintes passam automaticamente para o ano seguinte. Escolha o primeiro ano com todas as férias registadas na app. Os dias de anos anteriores a este preenchem-se à mão, em cada pessoa.">Primeiro ano com contagem automática</span></label><input type="number" id="set-vac-start" class="input" min="2020" max="2100" value="' + v.startYear + '" style="width:110px;"></div>' +
+      '</div><div style="margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" id="btn-save-vacation">Guardar</button></div></div>';
   }
 
   // Segurança, notificações e registo de auditoria (só Administradores; v2.18.0).
@@ -1330,6 +1348,7 @@
   }
 
   function bindApprovals(container, rerender) {
+    App.Vacations.bind(container, rerender);
     App.AreaFilter.bind(container, approvalsAreaFilter, 'apr', function () {
       if (typeof rerender === 'function') rerender();
     });
@@ -1441,7 +1460,7 @@
       expCsv.addEventListener('click', function () {
         var year = D.parseISO(D.todayISO()).getFullYear();
         var members = getFilteredTeamMembers(teamFilters);
-        var headers = ['Título', 'Nome', 'Email', 'Sector', 'Categoria', 'Nº Mecanográfico', 'Nº OM', 'Faculdade Origem', 'Ano Curricular', 'Nº Aluno', 'Especialidade', 'Função', 'Permanência Início', 'Permanência Fim', 'Plafond Férias', 'Gozadas', 'Disponíveis', 'Estado'];
+        var headers = ['Título', 'Nome', 'Email', 'Sector', 'Categoria', 'Nº Mecanográfico', 'Nº OM', 'Faculdade Origem', 'Ano Curricular', 'Nº Aluno', 'Especialidade', 'Função', 'Permanência Início', 'Permanência Fim', 'Dias de Férias', 'Gozadas', 'Disponíveis', 'Excesso', 'Estado'];
         var rows = members.map(function (m) {
           var roleMeta = App.CONFIG.ROLES[m.role] || App.CONFIG.ROLES.membro;
           var vac = App.Store.getMemberVacationBalance(m.id, year);
@@ -1465,6 +1484,7 @@
             vac.quota,
             D.formatNumberPT(vac.usedDays),
             D.formatNumberPT(vac.remainingDays),
+            D.formatNumberPT(vac.excessDays),
             m.active === false ? 'Inativo' : 'Ativo'
           ];
         });
@@ -1771,6 +1791,27 @@
         await App.Cloud.signOut();
         App.Store.deactivateCloud();
         App.UI.toast('Sessão terminada. Voltou ao Modo Local.', 'info');
+      });
+    }
+
+    var saveVac = container.querySelector('#btn-save-vacation');
+    if (saveVac) {
+      var vacMode = container.querySelector('#set-vac-mode');
+      vacMode.addEventListener('change', function () { container.querySelector('#set-vac-date-wrap').style.display = vacMode.value ? '' : 'none'; });
+      saveVac.addEventListener('click', async function () {
+        var day = Number(container.querySelector('#set-vac-day').value);
+        var month = container.querySelector('#set-vac-month').value;
+        var start = Number(container.querySelector('#set-vac-start').value);
+        if (!(start >= 2020 && start <= 2100) || (vacMode.value && !(day >= 1 && day <= D.daysInMonth(2027, Number(month) - 1)))) {
+          App.UI.toast('Confirme o dia, o mês e o ano.', 'warning');
+          return;
+        }
+        try {
+          await App.Store.updateSettings({ vacationCarryLimit: vacMode.value ? month + '-' + D.pad2(day) : null, vacationStartYear: start });
+          App.UI.toast('Definições de férias guardadas.', 'success');
+        } catch (err) {
+          App.UI.toast('Não foi possível guardar: ' + (err && err.message ? err.message : err), 'error', 8000);
+        }
       });
     }
 

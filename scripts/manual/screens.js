@@ -150,6 +150,11 @@ async function main() {
   await shot('servico-cobertura', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
   await go('aprovacoes');
   await shot('aprovacoes', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  // Dias de férias por ano (v2.22.0)
+  await page.locator('[data-vacation-days]').nth(2).click();
+  await page.waitForTimeout(500);
+  await shot('ferias-ano', { selector: '#modal-root .modal-card' });
+  await page.locator('#vac-close').click();
   await go('analises');
   await shot('analises', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
   await go('internos');

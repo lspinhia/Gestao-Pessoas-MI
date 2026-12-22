@@ -363,7 +363,7 @@
         safePdfText(m.sector),
         safePdfText(App.getCategoryMeta(m.category).short)
       ].concat(mCounts.map(function (v) { return v > 0 ? D.formatNumberPT(v) : '-'; }))
-        .concat([D.formatNumberPT(mTotal), D.formatNumberPT(vac.usedDays) + '/' + vac.quota]);
+        .concat([D.formatNumberPT(mTotal), D.formatNumberPT(vac.usedDays) + '/' + D.formatNumberPT(vac.quota) + (vac.excessDays > 0 ? ' (!)' : '')]);
     });
 
     var colSt = { 0: { halign: 'left', cellWidth: 46, fontStyle: 'bold' }, 1: { halign: 'center', cellWidth: 16 }, 2: { halign: 'center', cellWidth: 13 } };
@@ -494,7 +494,7 @@
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(6);
         doc.setTextColor(30, 41, 59);
-        var txt = App.formatMemberName(mem) + ' - ' + rMeta.label.slice(0, 8) + (pMeta.short ? ' (' + pMeta.short + ')' : '') + (ab.status === 'pendente' ? ' (P)' : '');
+        var txt = App.formatMemberName(mem) + ' - ' + rMeta.label.slice(0, 8) + (pMeta.short ? ' (' + pMeta.short + ')' : '') + (ab.status === 'pendente' ? ' (P)' : '') + App.overMark(ab, iso, ' (!)');
         doc.text(safePdfText(txt).slice(0, 28), x + 3.5, lineY);
         lineY += 3.3;
       });
@@ -518,7 +518,7 @@
       var rows = monthAbsList.map(function (a) {
         var m = App.Store.getMemberById(a.memberId);
         var pMeta = App.CONFIG.PERIODS[a.period] || App.CONFIG.PERIODS.full;
-        var sMeta = App.CONFIG.STATUSES[a.status] || App.CONFIG.STATUSES.pendente;
+        var sMeta = App.absenceStatus(a);
         var calc = D.calculateAbsenceDays(a, customHolidays);
         return [
           D.formatDatePT(a.startDate),
@@ -529,7 +529,7 @@
           safePdfText(a.reason),
           safePdfText(pMeta.label),
           D.formatNumberPT(calc.workingDays),
-          safePdfText(sMeta.label),
+          safePdfText(sMeta.label + App.overMark(a, null, ' (excede o saldo)')),
           safePdfText(a.notes || '-')
         ];
       });
@@ -780,7 +780,7 @@
             var ab = mAbs[0];
             var rMeta = App.getReasonMeta(ab.reason);
             var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
-            var txt = ab.status === 'pendente' ? '(P)' : (pMeta.short || rMeta.label.slice(0, 1).toUpperCase());
+            var txt = (ab.status === 'pendente' ? '(P)' : (pMeta.short || rMeta.label.slice(0, 1).toUpperCase())) + App.overMark(ab, iso, '!');
             rowCells.push(safePdfText(txt));
             rowMetaCells.push({ bgRgb: hexToRgb(rMeta.bg), textRgb: hexToRgb(rMeta.text) });
           } else {
@@ -988,7 +988,7 @@
             if (mAbs.length > 0) {
               row.push(safePdfText(mAbs.map(function (ab) {
                 var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
-                return ab.reason + (pMeta.short ? ' (' + pMeta.short + ')' : '') + (ab.status === 'pendente' ? ' (P)' : '');
+                return ab.reason + (pMeta.short ? ' (' + pMeta.short + ')' : '') + (ab.status === 'pendente' ? ' (P)' : '') + App.overMark(ab, dayIso, ' (!)');
               }).join('\n')));
             } else {
               row.push(sn.isWorkingDay ? 'Presente' : '-');
@@ -1178,14 +1178,14 @@
       (snap.absentByCategory[cat.id] || []).forEach(function (it) {
         it.absences.forEach(function (ab) {
           var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
-          var sMeta = App.CONFIG.STATUSES[ab.status] || App.CONFIG.STATUSES.pendente;
+          var sMeta = App.absenceStatus(ab);
           absRows.push([
             safePdfText(cat.label),
             safePdfText(App.formatMemberName(it.member)),
             safePdfText(it.member.sector),
             safePdfText(ab.reason),
             safePdfText(pMeta.label),
-            safePdfText(sMeta.label),
+            safePdfText(sMeta.label + App.overMark(ab, null, ' (excede o saldo)')),
             safePdfText(ab.notes || '-')
           ]);
         });
@@ -1231,7 +1231,7 @@
     var body = records.map(function (it) {
       totalDays += it.calc.workingDays;
       var pMeta = App.CONFIG.PERIODS[it.absence.period] || App.CONFIG.PERIODS.full;
-      var sMeta = App.CONFIG.STATUSES[it.absence.status] || App.CONFIG.STATUSES.pendente;
+      var sMeta = App.absenceStatus(it.absence);
       return [
         D.formatDatePT(it.absence.startDate),
         D.formatDatePT(it.absence.endDate),
@@ -1241,7 +1241,7 @@
         safePdfText(it.absence.reason),
         safePdfText(pMeta.label),
         D.formatNumberPT(it.calc.workingDays),
-        safePdfText(sMeta.label)
+        safePdfText(sMeta.label + App.overMark(it.absence, null, ' (excede o saldo)'))
       ].concat(withNotes ? [safePdfText(it.absence.notes || '-')] : []);
     });
     body.push(['TOTAL', records.length + ' registo(s)', '', '', '', '', '', D.formatNumberPT(totalDays), ''].concat(withNotes ? [''] : []));
@@ -1469,7 +1469,7 @@
         safePdfText(m.specialty || App.CONFIG.DEFAULT_SPECIALTY),
         safePdfText(roleMeta.label),
         safePdfText(stay),
-        D.formatNumberPT(vac.usedDays) + ' / ' + vac.quota + ' (Disp: ' + D.formatNumberPT(vac.remainingDays) + 'd)',
+        D.formatNumberPT(vac.usedDays) + ' / ' + D.formatNumberPT(vac.quota) + ' (Disp: ' + D.formatNumberPT(vac.remainingDays) + 'd)' + (vac.excessDays > 0 ? ' Excede: ' + D.formatNumberPT(vac.excessDays) + 'd' : ''),
         m.active === false ? 'Inativo' : 'Ativo'
       ];
     });
@@ -1536,7 +1536,7 @@
         safePdfText(m.originService || '-'),
         safePdfText(tutor ? App.formatMemberName(tutor) : '-'),
         safePdfText(stay),
-        D.formatNumberPT(vac.usedDays) + '/' + vac.quota + ' (Disp: ' + D.formatNumberPT(vac.remainingDays) + 'd)'
+        D.formatNumberPT(vac.usedDays) + '/' + D.formatNumberPT(vac.quota) + ' (Disp: ' + D.formatNumberPT(vac.remainingDays) + 'd)' + (vac.excessDays > 0 ? ' Excede: ' + D.formatNumberPT(vac.excessDays) + 'd' : '')
       ];
     });
     doc.autoTable(Object.assign(baseTableOptions(y), {

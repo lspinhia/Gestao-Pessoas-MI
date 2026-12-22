@@ -218,7 +218,7 @@
     var m = App.Store.getMemberById(a.memberId);
     var rMeta = App.getReasonMeta(a.reason);
     var pMeta = App.CONFIG.PERIODS[a.period] || App.CONFIG.PERIODS.full;
-    var sMeta = App.CONFIG.STATUSES[a.status] || App.CONFIG.STATUSES.pendente;
+    var sMeta = App.absenceStatus(a);
     var calc = D.calculateAbsenceDays(a, (st.settings && st.settings.customHolidays) || []);
     var dates = a.startDate === a.endDate
       ? D.formatDatePT(a.startDate)
@@ -232,6 +232,8 @@
       ['Turno', pMeta.label],
       ['Estado', sMeta.label]
     ];
+    if (App.Store.isOverBalance(a)) rows.push(['Saldo', '⚠ Excede os dias de férias disponíveis']);
+    if (a.change) rows.push(['Pedido', App.Vacations.changeText(a)]);
     if (showNotes) rows.push(['Nota', a.notes.length > 160 ? a.notes.slice(0, 157) + '…' : a.notes]);
     return '<div class="rt-title"><span class="dot" style="background:' + esc(rMeta.color) + ';"></span>' + esc(rMeta.label) +
       (a.status === 'pendente' ? ' <span class="rt-pending">pendente</span>' : '') + '</div>' +

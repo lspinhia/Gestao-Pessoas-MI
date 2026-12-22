@@ -387,12 +387,12 @@
       pair('Sectores', secLevel) + pair('Categorias', catLevel) + '</span>';
   }
 
-  function renderBadgesForAbsence(absence, member) {
+  function renderBadgesForAbsence(absence, member, iso) {
     var rMeta = App.getReasonMeta(absence.reason);
     var pMeta = App.CONFIG.PERIODS[absence.period] || App.CONFIG.PERIODS.full;
-    var sMeta = App.CONFIG.STATUSES[absence.status] || App.CONFIG.STATUSES.pendente;
+    var sMeta = App.absenceStatus(absence);
     var shortPeriod = pMeta.short ? ' (' + pMeta.short + ')' : '';
-    var pendingCls = absence.status === 'pendente' ? ' pending' : '';
+    var pendingCls = App.absenceClass(absence, iso);
     var memberDisplay = member ? App.formatMemberName(member) : '';
     var label = memberDisplay + shortPeriod;
     return (
@@ -400,7 +400,7 @@
       'style="background:' + rMeta.bg + ';color:' + rMeta.text + ';border-color:' + rMeta.color + ';"' +
       (absTip(absence) || ' title="' + App.escapeHtml((memberDisplay ? memberDisplay + ' · ' : '') + rMeta.label + ' · ' + pMeta.label + ' · ' + sMeta.label) + '"') + '>' +
       '<span style="overflow:hidden;text-overflow:ellipsis;">' + App.escapeHtml(label) + '</span>' +
-      (absence.status === 'pendente' ? '<span style="font-size:10px;">⏳</span>' : '') +
+      (absence.status === 'pendente' ? '<span style="font-size:10px;">⏳</span>' : '') + App.overMark(absence, iso) +
       '</div>'
     );
   }
@@ -516,7 +516,7 @@
       '      <button type="button" class="btn btn-ghost btn-sm" id="flt-reset">Remover filtros</button>' +
       '    </div>' +
       '  </div>' +
-      '  <div class="legend-bar">' + legend + '<span class="legend-item">· <strong>M</strong>=Manhã · <strong>T</strong>=Tarde · ⏳=Pendente · <span class="dot" style="background:var(--danger)"></span>Alerta cobertura</span></div>' +
+      '  <div class="legend-bar">' + legend + '<span class="legend-item">· <strong>M</strong>=Manhã · <strong>T</strong>=Tarde · ⏳=Pendente · <strong class="over-mark">⚠</strong>=Excede o saldo de férias · <span class="dot" style="background:var(--danger)"></span>Alerta cobertura</span></div>' +
       '</div>'
     );
   }
@@ -567,7 +567,7 @@
           var inMonth = mAbs.filter(function (a) { return a.endDate >= mStart && a.startDate <= mEnd; });
           var chips = inMonth.map(function (ab) {
             var rMeta = App.getReasonMeta(ab.reason);
-            return '<div class="gantt-chip' + (ab.status === 'pendente' ? ' pending' : '') + '" data-absence-id="' + App.escapeHtml(ab.id) + '" style="background:' + rMeta.color + ';"' + (absTip(ab) || ' title="' + App.escapeHtml(rMeta.label + ': ' + D.formatDatePT(ab.startDate) + ' a ' + D.formatDatePT(ab.endDate)) + '"') + '></div>';
+            return '<div class="gantt-chip' + App.absenceClass(ab, null, mStart, mEnd) + '" data-absence-id="' + App.escapeHtml(ab.id) + '" style="background:' + rMeta.color + ';"' + (absTip(ab) || ' title="' + App.escapeHtml(rMeta.label + ': ' + D.formatDatePT(ab.startDate) + ' a ' + D.formatDatePT(ab.endDate)) + '"') + '></div>';
           }).join('');
           monthCells.push('<td class="gantt-month-cell"><div class="gantt-bars">' + chips + '</div></td>');
         }
@@ -679,7 +679,7 @@
       var visibleAbs = dayAbsences.slice(0, maxChips);
       var extraCount = dayAbsences.length - visibleAbs.length;
       var chipsHtml = visibleAbs.map(function (a) {
-        return renderBadgesForAbsence(a, filteredMap[a.memberId]);
+        return renderBadgesForAbsence(a, filteredMap[a.memberId], iso);
       }).join('');
 
       var holidayHtml = snap.holiday ? '<div class="holiday-tag" title="' + App.escapeHtml(snap.holiday.name) + '">🇵🇹 ' + App.escapeHtml(snap.holiday.name) + '</div>' : '';
@@ -786,16 +786,16 @@
           var ab = mAbs[0];
           var rMeta = App.getReasonMeta(ab.reason);
           var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
-          var sMeta = App.CONFIG.STATUSES[ab.status] || App.CONFIG.STATUSES.pendente;
+          var sMeta = App.absenceStatus(ab);
           var badgeTxt = ab.status === 'pendente' ? '⏳' : (pMeta.short || rMeta.label.slice(0, 1).toUpperCase());
           var tipTxt = memberDisplay + ' · ' + D.formatDatePT(iso) + ' · ' + rMeta.label + ' (' + pMeta.label + ') · ' + sMeta.label + (mAbs.length > 1 ? ' (+' + (mAbs.length - 1) + ')' : '');
           return (
             '<td class="' + tdCls.join(' ') + '">' +
-            '<span class="mp-absence-pill' + (ab.status === 'pendente' ? ' pending' : '') + '" ' +
+            '<span class="mp-absence-pill' + App.absenceClass(ab, iso) + '" ' +
             'data-absence-id="' + App.escapeHtml(ab.id) + '" ' +
             (absTip(ab) ? absTip(ab).trim() + ' ' : 'data-tooltip="' + App.escapeHtml(tipTxt) + '" ') +
             'style="background:' + rMeta.bg + ';color:' + rMeta.text + ';border-color:' + rMeta.color + ';">' +
-            App.escapeHtml(badgeTxt) +
+            App.escapeHtml(badgeTxt) + App.overMark(ab, iso, '!') +
             '</span></td>'
           );
         }
@@ -1122,9 +1122,9 @@
               var rMeta = App.getReasonMeta(ab.reason);
               var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
               return (
-                '<div class="absence-chip' + (ab.status === 'pendente' ? ' pending' : '') + '" data-absence-id="' + App.escapeHtml(ab.id) + '"' + absTip(ab) + ' ' +
+                '<div class="absence-chip' + App.absenceClass(ab, dayIso) + '" data-absence-id="' + App.escapeHtml(ab.id) + '"' + absTip(ab) + ' ' +
                 'style="background:' + rMeta.bg + ';color:' + rMeta.text + ';border-color:' + rMeta.color + ';justify-content:center;">' +
-                App.escapeHtml(rMeta.label) + (pMeta.short ? ' (' + pMeta.short + ')' : '') + (ab.status === 'pendente' ? ' ⏳' : '') +
+                App.escapeHtml(rMeta.label) + (pMeta.short ? ' (' + pMeta.short + ')' : '') + (ab.status === 'pendente' ? ' ⏳' : '') + App.overMark(ab, dayIso) +
                 '</div>'
               );
             }).join('');
@@ -1336,7 +1336,7 @@
         var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
         return (
           '<button type="button" class="badge" data-absence-id="' + App.escapeHtml(ab.id) + '"' + absTip(ab) + ' style="border:1px solid ' + rMeta.color + ';background:' + rMeta.bg + ';color:' + rMeta.text + ';cursor:pointer;">' +
-          App.escapeHtml(rMeta.label) + ' · ' + App.escapeHtml(pMeta.label) + (ab.status === 'pendente' ? ' (Pendente)' : '') +
+          App.escapeHtml(rMeta.label) + ' · ' + App.escapeHtml(pMeta.label) + (ab.status === 'pendente' ? ' (Pendente)' : '') + App.overMark(ab, ui.anchorDate, ' ⚠ Excede o saldo') +
           '</button>'
         );
       }).join(' ');
@@ -1477,7 +1477,7 @@
       var m = item.member;
       var rMeta = App.getReasonMeta(a.reason);
       var pMeta = App.CONFIG.PERIODS[a.period] || App.CONFIG.PERIODS.full;
-      var sMeta = App.CONFIG.STATUSES[a.status] || App.CONFIG.STATUSES.pendente;
+      var sMeta = App.absenceStatus(a);
       var canApprove = App.Store.Permissions.canApproveAbsence(a);
       var canEdit = App.Store.Permissions.canEditAbsence(a);
 
@@ -1491,7 +1491,7 @@
         '<td><span class="badge"' + absTip(a) + ' style="background:' + rMeta.bg + ';color:' + rMeta.text + ';">' + App.escapeHtml(rMeta.label) + '</span></td>' +
         '<td>' + App.escapeHtml(pMeta.label) + '</td>' +
         '<td class="num"><strong>' + D.formatNumberPT(item.calc.workingDays) + '</strong></td>' +
-        '<td><span class="badge badge-status-' + App.escapeHtml(a.status) + '">' + App.escapeHtml(sMeta.label) + '</span></td>' +
+        '<td><span class="badge badge-status-' + App.escapeHtml(a.status) + '">' + App.escapeHtml(sMeta.label) + '</span>' + (App.Store.isOverBalance(a) ? ' <span class="badge badge-over">⚠ Excede o saldo</span>' : '') + '</td>' +
         '<td class="no-print" style="white-space:nowrap;">' +
         '  <button type="button" class="btn btn-secondary btn-xs" data-absence-id="' + App.escapeHtml(a.id) + '">' + (canEdit ? 'Editar' : 'Ver') + '</button>' +
         (canApprove ? ' <button type="button" class="btn btn-success btn-xs" data-quick-approve="' + App.escapeHtml(a.id) + '">Aprovar</button>' : '') +
@@ -1543,11 +1543,14 @@
   function renderUpcomingAlertsPanel() {
     if (!App.Store || typeof App.Store.getUpcomingAlerts !== 'function') return '';
     var alerts = App.Store.getUpcomingAlerts({ evalDaysAhead: 30, covDaysAhead: 14 });
-    var totalCount = alerts.pendingApprovals.length + alerts.upcomingEvaluations.length + alerts.upcomingCoverageAlerts.length;
+    var vacWork = App.Store.getPendingVacationWork();
+    var nVac = vacWork.changes.length + vacWork.proposals.length;
+    var totalCount = nVac + alerts.pendingApprovals.length + alerts.upcomingEvaluations.length + alerts.upcomingCoverageAlerts.length;
     if (totalCount === 0) return '';
 
     var summaryParts = [];
     if (alerts.pendingApprovals.length > 0) summaryParts.push(alerts.pendingApprovals.length + ' pedido(s) pendente(s)');
+    if (nVac > 0) summaryParts.push(nVac + ' alteração(ões) ou dias de férias por decidir');
     if (alerts.upcomingCoverageAlerts.length > 0) summaryParts.push(alerts.upcomingCoverageAlerts.length + ' alerta(s) cobertura (14d)');
     if (alerts.upcomingEvaluations.length > 0) summaryParts.push(alerts.upcomingEvaluations.length + ' avaliação(ões) (30d)');
 
@@ -1561,6 +1564,7 @@
           '</button>'
         );
       }
+      if (nVac > 0) pills.push('<button type="button" class="alert-pill-btn warn" data-jump-route="aprovacoes">⏳ <strong>' + nVac + '</strong> alteração(ões) ou dias de férias por decidir</button>');
       alerts.upcomingCoverageAlerts.slice(0, 6).forEach(function (al) {
         var catLbl = al.category === 'TOTAL' ? 'Total' : (App.getCategoryMeta(al.category).short || al.category);
         pills.push(
@@ -2116,10 +2120,10 @@
     if (exportBtn) {
       exportBtn.addEventListener('click', function () {
         var data = getFilteredListRecords();
-        var headers = ['Início', 'Fim', 'Pessoa', 'Sector', 'Categoria', 'Razão', 'Período', 'Dias Úteis', 'Estado', 'Observações'];
+        var headers = ['Início', 'Fim', 'Pessoa', 'Sector', 'Categoria', 'Razão', 'Período', 'Dias Úteis', 'Estado', 'Excede o Saldo', 'Observações'];
         var rows = data.map(function (it) {
           var pMeta = App.CONFIG.PERIODS[it.absence.period] || App.CONFIG.PERIODS.full;
-          var sMeta = App.CONFIG.STATUSES[it.absence.status] || App.CONFIG.STATUSES.pendente;
+          var sMeta = App.absenceStatus(it.absence);
           return [
             D.formatDatePT(it.absence.startDate),
             D.formatDatePT(it.absence.endDate),
@@ -2130,6 +2134,7 @@
             pMeta.label,
             D.formatNumberPT(it.calc.workingDays),
             sMeta.label,
+            App.Store.isOverBalance(it.absence) ? 'Sim' : '',
             it.absence.notes || ''
           ];
         });
@@ -2397,7 +2402,7 @@
           var list = absMap[m.id + '|' + iso] || [];
           return list.map(function (ab) {
             var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
-            return ab.reason + (pMeta.short ? ' (' + pMeta.short + ')' : '') + (ab.status === 'pendente' ? ' [pendente]' : '');
+            return ab.reason + (pMeta.short ? ' (' + pMeta.short + ')' : '') + (ab.status === 'pendente' ? ' [pendente]' : '') + App.overMark(ab, iso, ' [excede o saldo]');
           }).join(' + ');
         }));
       });

@@ -676,9 +676,10 @@
       quickSearchBtnEl.classList.toggle('hidden', !hasAccess);
     }
 
+    var vacWork = App.Store.getPendingVacationWork();
     var pendingCount = state.absences.filter(function (a) {
       return App.Store.Permissions.canApproveAbsence(a);
-    }).length;
+    }).length + vacWork.changes.length + vacWork.proposals.length;
     var badge = document.getElementById('nav-pending-badge');
     if (pendingCount > 0) {
       badge.textContent = String(pendingCount);

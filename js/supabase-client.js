@@ -265,11 +265,18 @@
       status: row.status || 'pendente',
       notes: row.notes || '',
       decisionNote: row.decision_note || '',
-      decidedAt: row.decided_at || null
+      decidedAt: row.decided_at || null,
+      cancelledAt: row.cancelled_at || null,
+      // Pedido da própria pessoa para cancelar ou alterar esta ausência, já aprovada (v2.22.0).
+      change: row.change_type ? {
+        type: row.change_type, start: row.change_start || null, end: row.change_end || null,
+        period: row.change_period || null, note: row.change_note || '', at: row.change_at || null
+      } : null
     };
   }
 
   function mapAbsenceToDb(a) {
+    var c = a.change || {};
     return {
       id: a.id,
       member_id: a.memberId,
@@ -280,7 +287,52 @@
       status: a.status || 'pendente',
       notes: a.notes || '',
       decision_note: a.decisionNote || '',
-      decided_at: a.decidedAt || null
+      decided_at: a.decidedAt || null,
+      cancelled_at: a.cancelledAt || null,
+      change_type: c.type || null,
+      change_start: c.start || null,
+      change_end: c.end || null,
+      change_period: c.period || null,
+      change_note: c.note || null,
+      change_at: c.at || null
+    };
+  }
+
+  // Dias de férias de uma pessoa num ano (v2.22.0).
+  function numOrNull(v) {
+    return v === null || v === undefined ? null : Number(v);
+  }
+
+  function mapVacationFromDb(row) {
+    return {
+      id: row.id,
+      revision: row.revision || 0,
+      memberId: row.member_id,
+      year: Number(row.year),
+      days: numOrNull(row.days),
+      carried: numOrNull(row.carried),
+      proposedDays: numOrNull(row.proposed_days),
+      proposedCarried: numOrNull(row.proposed_carried),
+      proposedNote: row.proposed_note || '',
+      proposedAt: row.proposed_at || null,
+      decisionNote: row.decision_note || '',
+      decidedAt: row.decided_at || null
+    };
+  }
+
+  function mapVacationToDb(v) {
+    return {
+      id: v.id,
+      member_id: v.memberId,
+      year: v.year,
+      days: numOrNull(v.days),
+      carried: numOrNull(v.carried),
+      proposed_days: numOrNull(v.proposedDays),
+      proposed_carried: numOrNull(v.proposedCarried),
+      proposed_note: v.proposedNote || '',
+      proposed_at: v.proposedAt || null,
+      decision_note: v.decisionNote || '',
+      decided_at: v.decidedAt || null
     };
   }
 
@@ -710,7 +762,9 @@
       lastBackupAt: (row && row.last_backup_at) || null,
       lastBackupBy: (row && row.last_backup_by) || '',
       idleLogoutMinutes: row && row.idle_logout_minutes != null ? Number(row.idle_logout_minutes) : 30,
-      emailNotifications: !!(row && row.email_notifications)
+      emailNotifications: !!(row && row.email_notifications),
+      vacationStartYear: (row && row.vacation_start_year) || 2027,
+      vacationCarryLimit: (row && row.vacation_carry_limit) || null
     };
   }
 
@@ -720,7 +774,9 @@
       custom_holidays: settings.customHolidays || [],
       alert_only_working_days: settings.alertOnlyWorkingDays !== false,
       idle_logout_minutes: App.idleLogoutMinutes(settings),
-      email_notifications: settings.emailNotifications === true
+      email_notifications: settings.emailNotifications === true,
+      vacation_start_year: settings.vacationStartYear || 2027,
+      vacation_carry_limit: settings.vacationCarryLimit || null
     };
   }
 
@@ -751,6 +807,7 @@
     member_assignments: mapRows('member_assignments', 'start_date', true, mapAssignmentFromDb),
     members: mapRows('members', 'name', true, mapMemberFromDb),
     absences: mapRows('absences', 'start_date', false, mapAbsenceFromDb),
+    vacation_entitlements: mapRows('vacation_entitlements', 'year', true, mapVacationFromDb),
     coverage_rules: mapRows('coverage_rules', 'sector', true, mapRuleFromDb),
     intern_rotations: mapRows('intern_rotations', 'start_date', false, mapRotationFromDb),
     intern_evaluations: mapRows('intern_evaluations', 'evaluation_date', false, mapEvaluationFromDb),
@@ -773,6 +830,7 @@
   // mudam o que cada perfil pode ver e obrigam a reler tudo.
   var PARTIAL = {
     absences: ['absences', 'anonymous', 'directory'],
+    vacation_entitlements: ['vacation_entitlements'],
     coverage_rules: ['coverage_rules'],
     app_settings: ['app_settings'],
     intern_rotations: ['intern_rotations'],
@@ -814,6 +872,7 @@
       directoryAbsences: d.directory.absences,
       anonMembers: d.anonymous.members,
       anonAbsences: d.anonymous.absences,
+      vacationEntitlements: d.vacation_entitlements,
       coverageRules: d.coverage_rules,
       settings: d.app_settings
     };
@@ -848,6 +907,29 @@
     if (!res.data || !res.data.length) {
       throw new Error('A ficha não foi apagada no servidor (sem permissão ou já inexistente). Atualize a página e tente de novo.');
     }
+  }
+
+  // A própria pessoa pede para cancelar ou alterar uma ausência aprovada; sem «change», retira o pedido (v2.22.0).
+  async function requestAbsenceChange(id, change) {
+    var c = change || {};
+    var res = await getClient().rpc('request_absence_change', {
+      p_absence: id, p_type: c.type || null, p_start: c.start || null, p_end: c.end || null, p_period: c.period || null, p_note: c.note || null
+    });
+    if (res.error) throw res.error;
+    return mapAbsenceFromDb(res.data);
+  }
+
+  async function upsertVacationDays(v) {
+    var res = await getClient().from('vacation_entitlements').upsert(withRevision(mapVacationToDb(v), v)).select().single();
+    if (res.error) throw saveError(res.error);
+    return mapVacationFromDb(res.data);
+  }
+
+  // A própria pessoa preenche os seus dias, que ficam a aguardar validação; sem «days», retira o que preencheu (v2.22.0).
+  async function proposeVacationDays(v) {
+    var res = await getClient().rpc('propose_vacation_days', { p_year: v.year, p_days: v.days, p_carried: v.carried, p_note: v.note || null });
+    if (res.error) throw res.error;
+    return mapVacationFromDb(res.data);
   }
 
   async function upsertAbsence(absence) {
@@ -947,6 +1029,7 @@
         intern_evaluations: (backup.internEvaluations || []).map(mapEvaluationToDb),
         student_evaluations: (backup.studentEvaluations || []).map(mapStudentEvaluationToDb),
         coverage_rules: (backup.coverageRules || []).map(mapRuleToDb),
+        vacation_entitlements: backup.vacationEntitlements ? backup.vacationEntitlements.map(mapVacationToDb) : undefined,
         settings: backup.settings ? mapSettingsToDb(backup.settings) : null
       }
     });
@@ -988,6 +1071,10 @@
     if (localState.absences && localState.absences.length) {
       var r3 = await sb.from('absences').upsert(localState.absences.map(mapAbsenceToDb));
       if (r3.error) throw r3.error;
+    }
+    if (localState.vacationEntitlements && localState.vacationEntitlements.length) {
+      var rv = await sb.from('vacation_entitlements').upsert(localState.vacationEntitlements.map(mapVacationToDb), { onConflict: 'member_id,year' });
+      if (rv.error) throw rv.error;
     }
     if (localState.internRotations && localState.internRotations.length) {
       var r4 = await sb.from('intern_rotations').upsert(localState.internRotations.map(mapRotationToDb));
@@ -1055,6 +1142,9 @@
     deleteMember: deleteMember,
     upsertAbsence: upsertAbsence,
     deleteAbsence: deleteAbsence,
+    requestAbsenceChange: requestAbsenceChange,
+    upsertVacationDays: upsertVacationDays,
+    proposeVacationDays: proposeVacationDays,
     upsertInternRotation: upsertInternRotation,
     deleteInternRotation: deleteInternRotation,
     upsertInternEvaluation: upsertInternEvaluation,

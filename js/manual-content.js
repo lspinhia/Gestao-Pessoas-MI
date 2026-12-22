@@ -187,7 +187,7 @@
                 'Confira a duração e o saldo de férias que a app calcula logo abaixo.',
                 'Carregue em [[Guardar]]. O pedido fica **Pendente** até ser decidido.'
               ] },
-              { t: 'note', x: 'Só contam os **dias úteis**: fins de semana e feriados (nacionais, municipal de Lisboa e outros configurados) são excluídos automaticamente. Só as Férias descontam no plafond anual.' }
+              { t: 'note', x: 'Só contam os **dias úteis**: fins de semana e feriados (nacionais, municipal de Lisboa e outros configurados) são excluídos automaticamente. Só as Férias descontam nos dias de férias. Se o pedido exceder o saldo, a app avisa, mas deixa gravar.' }
             ]
           },
           {
@@ -197,6 +197,17 @@
                 '**Pendente** (ícone de ampulheta): aguarda decisão. Pode editá-lo ou cancelá-lo em [[Aprovações]] › [[Os Meus Pedidos de Ausência]].',
                 '**Aprovada:** passa a contar nos calendários e na cobertura.',
                 '**Rejeitada:** não conta; a decisão pode trazer uma nota de quem decidiu.'
+              ] },
+              { t: 'tip', x: '**Precisa de cancelar ou mudar férias já aprovadas?** Em [[Os Meus Pedidos de Ausência]], carregue em [[Pedir cancelamento ou alteração]] e envie o pedido. As férias mantêm-se como estão até alguém decidir.' }
+            ]
+          },
+          {
+            id: 'r-dias-ferias', title: 'Os seus dias de férias',
+            blocks: [
+              { t: 'steps', items: [
+                'Em [[Aprovações]], carregue em [[Preencher os meus dias]].',
+                'Escolha o ano no quadro e escreva os dias desse ano e, se tiver, os que sobraram de anos anteriores.',
+                'Carregue em [[Enviar para validação]]. Um Administrador ou o Coordenador da sua área confirma os valores.'
               ] }
             ]
           }
@@ -495,7 +506,7 @@
             id: 'd-razoes', title: 'Razões e contagem de dias',
             blocks: [
               { t: 'table', head: ['Razão', 'Desconta nas férias?', 'Notas'], rows: [
-                ['Férias', 'Sim', 'Conta para o plafond anual de cada pessoa.'],
+                ['Férias', 'Sim', 'Gasta os dias de férias do ano e os que transitaram de anos anteriores.'],
                 ['Folgas', 'Não', ''],
                 ['Baixa/Atestado', 'Não', 'Entra no indicador de absentismo; na vista Serviço surge apenas como «Ausência».'],
                 ['Descanso compensatório', 'Não', ''],
@@ -518,7 +529,7 @@
               { t: 'list', items: [
                 '**Editar e cancelar:** os membros editam ou cancelam os seus pedidos enquanto estão pendentes, em [[Aprovações]] › [[Os Meus Pedidos de Ausência]]. Se um membro alterar um pedido, este volta a Pendente. Quando um Gestor ou Coordenador corrige uma ausência já decidida, a decisão mantém-se.',
                 '**Ausências sobrepostas:** a app não aceita duas ausências da mesma pessoa nos mesmos dias (ou no mesmo meio dia). A exceção são os estágios, que podem coincidir com outra ausência, como férias gozadas durante um estágio externo; cada dia conta sempre uma só vez.',
-                '**Saldo de férias:** em [[Os Meus Pedidos de Ausência]] vê o plafond do ano, os dias gozados e os disponíveis.',
+                '**Saldo de férias:** em [[Os Meus Pedidos de Ausência]] vê os dias do ano, os gozados e os disponíveis. Ver [[Férias por ano]], no capítulo das Aprovações.',
                 '**Permanência temporária:** quem tem datas de permanência só conta nos mapas e na cobertura durante esse período.'
               ] },
               { t: 'note', x: 'Antes de guardar, a app simula o impacto e mostra um **Alerta de Cobertura Mínima** se alguma enfermaria ou categoria ficar abaixo do mínimo definido.' }
@@ -582,7 +593,7 @@
             id: 'd-avisos', title: 'Avisos Próximos e exportação',
             blocks: [
               { t: 'list', items: [
-                '**Avisos Próximos:** painel recolhível no topo dos Calendários, com os pedidos por aprovar, os alertas de cobertura dos próximos 14 dias e as avaliações agendadas para os próximos 30 dias. [[Ocultar]] esconde-o.',
+                '**Avisos Próximos:** painel recolhível no topo dos Calendários, com os pedidos por aprovar, as alterações e os dias de férias por decidir, os alertas de cobertura dos próximos 14 dias e as avaliações agendadas para os próximos 30 dias. [[Ocultar]] esconde-o.',
                 '**Exportar PDF:** antes de gerar abre-se uma janela para escolher o papel (A4 ou A3), a orientação, o tamanho do texto e as secções a incluir. As escolhas ficam memorizadas.'
               ] }
             ]
@@ -626,14 +637,29 @@
                 'Verifique a linha de cobertura: «Sem quebra de cobertura mínima prevista» ou a lista dos dias em risco.',
                 'Carregue em [[Aprovar]] ou [[Rejeitar]]; [[Detalhes]] abre o pedido completo.'
               ] },
+              { t: 'p', x: '**Alterações e Dias de Férias por Decidir** junta os pedidos para cancelar ou alterar ausências já aprovadas ([[Aceitar]] ou [[Recusar]]) e os dias de férias preenchidos pelas próprias pessoas ([[Validar]] ou [[Recusar]]). Os Gestores de Sector decidem as alterações da sua enfermaria; os dias de férias só são validados por Administradores e pelo Coordenador da área.' },
               { t: 'p', x: '**Decisões Recentes** lista o que foi decidido, por quem e quando.' },
-              { t: 'p', x: '**Avisos por e-mail:** se os Administradores ligarem as notificações, quem pode aprovar (Administradores, Coordenador da área e Gestor da enfermaria) recebe um e-mail a cada pedido novo, e quem pediu recebe outro quando o pedido é aprovado ou recusado.' }
+              { t: 'p', x: '**Avisos por e-mail:** se os Administradores ligarem as notificações, quem pode aprovar (Administradores, Coordenador da área e Gestor da enfermaria) recebe um e-mail a cada pedido novo, e quem pediu recebe outro quando o pedido é aprovado ou recusado. Os pedidos de cancelamento ou alteração e os dias de férias por validar aparecem só na app, no número da barra lateral e nos Avisos Próximos.' }
             ]
           },
           {
             id: 'd-ap-meus', title: 'Os meus pedidos', aud: 'todos',
             blocks: [
-              { t: 'p', x: 'Para Membros Clássicos e Plus, o separador mostra **Os Meus Pedidos de Ausência**, com o saldo de férias do ano e cada pedido com o seu estado. [[Novo Pedido]] abre a janela de ausência; [[Editar / Cancelar]] está disponível enquanto o pedido estiver pendente.' }
+              { t: 'p', x: 'Para Membros Clássicos e Plus, o separador mostra **Os Meus Pedidos de Ausência**, com o saldo de férias do ano e cada pedido com o seu estado. [[Novo Pedido]] abre a janela de ausência; [[Editar / Cancelar]] está disponível enquanto o pedido estiver pendente.' },
+              { t: 'p', x: '**Cancelar ou alterar uma ausência aprovada:** carregue em [[Pedir cancelamento ou alteração]], escolha entre cancelar e alterar as datas e, se quiser, indique o motivo. A ausência mantém-se tal como foi aprovada até à decisão. Se o cancelamento for aceite, passa a [[Cancelada]] e os dias voltam ao saldo; se a alteração for aceite, passam a valer as novas datas. Enquanto não houver decisão, pode retirar o pedido.' }
+            ]
+          },
+          {
+            id: 'd-ap-ferias', title: 'Férias por ano', aud: 'todos',
+            blocks: [
+              { t: 'fig', src: 'ferias-ano.jpg', cap: 'Dias de férias de uma pessoa, ano a ano.', w: 'sm' },
+              { t: 'p', x: 'Os dias disponíveis em cada ano são os **dias do ano** mais os **dias de anos anteriores** por gozar. Enquanto não se definirem os dias de um ano, contam os habituais da ficha da pessoa.' },
+              { t: 'list', items: [
+                '**Quem define:** os Administradores e o Coordenador da área, em [[Aprovações]] › [[Férias por Ano]] › [[Definir dias]].',
+                '**A própria pessoa** pode preencher os seus dias em [[Preencher os meus dias]]. Só passam a contar depois de validados por um Administrador ou pelo Coordenador da área.',
+                '**Dias de anos anteriores:** os que sobram passam automaticamente para os anos seguintes, sem limite de tempo, a menos que os Administradores definam um prazo. A contagem automática começa com o que sobrar de 2027; os dias que sobraram antes escrevem-se à mão. São os primeiros a ser gastos.',
+                '**Exceder o saldo:** a app avisa, mas não impede. Os dias em excesso ficam assinalados a vermelho, com ⚠, nos calendários, nos mapas, nas tabelas e nas exportações. Não são descontados no ano seguinte.'
+              ] }
             ]
           },
           {
@@ -671,7 +697,7 @@
                 '**Identificação:** título (opcional; em branco por omissão), nome, e-mail profissional (usado para entrar na app).',
                 '**Enquadramento:** enfermaria, categoria (Especialista, IFE, IFG, Aluno, Outro), especialidade da Ordem dos Médicos.',
                 '**Números:** n.º mecanográfico e n.º da OM (médicos); faculdade, ano curricular e n.º de aluno (alunos).',
-                '**Acesso:** perfil e plafond anual de férias (em dias úteis).',
+                '**Acesso:** perfil e plafond anual de férias (em dias úteis). São os dias habituais; os de cada ano definem-se em [[Aprovações]] › [[Férias por Ano]].',
                 '**Permanência:** datas de início e fim, só para colocações temporárias.',
                 '**Estado:** Membro ativo ou inativo (os inativos deixam de contar, mas o histórico mantém-se).'
               ] },
@@ -839,9 +865,10 @@
             ]
           },
           {
-            id: 'd-def-feriados', title: 'Feriados', aud: 'admin',
+            id: 'd-def-feriados', title: 'Feriados e Férias', aud: 'admin',
             blocks: [
-              { t: 'p', x: 'Os feriados nacionais e o municipal de Lisboa são calculados automaticamente para cada ano. Acrescente feriados pontuais (só num ano) ou recorrentes (todos os anos); entram de imediato na contagem de dias úteis.' }
+              { t: 'p', x: 'Os feriados nacionais e o municipal de Lisboa são calculados automaticamente para cada ano. Acrescente feriados pontuais (só num ano) ou recorrentes (todos os anos); entram de imediato na contagem de dias úteis.' },
+              { t: 'p', x: '**Férias que Transitam de Ano:** escolha se os dias de anos anteriores podem ser gozados sem limite de tempo (por omissão) ou só até uma data de cada ano, e o primeiro ano cujos dias por gozar transitam automaticamente.' }
             ]
           },
           {
@@ -961,7 +988,7 @@
                 ['FTE', 'Equivalente a tempo completo; um meio-dia conta 0,5.'],
                 ['IFE / IFG', 'Interno de Formação Específica / Interno de Formação Geral.'],
                 ['Modo Cloud / Local', 'Dados partilhados na base de dados do Serviço / dados apenas neste dispositivo.'],
-                ['Plafond de férias', 'Dias úteis de férias atribuídos a cada pessoa num ano.'],
+                ['Dias de férias do ano', 'Dias úteis de férias atribuídos a cada pessoa num ano; somam-se-lhes os dias por gozar de anos anteriores.'],
                 ['Utilizador fora da equipa', 'Pessoa com conta e perfil que não integra a equipa clínica (p. ex., Secretariado).']
               ] }
             ]

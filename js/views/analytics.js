@@ -444,9 +444,9 @@
         '<td class="num">' + pct(p.presenceRate) + '</td>' +
         reasonCells(p.reasons, true) +
         '<td style="min-width:170px;">' +
-        '  <div style="display:flex;justify-content:space-between;font-size:11.5px;"><span>Gozadas: <strong>' + D.formatNumberPT(v.usedDays) + '</strong>/' + v.quota + 'd</span><span>Disp.: <strong>' + D.formatNumberPT(v.remainingDays) + 'd</strong></span></div>' +
+        '  <div style="display:flex;justify-content:space-between;font-size:11.5px;"><span>Gozadas: <strong>' + D.formatNumberPT(v.usedDays) + '</strong>/' + D.formatNumberPT(v.quota) + 'd</span><span>Disp.: <strong>' + D.formatNumberPT(v.remainingDays) + 'd</strong></span></div>' +
         '  <div class="progress-track" style="margin-top:4px;"><div class="progress-fill" style="width:' + pctV + '%;background:' + (v.remainingDays <= 2 ? 'var(--warning)' : 'var(--accent)') + ';"></div></div>' +
-        (v.pendingDays > 0 ? '<small style="color:var(--warning);">+' + D.formatNumberPT(v.pendingDays) + 'd pendentes</small>' : '') +
+        (v.pendingDays > 0 ? '<small style="color:var(--warning);">+' + D.formatNumberPT(v.pendingDays) + 'd pendentes</small>' : '') + (v.excessDays > 0 ? ' ' + App.Vacations.overBadge(v) : '') +
         '</td>' +
         '</tr>'
       );

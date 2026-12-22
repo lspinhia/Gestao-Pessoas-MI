@@ -68,6 +68,7 @@ function createAppSandbox(initialStorage) {
   load('js/seed.js');
   load('js/store.js');
   load('js/placement-check.js');
+  load('js/vacations.js');
   load('js/matrix-model.js');
   load('js/gantt-map.js');
   load('js/pdf-export.js');
@@ -2198,6 +2199,101 @@ async function testServerRules221() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// v2.22.0: férias por ano, dias que transitam, excesso e pedidos sobre ausências aprovadas
+// ---------------------------------------------------------------------------
+async function testVacationYears222() {
+  const { App } = createAppSandbox().sandbox;
+  const S = App.Store;
+  const st = S.getState();
+  const person = (id, sector, role) => ({ id, title: '', name: id, email: id + '@x.pt', sector, category: 'Especialista', role, vacationQuota: 22, active: true, teamMember: true });
+  const abs = (id, memberId, startDate, endDate, status) => ({ id, memberId, startDate, endDate, period: 'full', reason: 'Férias', status: status || 'aprovada', notes: '' });
+  st.members = [person('adm', 'Direção', 'administrador'), person('coo', 'Coord. C', 'coordenador'), person('coa', 'Coord. A', 'coordenador'),
+    person('ges', 'Med. 1-D', 'gestor_sector'), person('mem', 'Med. 1-D', 'membro')];
+  st.absences = [];
+  st.vacationEntitlements = [];
+  st.settings.customHolidays = [];
+  const as = (id) => { st.demoUserId = id; };
+  const bal = (y) => S.getMemberVacationBalance('mem', y);
+
+  // Transitam os dias que sobram, a partir de 2027, sem limite de tempo.
+  as('adm');
+  st.absences = [abs('a27', 'mem', '2027-03-01', '2027-03-12')]; // 10 dias úteis
+  assert.strictEqual(bal(2026).carriedDays, 0);
+  assert.strictEqual(bal(2027).carriedDays, 0, 'Leftovers of 2026 are not counted automatically');
+  assert.strictEqual(bal(2027).remainingDays, 12);
+  assert.strictEqual(bal(2028).carriedDays, 12);
+  assert.strictEqual(bal(2029).carriedDays, 34, 'Unused days accumulate without a time limit');
+
+  // Quem define e quem valida.
+  await S.saveVacationDays({ memberId: 'mem', year: 2027, days: '25', carried: '2' });
+  assert.strictEqual(bal(2027).quota, 27);
+  await assert.rejects(() => S.saveVacationDays({ memberId: 'mem', year: 2027, days: '25,3' }), /meios dias/);
+  for (const id of ['ges', 'coa', 'mem']) {
+    as(id);
+    await assert.rejects(() => S.saveVacationDays({ memberId: 'mem', year: 2028, days: 30 }), /Sem permissão/, id);
+  }
+  as('mem');
+  await S.proposeVacationDays({ year: 2028, days: '24', carried: '', note: 'x' });
+  assert.strictEqual(bal(2028).baseDays, 22, 'A proposal does not count until validated');
+  const ent = S.getVacationEntitlement('mem', 2028);
+  await assert.rejects(() => S.decideVacationDays(ent.id, true), /Sem permissão/);
+  as('ges');
+  assert.strictEqual(S.getPendingVacationWork().proposals.length, 0);
+  as('coo');
+  assert.strictEqual(S.getPendingVacationWork().proposals.length, 1);
+  await S.decideVacationDays(ent.id, true, '');
+  assert.strictEqual(bal(2028).baseDays, 24);
+  assert.strictEqual(bal(2028).proposal, null);
+
+  // Prazo nas Definições: depois da data, os dias de anos anteriores já não cobrem as férias.
+  st.settings.vacationCarryLimit = '03-31';
+  assert.strictEqual(bal(2029).carriedDays, 24, 'With a limit, only the leftover of the year itself passes on');
+  st.settings.vacationCarryLimit = null;
+
+  // Excesso: grava-se na mesma e fica assinalado só nos dias a mais.
+  as('adm');
+  await S.saveVacationDays({ memberId: 'mem', year: 2027, days: 8, carried: 0 });
+  const a27 = st.absences[0];
+  assert.strictEqual(bal(2027).excessDays, 2);
+  assert.ok(!S.isOverBalance(a27, '2027-03-10') && S.isOverBalance(a27, '2027-03-11') && S.isOverBalance(a27, '2027-03-12'));
+  assert.ok(S.isOverBalance(a27) && !S.isOverBalance(a27, null, '2027-03-01', '2027-03-07'));
+  assert.strictEqual(bal(2028).carriedDays, 0, 'The excess is not deducted from the next year');
+  assert.ok(App.Vacations.renderYearTable(() => true).includes('Férias por Ano'));
+
+  // Pedir para alterar e cancelar: a ausência mantém-se até à decisão.
+  as('mem');
+  await assert.rejects(() => S.requestAbsenceChange('a27', { type: 'alterar', start: '2027-03-01', end: '2027-03-12', period: 'full' }), /iguais/);
+  await S.requestAbsenceChange('a27', { type: 'alterar', start: '2027-03-01', end: '2027-03-05', period: 'full', note: '' });
+  assert.strictEqual(st.absences[0].endDate, '2027-03-12');
+  await assert.rejects(() => S.decideAbsenceChange('a27', true), /Sem permissão/);
+  as('ges');
+  assert.strictEqual(S.getPendingVacationWork().changes.length, 1);
+  assert.ok(App.Vacations.renderPending(() => true).includes('Pede para alterar'));
+  await S.decideAbsenceChange('a27', true);
+  assert.strictEqual(st.absences[0].endDate, '2027-03-05');
+  as('mem');
+  await S.requestAbsenceChange('a27', { type: 'cancelar' });
+  as('ges');
+  await S.decideAbsenceChange('a27', false, 'não');
+  assert.strictEqual(st.absences[0].status, 'aprovada');
+  as('mem');
+  await S.requestAbsenceChange('a27', { type: 'cancelar' });
+  as('coo');
+  await S.decideAbsenceChange('a27', true);
+  assert.strictEqual(App.absenceStatus(st.absences[0]).label, 'Cancelada');
+  assert.strictEqual(bal(2027).usedDays, 0);
+
+  // As cópias de segurança levam os dias de férias; a base de dados tem as regras.
+  as('adm');
+  assert.strictEqual(JSON.parse(S.exportBackupJSON()).vacationEntitlements.length, 2);
+  const schema = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
+  const migration = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.22.0_ferias_por_ano_e_pedidos.sql'), 'utf8');
+  [schema, migration].forEach((sql) => {
+    ['public.vacation_entitlements', 'public.propose_vacation_days(', 'public.request_absence_change('].forEach((x) => assert.ok(sql.includes(x), x));
+  });
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -2225,7 +2321,8 @@ const tests = [
   ['Audit fixes: idle logout, web backup prompt, confirmed e-mail, notifications, CI tests (2.18.0)', testAuditFixes218],
   ['Gantt maps: present/allocated counts, ward history and exports (2.19.0)', testGanttMap219],
   ['Complete reads and backups, overlaps, kept decisions and hidden reasons (2.20.0)', testFixes220],
-  ['Simultaneous edits, partial reads, restore and passwords (2.21.0)', testServerRules221]
+  ['Simultaneous edits, partial reads, restore and passwords (2.21.0)', testServerRules221],
+  ['Vacation days by year, carry-over, excess and change requests (2.22.0)', testVacationYears222]
 ];
 
 (async function runAll() {

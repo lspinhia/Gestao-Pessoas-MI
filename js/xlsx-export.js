@@ -130,7 +130,7 @@
     records.forEach(function (it, idx) {
       totalDays += it.calc.workingDays;
       var pMeta = App.CONFIG.PERIODS[it.absence.period] || App.CONFIG.PERIODS.full;
-      var sMeta = App.CONFIG.STATUSES[it.absence.status] || App.CONFIG.STATUSES.pendente;
+      var sMeta = App.absenceStatus(it.absence);
       var rMeta = App.getReasonMeta(it.absence.reason);
 
       var row = ws.addRow([
@@ -143,7 +143,7 @@
         rMeta.label,
         pMeta.label,
         it.calc.workingDays,
-        sMeta.label,
+        sMeta.label + App.overMark(it.absence, null, ' (excede o saldo)'),
         it.absence.notes || ''
       ]);
       styleDataRow(row, idx % 2 === 1, [9]);
@@ -345,7 +345,7 @@
             var ab = mAbs[0];
             var rMeta = App.getReasonMeta(ab.reason);
             var pMeta = App.CONFIG.PERIODS[ab.period] || App.CONFIG.PERIODS.full;
-            var txt = ab.status === 'pendente' ? '(P)' : (pMeta.short || rMeta.label.slice(0, 1).toUpperCase());
+            var txt = (ab.status === 'pendente' ? '(P)' : (pMeta.short || rMeta.label.slice(0, 1).toUpperCase())) + App.overMark(ab, iso, '!');
             rowVals.push(txt);
             cellStyles.push({ bg: hexArgb(rMeta.bg), fg: hexArgb(rMeta.text) });
           } else {

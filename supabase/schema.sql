@@ -146,6 +146,40 @@ alter table public.app_settings add column if not exists idle_logout_minutes int
   check (idle_logout_minutes between 0 and 480);
 alter table public.app_settings add column if not exists email_notifications boolean not null default false;
 
+-- v2.22.0: dias de férias de cada pessoa em cada ano. «days» e «carried» são os valores validados; «proposed_*» é o que
+-- a própria pessoa preencheu e aguarda validação. Sem linha (ou sem «days»), valem os dias habituais da ficha.
+create table if not exists public.vacation_entitlements (
+  id text primary key default gen_random_uuid()::text,
+  member_id text not null references public.members(id) on delete cascade,
+  year integer not null check (year between 2020 and 2100),
+  days numeric(5,1) check (days between 0 and 200),
+  carried numeric(5,1) check (carried between 0 and 400),   -- dias de anos anteriores; vazio = calculados pela app
+  proposed_days numeric(5,1) check (proposed_days between 0 and 200),
+  proposed_carried numeric(5,1) check (proposed_carried between 0 and 400),
+  proposed_note text not null default '',
+  proposed_at timestamptz,
+  decision_note text not null default '',
+  decided_at timestamptz,
+  revision integer default 1,
+  created_at timestamptz not null default now(),
+  unique (member_id, year)
+);
+
+-- v2.22.0: férias que passam para o ano seguinte.
+alter table public.app_settings add column if not exists vacation_start_year integer not null default 2027
+  check (vacation_start_year between 2020 and 2100);        -- primeiro ano cujos dias por gozar transitam
+alter table public.app_settings add column if not exists vacation_carry_limit text
+  check (vacation_carry_limit ~ '^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'); -- mês-dia até ao qual se gozam; vazio = sem limite
+
+-- v2.22.0: pedido para cancelar ou alterar uma ausência já aprovada. A ausência mantém-se até haver decisão.
+alter table public.absences add column if not exists change_type text check (change_type in ('cancelar', 'alterar'));
+alter table public.absences add column if not exists change_start date;
+alter table public.absences add column if not exists change_end date;
+alter table public.absences add column if not exists change_period text check (change_period in ('full', 'morning', 'afternoon'));
+alter table public.absences add column if not exists change_note text;
+alter table public.absences add column if not exists change_at timestamptz;
+alter table public.absences add column if not exists cancelled_at timestamptz; -- cancelada a pedido (estado «rejeitada»)
+
 create table if not exists public.intern_rotations (
   id text primary key default gen_random_uuid()::text,
   member_id text not null references public.members(id) on delete cascade,
@@ -839,6 +873,8 @@ grant execute on function public.get_service_overview(date, date) to authenticat
 --         · membro (apenas o próprio) · sem_acesso.
 revoke all on public.areas, public.sectors, public.members, public.member_assignments, public.absences, public.coverage_rules,
   public.app_settings, public.intern_rotations, public.intern_evaluations, public.student_evaluations, public.audit_logs from anon;
+revoke all on public.vacation_entitlements from anon, authenticated;
+grant select, insert, update, delete on public.vacation_entitlements to authenticated;
 grant select, insert, update, delete on public.areas, public.sectors, public.members, public.member_assignments, public.absences,
   public.coverage_rules, public.app_settings, public.intern_rotations, public.intern_evaluations, public.student_evaluations to authenticated;
 grant select on public.audit_logs to authenticated;
@@ -848,7 +884,7 @@ do $$
 declare t text; pol record;
 begin
   foreach t in array array['areas', 'sectors', 'members', 'member_assignments', 'absences', 'coverage_rules', 'app_settings',
-                           'intern_rotations', 'intern_evaluations', 'student_evaluations', 'audit_logs'] loop
+                           'intern_rotations', 'intern_evaluations', 'student_evaluations', 'vacation_entitlements', 'audit_logs'] loop
     execute format('alter table public.%I enable row level security', t);
     for pol in select policyname from pg_policies where schemaname = 'public' and tablename = t loop
       execute format('drop policy %I on public.%I', pol.policyname, t);
@@ -1028,6 +1064,20 @@ create policy absences_delete on public.absences for delete to authenticated
     or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id) and member_id <> (select private.get_my_member_id()))
     or (member_id = (select private.get_my_member_id()) and status = 'pendente')
   );
+
+-- DIAS DE FÉRIAS POR ANO (v2.22.0): consulta quem consulta as ausências; altera e valida quem gere a pessoa nesse ano
+-- (Administradores e o Coordenador da área). A própria pessoa preenche os seus através de public.propose_vacation_days().
+create policy vacation_select on public.vacation_entitlements for select to authenticated
+  using (
+    (select private.is_admin())
+    or member_id = (select private.get_my_member_id())
+    or (select private.get_my_role()) = 'coordenador'
+    or ((select private.i_am_dir()) and private.member_in_dir(member_id, make_date(year, 1, 1), make_date(year, 12, 31)))
+    or ((select private.get_my_role()) in ('gestor_sector', 'consulta') and private.same_sector_member(member_id))
+  );
+create policy vacation_write on public.vacation_entitlements for all to authenticated
+  using ((select private.is_admin()) or private.coord_manages(member_id, make_date(year, 1, 1), make_date(year, 12, 31)))
+  with check ((select private.is_admin()) or private.coord_manages(member_id, make_date(year, 1, 1), make_date(year, 12, 31)));
 
 -- REGRAS DE COBERTURA (por enfermaria)
 create policy rules_select on public.coverage_rules for select to authenticated
@@ -1262,7 +1312,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['areas', 'sectors', 'members', 'member_assignments', 'absences', 'coverage_rules', 'app_settings',
-                           'intern_rotations', 'intern_evaluations', 'student_evaluations'] loop
+                           'intern_rotations', 'intern_evaluations', 'student_evaluations', 'vacation_entitlements'] loop
     execute format('alter table public.%I add column if not exists revision integer default 1', t);
   end loop;
 end
@@ -1338,10 +1388,14 @@ returns text language sql immutable set search_path = '' as $$
       "job_title": "Função", "access_scopes": "Âmbitos de acesso", "user_id": "Conta de acesso", "invited_at": "Convite por aceitar"},
     "member_assignments": {"sector_id": "Enfermaria", "start_date": "Início", "end_date": "Fim", "notes": "Notas"},
     "absences": {"start_date": "Início", "end_date": "Fim", "period": "Período", "reason": "Razão", "status": "Estado", "notes": "Observações",
-      "decision_note": "Nota da decisão"},
+      "decision_note": "Nota da decisão", "change_type": "Pedido sobre a ausência aprovada", "change_start": "Novo início pedido",
+      "change_end": "Novo fim pedido", "change_period": "Novo período pedido", "change_note": "Motivo do pedido"},
+    "vacation_entitlements": {"year": "Ano", "days": "Dias do ano", "carried": "Dias de anos anteriores", "proposed_days": "Dias preenchidos pelo próprio",
+      "proposed_carried": "Dias de anos anteriores preenchidos pelo próprio", "proposed_note": "Nota do próprio", "decision_note": "Nota da decisão"},
     "coverage_rules": {"category": "Categoria", "min_present": "Mínimo de presenças"},
     "app_settings": {"custom_holidays": "Feriados", "alert_only_working_days": "Alertas só em dias úteis",
-      "idle_logout_minutes": "Minutos até terminar a sessão", "email_notifications": "Notificações por e-mail"},
+      "idle_logout_minutes": "Minutos até terminar a sessão", "email_notifications": "Notificações por e-mail", "vacation_start_year": "Primeiro ano com férias transitadas",
+      "vacation_carry_limit": "Data-limite das férias transitadas"},
     "intern_rotations": {"title": "Estágio", "location": "Local", "rotation_type": "Tipo", "start_date": "Início", "end_date": "Fim", "notes": "Notas"},
     "intern_evaluations": {"evaluation_type": "Tipo", "residency_year": "Ano do internato", "subject": "Assunto", "evaluation_date": "Data",
       "jury_member_1": "Júri 1", "jury_member_2": "Júri 2", "jury_member_3": "Júri 3", "score": "Classificação", "notes": "Notas"},
@@ -1363,14 +1417,17 @@ begin
   if p_key = 'tutor_id' then return coalesce(private.person_label(v), '(ficha apagada)'); end if;
   if jsonb_typeof(p_val) = 'boolean' then return case when v = 'true' then 'Sim' else 'Não' end; end if;
   if p_key = 'invited_at' then return to_char(v::timestamptz at time zone 'Europe/Lisbon', 'DD/MM/YYYY HH24:MI'); end if;
-  if p_key like '%\_date' then return to_char(v::date, 'DD/MM/YYYY'); end if;
+  if p_key like '%\_date' or p_key in ('change_start', 'change_end') then return to_char(v::date, 'DD/MM/YYYY'); end if;
   if p_key = 'custom_holidays' then
     return coalesce((select string_agg(coalesce(h ->> 'name', '?') || ' (' || coalesce(h ->> 'date', h ->> 'monthDay', '?') || ')', ', ')
                        from jsonb_array_elements(p_val) h), '—');
   end if;
   if p_key = 'access_scopes' then return (select string_agg(x, ', ') from jsonb_array_elements_text(p_val) x); end if;
   return left(coalesce(case p_key
+    when 'change_type' then ('{"cancelar": "Cancelar", "alterar": "Alterar as datas"}'::jsonb) ->> v
+    when 'vacation_carry_limit' then substr(v, 4, 2) || '/' || substr(v, 1, 2)
     when 'period' then ('{"full": "Dia completo", "morning": "Manhã", "afternoon": "Tarde"}'::jsonb) ->> v
+    when 'change_period' then ('{"full": "Dia completo", "morning": "Manhã", "afternoon": "Tarde"}'::jsonb) ->> v
     when 'status' then initcap(v)
     when 'role' then ('{"administrador": "Administrador", "coordenador": "Coordenador de Área", "gestor_sector": "Gestor de Sector",
       "membro_plus": "Membro Plus", "membro": "Membro Clássico", "consulta": "Consulta", "sem_acesso": "Sem Acesso"}'::jsonb) ->> v
@@ -1445,8 +1502,14 @@ begin
       if tg_op = 'UPDATE' and v_new ->> 'status' is distinct from v_old ->> 'status' then
         v_action := case v_new ->> 'status' when 'aprovada' then 'aprovar' when 'rejeitada' then 'rejeitar' else 'editar' end;
       end if;
+      if tg_op = 'UPDATE' and v_old ->> 'cancelled_at' is null and v_new ->> 'cancelled_at' is not null then
+        v_action := 'cancelar';
+      end if;
       v_what := 'Ausência de ' || v_person || ': ' || (v_row ->> 'reason') || v_dates ||
         case when tg_op = 'UPDATE' then '' else ', ' || (v_row ->> 'status') end;
+    when 'vacation_entitlements' then
+      v_entity := 'ferias';
+      v_what := 'Dias de férias de ' || v_person || ' em ' || (v_row ->> 'year');
     when 'coverage_rules' then
       v_entity := 'regra';
       v_sector := v_row ->> 'sector';
@@ -1487,7 +1550,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['areas', 'sectors', 'members', 'member_assignments', 'absences', 'coverage_rules', 'app_settings',
-                           'intern_rotations', 'intern_evaluations', 'student_evaluations'] loop
+                           'intern_rotations', 'intern_evaluations', 'student_evaluations', 'vacation_entitlements'] loop
     execute format('drop trigger if exists zz_track_revision on public.%I', t);
     execute format('create trigger zz_track_revision before insert or update on public.%I for each row execute function private.track_revision()', t);
     execute format('drop trigger if exists zz_write_audit on public.%I', t);
@@ -1517,7 +1580,7 @@ begin
     raise exception 'Nesta cópia, a sua ficha não existe ou não é de Administrador: ao repô-la, perderia o acesso. Peça a outro Administrador que o faça.';
   end if;
   lock table public.areas, public.sectors, public.members, public.member_assignments, public.absences, public.coverage_rules, public.app_settings,
-    public.intern_rotations, public.intern_evaluations, public.student_evaluations in share row exclusive mode;
+    public.intern_rotations, public.intern_evaluations, public.student_evaluations, public.vacation_entitlements in share row exclusive mode;
   perform set_config('gpmi.skip_audit', '1', true), set_config('gpmi.restoring', '1', true);
 
   insert into public.areas (id, name, color, sort_order, active)
@@ -1564,8 +1627,17 @@ begin
       select id, member_id, sector_id, start_date, end_date, notes from jsonb_populate_recordset(null::public.member_assignments, p -> 'assignments') r
       where exists (select 1 from public.members m where m.id = r.member_id);
   end if;
-  insert into public.absences (id, member_id, start_date, end_date, period, reason, status, notes, decision_note, decided_at)
-    select id, member_id, start_date, end_date, period, reason, status, notes, decision_note, decided_at
+  -- As cópias anteriores à versão 2.22.0 não têm os dias de férias por ano: nesse caso, mantêm-se os existentes.
+  if jsonb_typeof(p -> 'vacation_entitlements') = 'array' then
+    delete from public.vacation_entitlements where true;
+    insert into public.vacation_entitlements (id, member_id, year, days, carried, proposed_days, proposed_carried, proposed_note, proposed_at, decision_note, decided_at)
+      select id, member_id, year, days, carried, proposed_days, proposed_carried, coalesce(proposed_note, ''), proposed_at, coalesce(decision_note, ''), decided_at
+        from jsonb_populate_recordset(null::public.vacation_entitlements, p -> 'vacation_entitlements') r where exists (select 1 from public.members m where m.id = r.member_id);
+  end if;
+  insert into public.absences (id, member_id, start_date, end_date, period, reason, status, notes, decision_note, decided_at,
+      change_type, change_start, change_end, change_period, change_note, change_at, cancelled_at)
+    select id, member_id, start_date, end_date, period, reason, status, notes, decision_note, decided_at,
+      change_type, change_start, change_end, change_period, change_note, change_at, cancelled_at
       from jsonb_populate_recordset(null::public.absences, p -> 'absences') r where exists (select 1 from public.members m where m.id = r.member_id);
   insert into public.intern_rotations (id, member_id, title, location, rotation_type, start_date, end_date, absence_id, notes)
     select id, member_id, title, location, rotation_type, start_date, end_date, (select a.id from public.absences a where a.id = r.absence_id), notes
@@ -1584,7 +1656,9 @@ begin
     update public.app_settings a set custom_holidays = coalesce(r.custom_holidays, a.custom_holidays),
         alert_only_working_days = coalesce(r.alert_only_working_days, a.alert_only_working_days),
         idle_logout_minutes = coalesce(r.idle_logout_minutes, a.idle_logout_minutes),
-        email_notifications = coalesce(r.email_notifications, a.email_notifications)
+        email_notifications = coalesce(r.email_notifications, a.email_notifications),
+        vacation_start_year = coalesce(r.vacation_start_year, a.vacation_start_year),
+        vacation_carry_limit = case when p -> 'settings' ? 'vacation_carry_limit' then r.vacation_carry_limit else a.vacation_carry_limit end
       from jsonb_populate_record(null::public.app_settings, p -> 'settings') r where a.id = 1;
   end if;
 
@@ -1602,6 +1676,54 @@ $$;
 revoke execute on function public.restore_backup(jsonb) from public, anon;
 grant execute on function public.restore_backup(jsonb) to authenticated;
 
+-- (d) Férias e pedidos (v2.22.0)
+-- A própria pessoa preenche os seus dias de férias de um ano, que ficam a aguardar validação. Sem valores, retira o que preencheu.
+create or replace function public.propose_vacation_days(p_year integer, p_days numeric, p_carried numeric, p_note text)
+returns public.vacation_entitlements language plpgsql security definer set search_path = '' as $$
+declare
+  v_me text := (select private.get_my_member_id());
+  v_row public.vacation_entitlements;
+begin
+  if v_me is null then raise exception 'Sem acesso.' using errcode = '42501'; end if;
+  insert into public.vacation_entitlements as v (member_id, year, proposed_days, proposed_carried, proposed_note, proposed_at)
+  values (v_me, p_year, p_days, case when p_days is null then null else p_carried end, coalesce(left(trim(p_note), 500), ''),
+          case when p_days is null then null else now() end)
+  on conflict (member_id, year) do update set proposed_days = excluded.proposed_days, proposed_carried = excluded.proposed_carried,
+    proposed_note = excluded.proposed_note, proposed_at = excluded.proposed_at,
+    decision_note = case when excluded.proposed_days is null then v.decision_note else '' end
+  returning * into v_row;
+  return v_row;
+end;
+$$;
+revoke execute on function public.propose_vacation_days(integer, numeric, numeric, text) from public, anon;
+grant execute on function public.propose_vacation_days(integer, numeric, numeric, text) to authenticated;
+
+-- A própria pessoa pede para cancelar ou alterar uma ausência já aprovada. Sem tipo, retira o pedido.
+create or replace function public.request_absence_change(p_absence text, p_type text, p_start date, p_end date, p_period text, p_note text)
+returns public.absences language plpgsql security definer set search_path = '' as $$
+declare v_row public.absences;
+begin
+  select * into v_row from public.absences
+   where id = p_absence and member_id = (select private.get_my_member_id()) and status = 'aprovada' and reason <> 'Estágio' for update;
+  if not found then
+    raise exception 'Só pode pedir alterações às suas ausências já aprovadas.' using errcode = '42501';
+  end if;
+  if p_type = 'alterar' and (p_start is null or p_end is null or p_end < p_start) then
+    raise exception 'O intervalo de datas é inválido.';
+  end if;
+  update public.absences set change_type = p_type,
+      change_start = case when p_type = 'alterar' then p_start end,
+      change_end = case when p_type = 'alterar' then p_end end,
+      change_period = case when p_type = 'alterar' then coalesce(p_period, 'full') end,
+      change_note = case when p_type is null then null else left(trim(coalesce(p_note, '')), 500) end,
+      change_at = case when p_type is null then null else now() end
+    where id = p_absence returning * into v_row;
+  return v_row;
+end;
+$$;
+revoke execute on function public.request_absence_change(text, text, date, date, text, text) from public, anon;
+grant execute on function public.request_absence_change(text, text, date, date, text, text) to authenticated;
+
 -- ---------------------------------------------------------------------
 -- 10. Realtime
 -- ---------------------------------------------------------------------
@@ -1609,7 +1731,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['areas', 'sectors', 'members', 'member_assignments', 'absences', 'coverage_rules', 'app_settings',
-                           'intern_rotations', 'intern_evaluations', 'student_evaluations', 'audit_logs'] loop
+                           'intern_rotations', 'intern_evaluations', 'student_evaluations', 'vacation_entitlements', 'audit_logs'] loop
     if not exists (
       select 1 from pg_publication_tables
       where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t

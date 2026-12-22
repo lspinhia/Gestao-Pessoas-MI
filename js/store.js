@@ -14,6 +14,7 @@
     internEvaluations: [],
     studentEvaluations: [],
     auditLogs: [],
+    vacationEntitlements: [],
     assignments: [],
     anonMembers: [],
     anonAbsences: [],
@@ -27,6 +28,7 @@
 
   function notify() {
     invalidateAssignmentIndex();
+    excessCache = null;
     for (var i = 0; i < listeners.length; i++) {
       try {
         listeners[i](state);
@@ -47,6 +49,7 @@
         studentEvaluations: state.studentEvaluations,
         auditLogs: (state.auditLogs || []).slice(0, 300),
         assignments: state.assignments || [],
+        vacationEntitlements: state.vacationEntitlements || [],
         coverageRules: state.coverageRules,
         settings: state.settings,
         organization: state.organization || null,
@@ -109,6 +112,7 @@
           state.studentEvaluations = parsed.studentEvaluations || [];
           state.auditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
           state.assignments = Array.isArray(parsed.assignments) ? parsed.assignments : [];
+          state.vacationEntitlements = parsed.vacationEntitlements || [];
           state.coverageRules = parsed.coverageRules || [];
           state.settings = parsed.settings || { customHolidays: [], alertOnlyWorkingDays: true };
           setOrganization(parsed.organization);
@@ -126,6 +130,7 @@
     state.internEvaluations = empty.internEvaluations || [];
     state.studentEvaluations = empty.studentEvaluations || [];
     state.auditLogs = [];
+    state.vacationEntitlements = [];
     state.assignments = [];
     state.anonMembers = [];
     state.anonAbsences = [];
@@ -239,6 +244,7 @@
     }
     state.anonMembers = data.anonMembers || [];
     state.anonAbsences = data.anonAbsences || [];
+    state.vacationEntitlements = data.vacationEntitlements || [];
     state.coverageRules = data.coverageRules;
     state.settings = data.settings;
     notify();
@@ -547,6 +553,16 @@
       GESTOR_ROLES.indexOf(member.role) >= 0 && userHasSector(user, member.sector));
   }
 
+  // Quem decide os pedidos de uma pessoa nas datas de uma ausência.
+  function decidesFor(absence) {
+    var user = getCurrentUser();
+    if (isAdmin(user)) return true;
+    var m = getMemberById(absence.memberId);
+    if (user.role === 'coordenador') return coordManages(user, m, absence.startDate, absence.endDate);
+    // O Gestor de Sector decide pelas pessoas da sua enfermaria; os seus próprios pedidos vão ao Coordenador da área.
+    return user.role === 'gestor_sector' && !!sameSectorMember(user, m) && m.id !== user.id;
+  }
+
   function sameSectorMember(user, member) {
     return !!(user && member && !App.isLeadershipRole(member.role) && userHasSector(user, member.sector));
   }
@@ -801,16 +817,19 @@
       return Permissions.canEditAbsence(absence);
     },
     canApproveAbsence: function (absence) {
+      return !!absence && !absence.isAnonymous && absence.status === 'pendente' && decidesFor(absence);
+    },
+    // Pedidos para cancelar ou alterar ausências aprovadas (v2.22.0): decide quem pode aprovar a ausência.
+    canDecideChange: function (absence) {
+      return !!absence && !absence.isAnonymous && absence.status === 'aprovada' && !!absence.change && decidesFor(absence);
+    },
+    canRequestChange: function (absence) {
+      return !!absence && !absence.isAnonymous && absence.memberId === getCurrentUser().id && absence.status === 'aprovada' &&
+        absence.reason !== 'Estágio' && !Permissions.canEditAbsence(absence);
+    },
+    canManageVacationDays: function (memberId, year) {
       var user = getCurrentUser();
-      if (!absence || absence.isAnonymous || absence.status !== 'pendente') return false;
-      if (isAdmin(user)) return true;
-      var m = getMemberById(absence.memberId);
-      if (user.role === 'coordenador') return coordManages(user, m, absence.startDate, absence.endDate);
-      if (user.role === 'gestor_sector') {
-        // Gestor de setor aprova pessoas da sua enfermaria (os pedidos do próprio vão ao coordenador da área)
-        return !!(sameSectorMember(user, m) && m.id !== user.id);
-      }
-      return false;
+      return isAdmin(user) || coordManages(user, getMemberById(memberId), year + '-01-01', year + '-12-31');
     },
     canViewApprovalsTab: function () {
       if (!Permissions.hasAppAccess()) return false;
@@ -981,6 +1000,9 @@
       notes: (payload.notes || '').trim(),
       decisionNote: decisionNote,
       decidedAt: decidedAt,
+      // Uma ausência que deixa de estar aprovada ou cancelada perde o pedido e a marca respectivos (v2.22.0).
+      change: existing && status === 'aprovada' ? existing.change || null : null,
+      cancelledAt: existing && status === 'rejeitada' ? existing.cancelledAt || null : null,
       revision: revisionOf(payload, existing)
     };
     assertNoOverlap(record, existing);
@@ -1454,6 +1476,7 @@
       if (m.tutorId === id) m.tutorId = null;
     });
     state.absences = state.absences.filter(function (a) { return a.memberId !== id; });
+    state.vacationEntitlements = (state.vacationEntitlements || []).filter(function (v) { return v.memberId !== id; });
     state.internRotations = state.internRotations.filter(function (r) { return r.memberId !== id; });
     state.internEvaluations = state.internEvaluations.filter(function (e) { return e.memberId !== id; });
     state.studentEvaluations = state.studentEvaluations.filter(function (e) { return e.memberId !== id; });
@@ -2218,6 +2241,7 @@
     state.internEvaluations = empty.internEvaluations || [];
     state.studentEvaluations = empty.studentEvaluations || [];
     state.auditLogs = [];
+    state.vacationEntitlements = [];
     state.assignments = [];
     state.anonMembers = [];
     state.anonAbsences = [];
@@ -2240,6 +2264,7 @@
       members: state.members,
       assignments: state.assignments || [],
       absences: state.absences,
+      vacationEntitlements: state.vacationEntitlements || [],
       internRotations: state.internRotations,
       internEvaluations: state.internEvaluations,
       studentEvaluations: state.studentEvaluations,
@@ -2306,6 +2331,7 @@
     // As cópias anteriores à versão 2.20.0 não têm colocações: vale a enfermaria indicada em cada ficha.
     state.assignments = Array.isArray(parsed.assignments) ? parsed.assignments : [];
     state.absences = parsed.absences;
+    state.vacationEntitlements = parsed.vacationEntitlements || [];
     state.internRotations = parsed.internRotations || [];
     state.internEvaluations = parsed.internEvaluations || [];
     state.studentEvaluations = parsed.studentEvaluations || [];
@@ -2625,46 +2651,273 @@
     };
   }
 
-  function getMemberVacationBalance(memberId, year) {
-    var member = getMemberById(memberId);
-    var quota = member ? Number(member.vacationQuota != null ? member.vacationQuota : 22) : 22;
+  // ---------------------------------------------------------------------------
+  // Férias por ano (v2.22.0)
+  // ---------------------------------------------------------------------------
+  // Dias de um ano = dias desse ano (validados, ou os habituais da ficha) + dias por gozar de anos anteriores.
+  // Os dias gozados gastam primeiro os de anos anteriores, enquanto o prazo (se houver) o permitir.
+  function getVacationSettings() {
+    var s = state.settings || {};
+    return { startYear: Number(s.vacationStartYear) || 2027, limit: s.vacationCarryLimit || null };
+  }
+
+  function vacationCarryText() {
+    var v = getVacationSettings();
+    return v.limit
+      ? 'Os dias de anos anteriores podem ser gozados até ' + Number(v.limit.slice(3)) + ' de ' + D.MONTH_NAMES[Number(v.limit.slice(0, 2)) - 1].toLowerCase() + '.'
+      : 'Os dias por gozar passam para os anos seguintes, sem limite de tempo.';
+  }
+
+  function getVacationEntitlement(memberId, year) {
+    return (state.vacationEntitlements || []).find(function (v) { return v.memberId === memberId && v.year === year; }) || null;
+  }
+
+  // Dias úteis de férias de uma pessoa, por ano: { 2027: [{ iso, days, approved }] }, primeiro os aprovados.
+  // «extra» é uma ausência ainda não gravada (ou a versão em edição de uma já gravada).
+  function vacationDaysByYear(memberId, extra) {
     var customHolidays = state.settings.customHolidays || [];
-    var yearStart = year + '-01-01';
-    var yearEnd = year + '-12-31';
-
-    var usedDays = 0;
-    var pendingDays = 0;
-
+    var list = absencesForViewer().filter(function (a) {
+      return a.memberId === memberId && a.reason === 'Férias' && a.status !== 'rejeitada' && !(extra && a.id === extra.id);
+    });
+    if (extra) list.push(extra);
     // Aprovadas primeiro: um dia já aprovado não volta a contar por constar também de um pedido pendente.
-    var viewAbs = absencesForViewer().filter(function (a) { return a.memberId === memberId; }).sort(function (a, b) {
-      return (a.status === 'aprovada' ? 0 : 1) - (b.status === 'aprovada' ? 0 : 1);
+    list.sort(function (a, b) {
+      return (a.status === 'aprovada' ? 0 : 1) - (b.status === 'aprovada' ? 0 : 1) || a.startDate.localeCompare(b.startDate);
     });
     var taken = {};
-    for (var i = 0; i < viewAbs.length; i++) {
-      var a = viewAbs[i];
-      if (a.memberId !== memberId) continue;
-      if (a.reason !== 'Férias') continue;
-      if (a.status === 'rejeitada') continue;
-      if (a.endDate < yearStart || a.startDate > yearEnd) continue;
-
-      var clampedStart = a.startDate < yearStart ? yearStart : a.startDate;
-      var clampedEnd = a.endDate > yearEnd ? yearEnd : a.endDate;
-      var workDays = 0;
-      D.eachDayBetween(clampedStart, clampedEnd).forEach(function (iso) {
-        if (D.isWorkingDay(iso, customHolidays)) workDays += takeDay(taken, iso, a.period);
+    var byYear = {};
+    list.forEach(function (a) {
+      D.eachDayBetween(a.startDate, a.endDate).forEach(function (iso) {
+        var days = D.isWorkingDay(iso, customHolidays) ? takeDay(taken, iso, a.period) : 0;
+        var y = Number(iso.slice(0, 4));
+        if (days) (byYear[y] = byYear[y] || []).push({ iso: iso, days: days, approved: a.status === 'aprovada' });
       });
+    });
+    return byYear;
+  }
 
-      if (a.status === 'aprovada') usedDays += workDays;
-      else if (a.status === 'pendente') pendingDays += workDays;
-    }
+  // Primeiro ano cujos dias por gozar transitam: o das Definições ou, se for posterior, o da chegada da pessoa.
+  function firstCarryYear(member) {
+    var first = member.stayStartDate || null;
+    (state.assignments || []).forEach(function (a) {
+      if (a.memberId === member.id && !member.stayStartDate && (!first || a.startDate < first)) first = a.startDate;
+    });
+    return Math.max(getVacationSettings().startYear, first ? Number(first.slice(0, 4)) : 0);
+  }
 
+  function computeVacationYear(member, year, byYear) {
+    var ent = getVacationEntitlement(member.id, year);
+    var isDefault = !ent || ent.days === null || ent.days === undefined;
+    var base = isDefault ? Number(member.vacationQuota != null ? member.vacationQuota : 22) : ent.days;
+    var auto = 0;
+    if (year > firstCarryYear(member)) auto = computeVacationYear(member, year - 1, byYear).leftover;
+    var carried = ent && ent.carried !== null && ent.carried !== undefined ? ent.carried : auto;
+    var limit = getVacationSettings().limit;
+    var limitIso = limit ? year + '-' + limit : null;
+    var carryLeft = carried;
+    var baseLeft = base;
+    var r = { auto: auto, base: base, isDefault: isDefault, carried: carried, used: 0, pending: 0, excess: 0, excessDays: {}, entitlement: ent };
+    var usedCarry = 0;
+    var usedBase = 0;
+    (byYear[year] || []).forEach(function (d) {
+      var fromCarry = !limitIso || d.iso <= limitIso ? Math.min(carryLeft, d.days) : 0;
+      var fromBase = Math.min(baseLeft, d.days - fromCarry);
+      var over = d.days - fromCarry - fromBase;
+      carryLeft -= fromCarry;
+      baseLeft -= fromBase;
+      if (d.approved) {
+        r.used += d.days;
+        usedCarry += fromCarry;
+        usedBase += d.days - fromCarry;
+      } else r.pending += d.days;
+      if (over > 0) {
+        r.excess += over;
+        r.excessDays[d.iso] = true;
+      }
+    });
+    // Depois do prazo, os dias de anos anteriores que não foram gozados deixam de contar.
+    r.expired = limitIso && todayISO() > limitIso ? carried - usedCarry : 0;
+    r.leftover = Math.max(0, base - usedBase) + (limitIso ? 0 : Math.max(0, carried - usedCarry));
+    return r;
+  }
+
+  function getMemberVacationBalance(memberId, year, extra) {
+    var member = getMemberById(memberId) || { id: memberId };
+    var r = computeVacationYear(member, year, vacationDaysByYear(memberId, extra));
+    var total = r.base + r.carried - r.expired;
+    var ent = r.entitlement;
     return {
       year: year,
-      quota: quota,
-      usedDays: usedDays,
-      pendingDays: pendingDays,
-      remainingDays: Math.max(0, quota - usedDays),
-      projectedRemaining: quota - usedDays - pendingDays
+      quota: total,
+      baseDays: r.base,
+      isDefault: r.isDefault,
+      carriedDays: r.carried,
+      expiredDays: r.expired,
+      usedDays: r.used,
+      pendingDays: r.pending,
+      remainingDays: Math.max(0, total - r.used),
+      projectedRemaining: total - r.used - r.pending,
+      excessDays: r.excess,
+      proposal: ent && ent.proposedDays !== null && ent.proposedDays !== undefined
+        ? { days: ent.proposedDays, carried: ent.proposedCarried !== undefined ? ent.proposedCarried : null, note: ent.proposedNote || '' } : null
+    };
+  }
+
+  function getAutomaticCarry(memberId, year) {
+    var member = getMemberById(memberId);
+    return member ? computeVacationYear(member, year, vacationDaysByYear(memberId)).auto : 0;
+  }
+
+  // Dias de férias em excesso, por pessoa. Guardados até à alteração seguinte: os calendários consultam-nos em cada célula.
+  var excessCache = null;
+  // A ausência excede o saldo de férias? Com «iso», só nesse dia; com «from» e «to», só nesse intervalo.
+  function isOverBalance(absence, iso, from, to) {
+    if (!absence || absence.reason !== 'Férias' || absence.status === 'rejeitada' || absence.isAnonymous) return false;
+    var user = getCurrentUser();
+    if (!user || (App.isMemberRole(user.role) && absence.memberId !== user.id)) return false;
+    if (!excessCache || excessCache.user !== user.id) excessCache = { user: user.id, days: {} };
+    var days = excessCache.days[absence.memberId];
+    if (!days) {
+      days = {};
+      var member = getMemberById(absence.memberId);
+      if (!member) return false;
+      var byYear = vacationDaysByYear(member.id);
+      Object.keys(byYear).forEach(function (y) { Object.assign(days, computeVacationYear(member, Number(y), byYear).excessDays); });
+      excessCache.days[absence.memberId] = days;
+    }
+    if (iso) return !!days[iso];
+    var start = from && from > absence.startDate ? from : absence.startDate;
+    var end = to && to < absence.endDate ? to : absence.endDate;
+    return Object.keys(days).some(function (d) { return d >= start && d <= end; });
+  }
+
+  function parseDays(value, max, label) {
+    if (value === null || value === undefined || String(value).trim() === '') return null;
+    var n = Number(String(value).replace(',', '.'));
+    if (!isFinite(n) || n < 0 || n > max || Math.round(n * 2) !== n * 2) throw new Error(label + ': indique um número entre 0 e ' + max + ' (pode usar meios dias).');
+    return n;
+  }
+
+  function putVacationEntitlement(record, action, text) {
+    var list = state.vacationEntitlements = state.vacationEntitlements || [];
+    var idx = list.findIndex(function (v) { return v.id === record.id || (v.memberId === record.memberId && v.year === record.year); });
+    if (idx >= 0) list[idx] = record;
+    else list.push(record);
+    var m = getMemberById(record.memberId);
+    recordAudit(action, 'ferias', record.id, m ? m.sector : '', text + ' de ' + (m ? App.formatMemberName(m) : record.memberId) + ' em ' + record.year);
+    saveLocal();
+    notify();
+    return record;
+  }
+
+  // Define (e valida) os dias de férias de uma pessoa num ano. Só Administradores e o Coordenador da área.
+  async function saveVacationDays(payload) {
+    if (!Permissions.canManageVacationDays(payload.memberId, payload.year)) throw new Error('Sem permissão para definir os dias de férias desta pessoa.');
+    var existing = getVacationEntitlement(payload.memberId, payload.year);
+    var days = parseDays(payload.days, 200, 'Dias do ano');
+    if (days === null) throw new Error('Indique os dias de férias do ano.');
+    var record = {
+      id: existing ? existing.id : App.uuid(),
+      revision: revisionOf(payload, existing),
+      memberId: payload.memberId,
+      year: payload.year,
+      days: days,
+      carried: parseDays(payload.carried, 400, 'Dias de anos anteriores'),
+      proposedDays: null,
+      proposedCarried: null,
+      proposedNote: '',
+      proposedAt: null,
+      decisionNote: (payload.decisionNote || '').trim(),
+      decidedAt: new Date().toISOString()
+    };
+    if (state.mode === 'cloud') record = await App.Cloud.upsertVacationDays(record);
+    return putVacationEntitlement(record, existing ? 'editar' : 'criar', 'Dias de férias');
+  }
+
+  // A própria pessoa preenche os seus dias (ou, sem «days», retira o que preencheu). Ficam a aguardar validação.
+  async function proposeVacationDays(payload) {
+    var user = getCurrentUser();
+    var existing = getVacationEntitlement(user.id, payload.year);
+    var days = parseDays(payload.days, 200, 'Dias do ano');
+    var carried = days === null ? null : parseDays(payload.carried, 400, 'Dias de anos anteriores');
+    if (days === null && !(existing && existing.proposedDays !== null)) throw new Error('Indique os dias de férias do ano.');
+    var record = Object.assign({ id: App.uuid(), revision: 0, memberId: user.id, year: payload.year, days: null, carried: null, decisionNote: '', decidedAt: null }, existing, {
+      proposedDays: days,
+      proposedCarried: carried,
+      proposedNote: (payload.note || '').trim(),
+      proposedAt: days === null ? null : new Date().toISOString()
+    });
+    if (days !== null) record.decisionNote = '';
+    if (state.mode === 'cloud') record = await App.Cloud.proposeVacationDays({ year: payload.year, days: days, carried: carried, note: payload.note });
+    return putVacationEntitlement(record, 'editar', 'Dias de férias preenchidos pelo próprio:');
+  }
+
+  async function decideVacationDays(id, accept, note) {
+    var ent = (state.vacationEntitlements || []).find(function (v) { return v.id === id; });
+    if (!ent || ent.proposedDays === null) throw new Error('Este pedido já foi decidido ou retirado.');
+    if (!Permissions.canManageVacationDays(ent.memberId, ent.year)) throw new Error('Sem permissão para validar os dias de férias desta pessoa.');
+    var record = Object.assign({}, ent, {
+      days: accept ? ent.proposedDays : ent.days,
+      carried: accept ? ent.proposedCarried : ent.carried,
+      proposedDays: null, proposedCarried: null, proposedNote: '', proposedAt: null,
+      decisionNote: (note || '').trim() || (accept ? '' : 'Não validado.'),
+      decidedAt: new Date().toISOString()
+    });
+    if (state.mode === 'cloud') record = await App.Cloud.upsertVacationDays(record);
+    return putVacationEntitlement(record, accept ? 'aprovar' : 'rejeitar', 'Dias de férias');
+  }
+
+  // Pedir para cancelar ou alterar uma ausência própria já aprovada; sem «change», retira o pedido.
+  async function requestAbsenceChange(id, change) {
+    var a = state.absences.find(function (x) { return x.id === id; });
+    if (!a || !Permissions.canRequestChange(a)) throw new Error('Só pode pedir alterações às suas ausências já aprovadas.');
+    if (change && change.type === 'alterar') {
+      if (!change.start || !change.end || change.start > change.end) throw new Error('O intervalo de datas é inválido.');
+      if (change.start === a.startDate && change.end === a.endDate && (change.period || 'full') === (a.period || 'full')) throw new Error('As datas pedidas são iguais às atuais.');
+      assertNoOverlap(Object.assign({}, a, { startDate: change.start, endDate: change.end, period: change.period || 'full' }), a);
+    }
+    var updated;
+    if (state.mode === 'cloud') updated = await App.Cloud.requestAbsenceChange(id, change);
+    else {
+      updated = Object.assign({}, a, { change: change ? Object.assign({}, change, { note: (change.note || '').trim(), at: new Date().toISOString() }) : null });
+      if (updated.change && change.type === 'cancelar') Object.assign(updated.change, { start: null, end: null, period: null });
+    }
+    return putAbsence(updated, 'editar', change ? (change.type === 'cancelar' ? 'Pedido de cancelamento' : 'Pedido de alteração') : 'Retirado o pedido');
+  }
+
+  async function decideAbsenceChange(id, accept, note) {
+    var a = state.absences.find(function (x) { return x.id === id; });
+    if (!a || !a.change) throw new Error('Este pedido já foi decidido ou retirado.');
+    if (!Permissions.canDecideChange(a)) throw new Error('Sem permissão para decidir este pedido.');
+    var c = a.change;
+    var updated = Object.assign({}, a, { change: null, decisionNote: (note || '').trim() || a.decisionNote, decidedAt: new Date().toISOString() });
+    if (accept && c.type === 'cancelar') Object.assign(updated, { status: 'rejeitada', cancelledAt: updated.decidedAt });
+    if (accept && c.type === 'alterar') {
+      Object.assign(updated, { startDate: c.start, endDate: c.end, period: c.period || 'full' });
+      assertNoOverlap(updated, a);
+    }
+    if (state.mode === 'cloud') updated = await App.Cloud.upsertAbsence(updated);
+    return putAbsence(updated, accept && c.type === 'cancelar' ? 'cancelar' : 'editar',
+      (accept ? 'Aceite o pedido de ' : 'Recusado o pedido de ') + (c.type === 'cancelar' ? 'cancelamento' : 'alteração'));
+  }
+
+  function putAbsence(record, action, text) {
+    var idx = state.absences.findIndex(function (x) { return x.id === record.id; });
+    if (idx >= 0) state.absences[idx] = record;
+    var m = getMemberById(record.memberId);
+    recordAudit(action, 'ausencia', record.id, m ? m.sector : '', text + ': ' + (m ? App.formatMemberName(m) : record.memberId) + ' · ' + record.reason + ' (' + D.formatDatePT(record.startDate) + ' a ' + D.formatDatePT(record.endDate) + ')');
+    saveLocal();
+    notify();
+    return record;
+  }
+
+  // Pedidos sobre ausências aprovadas e dias de férias por validar, no âmbito de quem está a usar a app.
+  function getPendingVacationWork() {
+    return {
+      changes: state.absences.filter(Permissions.canDecideChange),
+      proposals: (state.vacationEntitlements || []).filter(function (v) {
+        return v.proposedDays !== null && v.proposedDays !== undefined && !!getMemberById(v.memberId) && Permissions.canManageVacationDays(v.memberId, v.year);
+      })
     };
   }
 
@@ -3189,6 +3442,17 @@
     Permissions: Permissions,
     saveAbsence: saveAbsence,
     decideAbsence: decideAbsence,
+    requestAbsenceChange: requestAbsenceChange,
+    decideAbsenceChange: decideAbsenceChange,
+    getVacationSettings: getVacationSettings,
+    vacationCarryText: vacationCarryText,
+    getVacationEntitlement: getVacationEntitlement,
+    getAutomaticCarry: getAutomaticCarry,
+    saveVacationDays: saveVacationDays,
+    proposeVacationDays: proposeVacationDays,
+    decideVacationDays: decideVacationDays,
+    getPendingVacationWork: getPendingVacationWork,
+    isOverBalance: isOverBalance,
     deleteAbsence: deleteAbsence,
     saveMember: saveMember,
     inviteMember: inviteMember,
