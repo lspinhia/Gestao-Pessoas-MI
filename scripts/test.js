@@ -1996,6 +1996,121 @@ async function testGanttMap219() {
   assert.ok(read('sw.js').includes("'./js/gantt-map.js'") && read('index.html').includes('js/gantt-map.js'));
 }
 
+// Correcções da versão 2.20.0: leitura completa, cópias completas, sobreposições, decisões preservadas e motivos ocultos.
+async function testFixes220() {
+  // 1. Leitura por páginas, mesmo que o servidor devolva menos linhas do que as pedidas.
+  const cloudBox = createAppSandbox({});
+  const tables = { absences: [], members: [{ id: 'm1', name: 'Um', sector: 'Med. 3-B', category: 'Especialista', role: 'membro', active: true }] };
+  for (let i = 0; i < 2345; i++) tables.absences.push({ id: 'a' + i, member_id: 'm1', start_date: '2026-01-05', end_date: '2026-01-05', period: 'full', reason: 'Férias', status: 'aprovada' });
+  let maxRows = 1000;
+  let failing = null;
+  const query = (table) => {
+    let from = 0, to = Infinity, count = null;
+    const q = {
+      select: (c, o) => { count = o && o.count ? (tables[table] || []).length : null; return q; },
+      order: () => q, eq: () => q, limit: () => q,
+      range: (a, b) => { from = a; to = b; return q; },
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+      then: (ok, ko) => Promise.resolve(failing === table
+        ? { data: null, error: new Error('falha em ' + table) }
+        : { data: (tables[table] || []).slice(from, Math.min(to + 1, from + maxRows)), error: null, count: count }).then(ok, ko)
+    };
+    return q;
+  };
+  cloudBox.sandbox.supabase = { createClient: () => ({ from: query, rpc: () => Promise.resolve({ data: null }), auth: { onAuthStateChange: () => {} } }) };
+  cloudBox.load('js/supabase-client.js');
+  const Cloud = cloudBox.sandbox.App.Cloud;
+  Cloud.saveConfig('https://exemplo.invalid', 'chave');
+  assert.strictEqual((await Cloud.fetchAllData()).absences.length, 2345, 'Every absence must be read beyond the 1000-row limit');
+  maxRows = 300;
+  assert.strictEqual((await Cloud.fetchAllData()).absences.length, 2345, 'A lower server limit must not truncate the data');
+  failing = 'member_assignments';
+  await assert.rejects(() => Cloud.fetchAllData(), /member_assignments/, 'A failed table must not be read as empty');
+
+  // 2 a 6. Regras da app.
+  const person = (id, role, sector) => ({ id: id, name: 'Pessoa ' + id, title: '', sector: sector || 'Med. 3-B', category: id === 'int' ? 'Interno Formação Específica' : 'Especialista', role: role, active: true, vacationQuota: 22 });
+  const { sandbox } = createAppSandbox();
+  const App = sandbox.App;
+  const S = App.Store;
+  const st = S.getState();
+  st.members = [person('adm', 'administrador', 'Direção'), person('ges', 'gestor_sector'), person('mem', 'membro'), person('col', 'membro'), person('int', 'membro')];
+  st.absences = [];
+  st.assignments = [{ id: 'p1', memberId: 'mem', sectorId: 'Med. 3-C', startDate: '2026-01-01', endDate: '2026-02-28' }, { id: 'p2', memberId: 'mem', sectorId: 'Med. 3-B', startDate: '2026-03-01', endDate: null }];
+  const abs = (memberId, startDate, endDate, extra) => S.saveAbsence(Object.assign({ memberId: memberId, startDate: startDate, endDate: endDate, period: 'full', reason: 'Férias', status: 'aprovada' }, extra || {}));
+
+  S.setDemoUser('adm');
+  await abs('mem', '2027-03-01', '2027-03-05');
+  await assert.rejects(() => abs('mem', '2027-03-05', '2027-03-08', { reason: 'Folgas' }), /Já existe uma ausência/, 'Overlap must be refused');
+  await abs('mem', '2027-04-05', '2027-04-05', { period: 'morning', reason: 'Folgas' });
+  await abs('mem', '2027-04-05', '2027-04-05', { period: 'afternoon', reason: 'Folgas' });
+  await assert.rejects(() => abs('mem', '2027-04-05', '2027-04-05', { period: 'morning' }), /Já existe uma ausência/);
+  const rejected = await abs('mem', '2027-05-03', '2027-05-04', { status: 'rejeitada' });
+  await abs('mem', '2027-05-03', '2027-05-04');
+  await assert.rejects(() => abs('mem', '2027-05-03', '2027-05-04', { id: rejected.id }), /Já existe uma ausência/, 'Reactivating a rejected request must be checked');
+
+  // Férias durante um estágio externo: aceites e contadas uma só vez.
+  await S.saveInternRotation({ memberId: 'int', title: 'Cardiologia', rotationType: 'externo', startDate: '2027-06-14', endDate: '2027-06-25' });
+  await abs('int', '2027-06-14', '2027-06-18');
+  await assert.rejects(() => S.saveInternRotation({ memberId: 'int', title: 'Outro', rotationType: 'externo', startDate: '2027-06-21', endDate: '2027-07-02' }), /Já existe uma ausência/);
+  const an = S.computeAnalytics('2027-06-14', '2027-06-25', { filters: {} });
+  assert.strictEqual(an.totalWorkingAbsences, 10, 'Each person-day must be counted once');
+
+  // Registos antigos já sobrepostos: contam uma só vez e continuam a poder ser decididos.
+  st.absences.push({ id: 'old', memberId: 'mem', startDate: '2027-03-03', endDate: '2027-03-08', period: 'full', reason: 'Férias', status: 'pendente', notes: '' });
+  let bal = S.getMemberVacationBalance('mem', 2027);
+  assert.strictEqual(JSON.stringify([bal.usedDays, bal.pendingDays]), '[7,1]', 'Overlapping vacation days must be counted once');
+  await S.decideAbsence('old', 'aprovada', '');
+  assert.strictEqual(S.getMemberVacationBalance('mem', 2027).usedDays, 8);
+
+  // Editar uma ausência decidida mantém a decisão.
+  const p = await abs('col', '2027-09-06', '2027-09-10', { status: 'pendente' });
+  await S.decideAbsence(p.id, 'aprovada', 'Nota');
+  const decidedAt = st.absences.find((a) => a.id === p.id).decidedAt;
+  S.setDemoUser('ges');
+  const edited = await abs('col', '2027-09-06', '2027-09-09', { id: p.id, status: undefined });
+  assert.strictEqual(JSON.stringify([edited.status, edited.decisionNote, edited.decidedAt]), JSON.stringify(['aprovada', 'Nota', decidedAt]), 'Editing must keep the decision');
+
+  // O Gestor de Sector não decide nem altera as suas próprias ausências aprovadas.
+  const own = await abs('ges', '2027-10-04', '2027-10-08');
+  assert.strictEqual(own.status, 'pendente');
+  assert.strictEqual((await abs('ges', '2027-10-04', '2027-10-07', { id: own.id })).status, 'pendente');
+  S.setDemoUser('adm');
+  await S.decideAbsence(own.id, 'aprovada', '');
+  S.setDemoUser('ges');
+  await assert.rejects(() => abs('ges', '2027-10-04', '2027-10-06', { id: own.id }), /Sem permissão/);
+  assert.strictEqual(S.Permissions.canManageRotation('ges'), false);
+  assert.strictEqual(S.Permissions.canManageRotation('int'), true);
+
+  // Membro Clássico: sem o motivo das ausências dos colegas, nem filtro por razão.
+  S.setDemoUser('mem');
+  const html = App.Views.Calendars.render();
+  assert.ok(html.indexOf('flt-reason') < 0, 'The reason filter must be hidden from members');
+  const seen = S.computeAnalytics('2027-09-01', '2027-09-30', { filters: {} }).byReason.filter((r) => r.count > 0);
+  assert.strictEqual(seen.length, 0, 'Colleague reasons must be hidden');
+
+  // Cópia de segurança: colocações, áreas e enfermarias sobrevivem a exportar e importar.
+  S.setDemoUser('adm');
+  const backup = S.exportBackupJSON();
+  const other = createAppSandbox();
+  other.sandbox.App.Store.importBackupJSON(backup);
+  const restored = other.sandbox.App.Store.getState();
+  assert.strictEqual(JSON.stringify(restored.assignments), JSON.stringify(st.assignments), 'Placements must survive a restore');
+  assert.strictEqual(JSON.stringify(other.sandbox.App.Store.getOrganization()), JSON.stringify(S.getOrganization()), 'Areas and wards must survive a restore');
+  const v1 = JSON.parse(backup);
+  delete v1.assignments; delete v1.organization; v1.version = 1;
+  other.sandbox.App.Store.importBackupJSON(JSON.stringify(v1));
+  assert.strictEqual(other.sandbox.App.Store.getState().assignments.length, 0, 'Older backups must still be accepted');
+
+  // Base de dados: a migração e o esquema têm de conter as mesmas regras.
+  const schema = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
+  const migration = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.20.0_ausencias_e_privacidade.sql'), 'utf8');
+  [schema, migration].forEach((sql) => {
+    assert.strictEqual(sql.split('private.same_sector_member(member_id) and member_id <> (select private.get_my_member_id())').length - 1, 4);
+    assert.ok(sql.includes("'reason', 'Ausência', 'status', ab.status"));
+    assert.ok(sql.includes('create trigger check_absence_overlap'));
+  });
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -2021,7 +2136,8 @@ const tests = [
   ['Coordinators: read-only interns and students of other areas', testCoordinatorReadOnlyOtherAreas],
   ['Gestor de Sector manages own sector; Membro Plus and Membro Clássico limited views (2.14.0)', testGestorAndMemberPlusProfiles],
   ['Audit fixes: idle logout, web backup prompt, confirmed e-mail, notifications, CI tests (2.18.0)', testAuditFixes218],
-  ['Gantt maps: present/allocated counts, ward history and exports (2.19.0)', testGanttMap219]
+  ['Gantt maps: present/allocated counts, ward history and exports (2.19.0)', testGanttMap219],
+  ['Complete reads and backups, overlaps, kept decisions and hidden reasons (2.20.0)', testFixes220]
 ];
 
 (async function runAll() {

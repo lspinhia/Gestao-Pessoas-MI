@@ -978,6 +978,7 @@
     userMenuEl.setAttribute('role', 'menu');
     userMenuEl.innerHTML =
       '<div class="user-menu-head"><strong>' + App.escapeHtml(App.formatMemberName(user)) + '</strong>' +
+      '<small>' + App.escapeHtml((App.CONFIG.ROLES[user.role] || App.CONFIG.ROLES.consulta).label) + '</small>' +
       '<small>' + App.escapeHtml(email || (isCloud ? '' : 'Modo local (dados só neste dispositivo)')) + '</small></div>' +
       items.map(function (it) {
         return '<button type="button" role="menuitem" class="user-menu-item' + (it.danger ? ' danger' : '') + '" data-user-act="' + it.act + '">' +

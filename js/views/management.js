@@ -1705,6 +1705,15 @@
             App.UI.toast('Não existem dados locais para enviar para a Cloud.', 'warning');
             return;
           }
+          // A Cloud recusa ausências sobrepostas (v2.20.0): avisar antes de enviar seja o que for.
+          var clashes = (source.absences || []).filter(function (a) { return App.Store.findOverlappingAbsence(a, source.absences); });
+          if (clashes.length) {
+            var names = clashes.map(function (a) {
+              var m = (source.members || []).find(function (x) { return x.id === a.memberId; });
+              return (m ? m.name : '?') + ' (' + D.formatDatePT(a.startDate) + ' a ' + D.formatDatePT(a.endDate) + ')';
+            });
+            throw new Error('há ausências sobrepostas, que têm de ser corrigidas primeiro: ' + names.slice(0, 6).join('; ') + (names.length > 6 ? '…' : ''));
+          }
           await App.Cloud.pushLocalDataToCloud(source);
           await App.Store.refreshFromCloud();
           App.UI.toast('Dados enviados para a Cloud com sucesso!', 'success');

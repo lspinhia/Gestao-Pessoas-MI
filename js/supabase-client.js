@@ -539,11 +539,34 @@
     };
   }
 
-  async function fetchAssignments() {
+  // Lê a tabela inteira, por páginas (v2.20.0). O Supabase entrega no máximo «Max Rows» linhas por pedido
+  // (1000 por omissão) e não avisa quando corta: sem isto, os registos a mais desapareciam em silêncio.
+  // O avanço faz-se pelo número de linhas realmente recebidas, para funcionar com qualquer limite do projeto.
+  var PAGE_SIZE = 1000;
+  async function fetchAllRows(table, orderBy, ascending) {
     var sb = getClient();
-    var res = await sb.from('member_assignments').select('*').order('start_date');
-    if (res.error) throw res.error;
-    return (res.data || []).map(mapAssignmentFromDb);
+    var rows = [];
+    var seen = {};
+    var from = 0;
+    var total = null;
+    for (;;) {
+      var res = await sb.from(table).select('*', from === 0 ? { count: 'exact' } : undefined)
+        .order(orderBy, { ascending: ascending !== false }).order('id').range(from, from + PAGE_SIZE - 1);
+      if (res.error) throw res.error;
+      var batch = res.data || [];
+      batch.forEach(function (r) {
+        if (seen[r.id]) return;
+        seen[r.id] = true;
+        rows.push(r);
+      });
+      if (from === 0 && typeof res.count === 'number') total = res.count;
+      from += batch.length;
+      if (!batch.length || (total !== null && from >= total)) return rows;
+    }
+  }
+
+  async function fetchAssignments() {
+    return (await fetchAllRows('member_assignments', 'start_date')).map(mapAssignmentFromDb);
   }
 
   async function fetchMember(id) {
@@ -613,45 +636,41 @@
     // Aplica mudanças de enfermaria agendadas que entraram hoje em vigor (sem efeito quando nada mudou).
     await sb.rpc('refresh_current_sectors').then(function () {}, function () {});
 
-    var orgResults = await Promise.all([
-      sb.from('areas').select('*').order('sort_order').then(function (r) { return r; }, function () { return { data: [] }; }),
-      sb.from('sectors').select('*').order('sort_order').then(function (r) { return r; }, function () { return { data: [] }; }),
-      sb.from('member_assignments').select('*').order('start_date').then(function (r) { return r; }, function () { return { data: [] }; })
-    ]);
-    var areaRows = (!orgResults[0].error && Array.isArray(orgResults[0].data)) ? orgResults[0].data : [];
-    var sectorRows = (!orgResults[1].error && Array.isArray(orgResults[1].data)) ? orgResults[1].data : [];
-    var assignmentRows = (!orgResults[2].error && Array.isArray(orgResults[2].data)) ? orgResults[2].data : [];
-
+    // Uma falha em qualquer destas tabelas interrompe a leitura (v2.20.0): antes, algumas ficavam vazias sem aviso,
+    // e uma cópia de segurança feita nesse momento sairia incompleta.
     var results = await Promise.all([
-      sb.from('members').select('*').order('name'),
-      sb.from('absences').select('*').order('start_date', { ascending: false }),
-      sb.from('coverage_rules').select('*'),
+      fetchAllRows('areas', 'sort_order'),
+      fetchAllRows('sectors', 'sort_order'),
+      fetchAllRows('member_assignments', 'start_date'),
+      fetchAllRows('members', 'name'),
+      fetchAllRows('absences', 'start_date', false),
+      fetchAllRows('coverage_rules', 'sector'),
+      fetchAllRows('intern_rotations', 'start_date', false),
+      fetchAllRows('intern_evaluations', 'evaluation_date', false),
+      fetchAllRows('student_evaluations', 'evaluation_date', false),
       sb.from('app_settings').select('*').eq('id', 1).maybeSingle(),
       sb.rpc('get_anonymous_aggregates').then(function (r) { return r; }, function () { return { data: null }; }),
-      sb.from('intern_rotations').select('*').order('start_date', { ascending: false }).then(function (r) { return r; }, function () { return { data: [] }; }),
-      sb.from('intern_evaluations').select('*').order('evaluation_date', { ascending: false }).then(function (r) { return r; }, function () { return { data: [] }; }),
       sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200).then(function (r) { return r; }, function () { return { data: [] }; }),
-      sb.from('student_evaluations').select('*').order('evaluation_date', { ascending: false }).then(function (r) { return r; }, function () { return { data: [] }; }),
       sb.rpc('get_sector_directory').then(function (r) { return r; }, function () { return { data: null }; })
     ]);
+    if (results[9].error) throw results[9].error;
 
-    for (var i = 0; i < 4; i++) {
-      if (results[i].error) throw results[i].error;
-    }
-
-    var settingsRow = results[3].data;
-    var anonData = (results[4] && !results[4].error && results[4].data) ? results[4].data : { members: [], absences: [] };
-    var rotationsRows = (results[5] && !results[5].error && Array.isArray(results[5].data)) ? results[5].data : [];
-    var evaluationsRows = (results[6] && !results[6].error && Array.isArray(results[6].data)) ? results[6].data : [];
-    var auditRows = (results[7] && !results[7].error && Array.isArray(results[7].data)) ? results[7].data : [];
-    var studentEvalsRows = (results[8] && !results[8].error && Array.isArray(results[8].data)) ? results[8].data : [];
-    var dirData = (results[9] && !results[9].error && results[9].data) ? results[9].data : { members: [], absences: [] };
+    var areaRows = results[0];
+    var sectorRows = results[1];
+    var assignmentRows = results[2];
+    var rotationsRows = results[6];
+    var evaluationsRows = results[7];
+    var studentEvalsRows = results[8];
+    var settingsRow = results[9].data;
+    var anonData = (results[10] && !results[10].error && results[10].data) ? results[10].data : { members: [], absences: [] };
+    var auditRows = (results[11] && !results[11].error && Array.isArray(results[11].data)) ? results[11].data : [];
+    var dirData = (results[12] && !results[12].error && results[12].data) ? results[12].data : { members: [], absences: [] };
     return {
       areas: areaRows.map(function (a) { return { id: a.id, name: a.name, color: a.color, sortOrder: a.sort_order || 0, active: a.active !== false }; }),
       sectors: sectorRows.map(mapSectorFromDb),
       assignments: assignmentRows.map(mapAssignmentFromDb),
-      members: (results[0].data || []).map(mapMemberFromDb),
-      absences: (results[1].data || []).map(mapAbsenceFromDb),
+      members: results[3].map(mapMemberFromDb),
+      absences: results[4].map(mapAbsenceFromDb),
       internRotations: rotationsRows.map(mapRotationFromDb),
       internEvaluations: evaluationsRows.map(mapEvaluationFromDb),
       studentEvaluations: studentEvalsRows.map(mapStudentEvaluationFromDb),
@@ -660,7 +679,7 @@
       directoryAbsences: Array.isArray(dirData.absences) ? dirData.absences : [],
       anonMembers: Array.isArray(anonData.members) ? anonData.members : [],
       anonAbsences: Array.isArray(anonData.absences) ? anonData.absences : [],
-      coverageRules: (results[2].data || []).map(mapRuleFromDb),
+      coverageRules: results[5].map(mapRuleFromDb),
       settings: {
         customHolidays: (settingsRow && settingsRow.custom_holidays) || [],
         alertOnlyWorkingDays: settingsRow ? settingsRow.alert_only_working_days !== false : true,
@@ -801,6 +820,18 @@
   async function pushLocalDataToCloud(localState) {
     var sb = getClient();
     if (!sb) throw new Error('Supabase não configurado.');
+    // Áreas e enfermarias da cópia que ainda não existam na Cloud (v2.20.0); as existentes não são alteradas.
+    var org = localState.organization;
+    if (org && Array.isArray(org.areas) && Array.isArray(org.sectors)) {
+      var haveAreas = (await fetchAllRows('areas', 'sort_order')).map(function (a) { return a.id; });
+      var haveSectors = (await fetchAllRows('sectors', 'sort_order')).map(function (x) { return x.id; });
+      for (var ai = 0; ai < org.areas.length; ai++) {
+        if (haveAreas.indexOf(org.areas[ai].id) < 0) await upsertArea(org.areas[ai]);
+      }
+      for (var si = 0; si < org.sectors.length; si++) {
+        if (haveSectors.indexOf(org.sectors[si].id) < 0) await upsertSector(org.sectors[si]);
+      }
+    }
     if (localState.members && localState.members.length) {
       var r1 = await sb.from('members').upsert(localState.members.map(mapMemberToDb));
       if (r1.error) throw r1.error;

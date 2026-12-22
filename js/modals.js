@@ -296,7 +296,10 @@
           }).join('; ') + (simAlerts.length > 3 ? '...' : '') + '</div></div>'
         : '';
 
-      box.innerHTML = (
+      var clash = canEdit ? App.Store.findOverlappingAbsence({ id: existing ? existing.id : 'tmp-preview', memberId: mId, startDate: sDate, endDate: eDate, period: per, reason: reas, status: statusVal }) : null;
+      var clashHtml = clash ? '<div class="banner banner-danger"><div>' + App.escapeHtml(App.Store.overlapMessage(clash)) + '</div></div>' : '';
+
+      box.innerHTML = clashHtml + (
         '<div class="banner banner-info"><div>' +
         '<strong>Duração calculada:</strong> ' + D.formatNumberPT(calc.workingDays) + ' dia(s) útil(eis) (' + D.formatNumberPT(calc.calendarDays) + ' de calendário, excluindo fins-de-semana e feriados PT).' +
         vacInfo +

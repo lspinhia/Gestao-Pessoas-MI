@@ -515,7 +515,8 @@
                 ['Coordenador ou Administrador', 'Aprovada (ou Pendente, se preferir)', '—']
               ] },
               { t: 'list', items: [
-                '**Editar e cancelar:** os membros editam ou cancelam os seus pedidos enquanto estão pendentes, em [[Aprovações]] › [[Os Meus Pedidos de Ausência]]. Se um membro alterar um pedido, este volta a Pendente.',
+                '**Editar e cancelar:** os membros editam ou cancelam os seus pedidos enquanto estão pendentes, em [[Aprovações]] › [[Os Meus Pedidos de Ausência]]. Se um membro alterar um pedido, este volta a Pendente. Quando um Gestor ou Coordenador corrige uma ausência já decidida, a decisão mantém-se.',
+                '**Ausências sobrepostas:** a app não aceita duas ausências da mesma pessoa nos mesmos dias (ou no mesmo meio dia). A exceção são os estágios, que podem coincidir com outra ausência, como férias gozadas durante um estágio externo; cada dia conta sempre uma só vez.',
                 '**Saldo de férias:** em [[Os Meus Pedidos de Ausência]] vê o plafond do ano, os dias gozados e os disponíveis.',
                 '**Permanência temporária:** quem tem datas de permanência só conta nos mapas e na cobertura durante esse período.'
               ] },
@@ -848,7 +849,7 @@
               { t: 'list', items: [
                 '**Cópia semanal:** de 7 em 7 dias, ao abrir a app, Administradores e Coordenadores recebem uma cópia JSON. Na app Windows é guardada automaticamente em Documentos\\Gestão de Pessoas\\Backups (12 mais recentes); na web a app pergunta primeiro se quer descarregar ([[Descarregar agora]] ou [[Agora não]], que volta a perguntar no dia seguinte).',
                 '**Aviso aos Administradores:** se a última cópia completa do Serviço tiver mais de 7 dias, surge um aviso com o botão [[Fazer cópia agora]].',
-                '**Exportar/Importar Backup JSON:** cópia manual completa (pessoas, ausências, estágios, avaliações, regras e feriados).'
+                '**Exportar/Importar Backup JSON:** cópia manual completa (pessoas, histórico de colocações, áreas e enfermarias, ausências, estágios, avaliações, regras e feriados). Não inclui o registo de auditoria. As cópias feitas antes da versão 2.20.0 não têm o histórico de colocações: faça uma nova.'
               ] },
               { t: 'p', x: '**Segurança, Notificações e Auditoria** (só Administradores):' },
               { t: 'list', items: [

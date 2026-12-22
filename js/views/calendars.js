@@ -511,7 +511,7 @@
       sectorChecksHtml +
       '      <select class="input-select" multiple data-ms="Todas as Categorias" id="flt-category" aria-label="Filtrar por categoria">' + catOpts + '</select>' +
       '      <select class="input-select" multiple data-ms="Todas as Pessoas" id="flt-member" aria-label="Filtrar por pessoa">' + memberOpts + '</select>' +
-      '      <select class="input-select" multiple data-ms="Todas as Razões" id="flt-reason" aria-label="Filtrar por razão">' + reasonOpts + '</select>' +
+      (reasonsAreHidden() ? '' : '      <select class="input-select" multiple data-ms="Todas as Razões" id="flt-reason" aria-label="Filtrar por razão">' + reasonOpts + '</select>') +
       '      <label class="checkbox-label" data-tooltip="Inclui pedidos pendentes de aprovação nos calendários e no cálculo de presenças."><input type="checkbox" id="flt-pending"' + (ui.filters.includePending ? ' checked' : '') + '> Incluir pendentes</label>' +
       '      <button type="button" class="btn btn-ghost btn-sm" id="flt-reset">Remover filtros</button>' +
       '    </div>' +
@@ -1598,7 +1598,14 @@
     );
   }
 
+  // Membro Clássico e Membro Plus não conhecem o motivo das ausências dos colegas (v2.20.0): filtrar por razão
+  // daria contagens erradas, pelo que o filtro não lhes é apresentado.
+  function reasonsAreHidden() {
+    return App.isMemberRole(App.Store.getCurrentUser().role);
+  }
+
   function render() {
+    if (reasonsAreHidden()) ui.filters.reason = 'ALL';
     saveCalendarPrefs();
     var bodyHtml = '';
     if (ui.subView === 'anual') bodyHtml = renderAnnualView();

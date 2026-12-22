@@ -49,6 +49,7 @@
         assignments: state.assignments || [],
         coverageRules: state.coverageRules,
         settings: state.settings,
+        organization: state.organization || null,
         demoUserId: state.demoUserId
       }));
     } catch (e) {
@@ -110,6 +111,7 @@
           state.assignments = Array.isArray(parsed.assignments) ? parsed.assignments : [];
           state.coverageRules = parsed.coverageRules || [];
           state.settings = parsed.settings || { customHolidays: [], alertOnlyWorkingDays: true };
+          setOrganization(parsed.organization);
           state.demoUserId = parsed.demoUserId || (parsed.members[0] && parsed.members[0].id) || null;
           return true;
         }
@@ -205,6 +207,13 @@
     state.coverageRules = data.coverageRules;
     state.settings = data.settings;
     notify();
+  }
+
+  // Organização guardada neste dispositivo ou vinda de uma cópia de segurança (v2.20.0).
+  function setOrganization(org) {
+    var ok = org && Array.isArray(org.areas) && org.areas.length && Array.isArray(org.sectors) && org.sectors.length;
+    state.organization = ok ? { areas: org.areas.slice(), sectors: org.sectors.slice() } : null;
+    if (ok) applyOrganization(state.organization.areas, state.organization.sectors);
   }
 
   // Substitui as áreas/enfermarias por omissão pelas da base de dados (geridas pelos administradores).
@@ -587,7 +596,8 @@
       if (a.memberId === user.id) return a;
       var col = getMemberById(a.memberId);
       if (col && col.active !== false && !App.isLeadershipRole(col.role) && col.sector === user.sector) {
-        return Object.assign({}, a, { isAnonymous: true });
+        // (v2.20.0) Sem o motivo: numa enfermaria pequena, a categoria e as datas bastariam para identificar a pessoa.
+        return Object.assign(limitedAbsence(a), { isAnonymous: true });
       }
       return a;
     });
@@ -747,7 +757,8 @@
       if (isAdmin(user)) return true;
       var m = getMemberById(absence.memberId);
       if (user.role === 'coordenador' && coordManages(user, m, absence.startDate, absence.endDate)) return true;
-      if (user.role === 'gestor_sector' && sameSectorMember(user, m)) return true;
+      // (v2.20.0) As ausências do próprio Gestor seguem a regra geral: só as pode alterar enquanto pendentes.
+      if (user.role === 'gestor_sector' && sameSectorMember(user, m) && m.id !== user.id) return true;
       return absence.memberId === user.id && absence.status === 'pendente';
     },
     canDeleteAbsence: function (absence) {
@@ -789,17 +800,20 @@
       return App.isLeadershipRole(role) || role === 'gestor_sector';
     },
     canManageStudentEvaluation: function (memberId) {
-      return Permissions.canManageRotation(memberId);
+      return Permissions.canManageEvaluation(memberId);
     },
     canManageRotation: function (memberId) {
       var user = getCurrentUser();
       if (isAdmin(user)) return true;
       var m = getMemberById(memberId);
       if (user.role === 'coordenador') return !!m && m.id !== user.id && coordManagesAnyTime(user, m);
-      if (user.role === 'gestor_sector') return sameSectorMember(user, m);
+      // (v2.20.0) Um estágio externo cria uma ausência já aprovada: o Gestor não regista os seus próprios estágios.
+      if (user.role === 'gestor_sector') return sameSectorMember(user, m) && m.id !== user.id;
       return false;
     },
     canManageEvaluation: function (memberId) {
+      var user = getCurrentUser();
+      if (user.role === 'gestor_sector') return sameSectorMember(user, getMemberById(memberId));
       return Permissions.canManageRotation(memberId);
     },
     getAllowedTargetMembers: function () {
@@ -819,15 +833,58 @@
     }
   };
 
+  // ---------------------------------------------------------------------------
+  // Ausências sobrepostas (v2.20.0; espelha private.check_absence_overlap)
+  // ---------------------------------------------------------------------------
+  // Duas ausências da mesma pessoa colidem se tiverem dias em comum e o mesmo turno (ou uma for de dia completo).
+  // Excepção: um estágio pode coincidir com outra ausência (por exemplo, férias gozadas durante um estágio externo).
+  function findOverlappingAbsence(rec, pool) {
+    if (!rec || !rec.memberId || !rec.startDate || !rec.endDate || rec.status === 'rejeitada') return null;
+    var period = rec.period || 'full';
+    return (pool || state.absences).find(function (a) {
+      var aPeriod = a.period || 'full';
+      return a.id !== rec.id && a.memberId === rec.memberId && a.status !== 'rejeitada' &&
+        a.startDate <= rec.endDate && a.endDate >= rec.startDate &&
+        (period === 'full' || aPeriod === 'full' || period === aPeriod) &&
+        (a.reason === 'Estágio') === (rec.reason === 'Estágio');
+    }) || null;
+  }
+
+  function overlapMessage(a) {
+    var st = (App.CONFIG.STATUSES[a.status] || {}).label || a.status;
+    return 'Já existe uma ausência nestas datas: ' + a.reason + ', de ' + D.formatDatePT(a.startDate) + ' a ' + D.formatDatePT(a.endDate) +
+      ' (' + String(st).toLowerCase() + '). Altere as datas ou corrija primeiro o registo existente.';
+  }
+
+  // Só se verifica quando a alteração pode criar uma sobreposição: um registo antigo já sobreposto continua a poder
+  // ser aprovado, rejeitado ou anotado.
+  function assertNoOverlap(rec, before) {
+    var touched = !before || before.memberId !== rec.memberId || before.startDate !== rec.startDate || before.endDate !== rec.endDate ||
+      (before.period || 'full') !== (rec.period || 'full') || before.reason !== rec.reason || before.status === 'rejeitada';
+    if (!touched) return;
+    var clash = findOverlappingAbsence(rec);
+    if (clash) throw new Error(overlapMessage(clash));
+  }
+
+  // Conta cada meio-dia de cada pessoa uma só vez, mesmo que haja registos sobrepostos.
+  // Devolve a fracção do dia (0, 0,5 ou 1) ainda não contada e marca-a como contada.
+  function takeDay(taken, key, period) {
+    var bits = period === 'morning' ? 1 : (period === 'afternoon' ? 2 : 3);
+    var free = bits & ~(taken[key] || 0);
+    taken[key] = (taken[key] || 0) | bits;
+    return ((free & 1) + ((free >> 1) & 1)) * 0.5;
+  }
+
   // Mutações
   async function saveAbsence(payload) {
     var user = getCurrentUser();
     var isNew = !payload.id;
+    var existing = null;
     if (isNew && !Permissions.canCreateForMember(payload.memberId)) {
       throw new Error('Sem permissão para registar ausência para este membro.');
     }
     if (!isNew) {
-      var existing = state.absences.find(function (a) { return a.id === payload.id; });
+      existing = state.absences.find(function (a) { return a.id === payload.id; });
       if (!existing || !Permissions.canEditAbsence(existing)) {
         throw new Error('Sem permissão para editar esta ausência.');
       }
@@ -851,8 +908,20 @@
       } else {
         status = 'pendente';
       }
-    } else if (App.isMemberRole(user.role)) {
+    } else if (App.isMemberRole(user.role) || (user.role === 'gestor_sector' && existing.memberId === user.id)) {
       status = 'pendente';
+    } else {
+      // (v2.20.0) Sem estado indicado (Gestor de Sector), mantém-se o que estava: editar não anula a decisão.
+      status = payload.status || existing.status;
+    }
+    // A nota e a data da decisão só deixam de valer se o estado mudar.
+    var decisionNote = payload.decisionNote || '';
+    var decidedAt = payload.decidedAt || null;
+    if (existing && status === existing.status) {
+      decisionNote = payload.decisionNote !== undefined ? payload.decisionNote : (existing.decisionNote || '');
+      decidedAt = payload.decidedAt || existing.decidedAt || null;
+    } else if (existing && status !== 'pendente') {
+      decidedAt = payload.decidedAt || new Date().toISOString();
     }
 
     var record = {
@@ -864,9 +933,10 @@
       reason: payload.reason || 'Férias',
       status: status,
       notes: (payload.notes || '').trim(),
-      decisionNote: payload.decisionNote || '',
-      decidedAt: payload.decidedAt || null
+      decisionNote: decisionNote,
+      decidedAt: decidedAt
     };
+    assertNoOverlap(record, existing);
 
     if (state.mode === 'cloud') {
       record = await App.Cloud.upsertAbsence(record);
@@ -1383,6 +1453,7 @@
         decisionNote: '',
         decidedAt: new Date().toISOString()
       };
+      assertNoOverlap(absRecord, existingAbsence);
       if (state.mode === 'cloud') {
         absRecord = await App.Cloud.upsertAbsence(absRecord);
       }
@@ -2093,6 +2164,7 @@
     state.assignments = [];
     state.anonMembers = [];
     state.anonAbsences = [];
+    state.organization = null;
     state.coverageRules = empty.coverageRules;
     state.settings = empty.settings;
     state.demoUserId = null;
@@ -2102,9 +2174,12 @@
 
   function exportBackupJSON() {
     return JSON.stringify({
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
+      // (v2.20.0) Áreas, enfermarias e histórico de colocações: sem eles, um restauro perdia quem esteve onde e quando.
+      organization: getOrganization(),
       members: state.members,
+      assignments: state.assignments || [],
       absences: state.absences,
       internRotations: state.internRotations,
       internEvaluations: state.internEvaluations,
@@ -2122,7 +2197,10 @@
     if (!parsed || !Array.isArray(parsed.members) || !Array.isArray(parsed.absences)) {
       throw new Error('Ficheiro JSON inválido.');
     }
+    setOrganization(parsed.organization);
     state.members = parsed.members.map(normalizeMember);
+    // As cópias anteriores à versão 2.20.0 não têm colocações: vale a enfermaria indicada em cada ficha.
+    state.assignments = Array.isArray(parsed.assignments) ? parsed.assignments : [];
     state.absences = parsed.absences;
     state.internRotations = parsed.internRotations || [];
     state.internEvaluations = parsed.internEvaluations || [];
@@ -2453,7 +2531,11 @@
     var usedDays = 0;
     var pendingDays = 0;
 
-    var viewAbs = absencesForViewer();
+    // Aprovadas primeiro: um dia já aprovado não volta a contar por constar também de um pedido pendente.
+    var viewAbs = absencesForViewer().filter(function (a) { return a.memberId === memberId; }).sort(function (a, b) {
+      return (a.status === 'aprovada' ? 0 : 1) - (b.status === 'aprovada' ? 0 : 1);
+    });
+    var taken = {};
     for (var i = 0; i < viewAbs.length; i++) {
       var a = viewAbs[i];
       if (a.memberId !== memberId) continue;
@@ -2463,14 +2545,13 @@
 
       var clampedStart = a.startDate < yearStart ? yearStart : a.startDate;
       var clampedEnd = a.endDate > yearEnd ? yearEnd : a.endDate;
-      var calc = D.calculateAbsenceDays({
-        startDate: clampedStart,
-        endDate: clampedEnd,
-        period: a.period
-      }, customHolidays);
+      var workDays = 0;
+      D.eachDayBetween(clampedStart, clampedEnd).forEach(function (iso) {
+        if (D.isWorkingDay(iso, customHolidays)) workDays += takeDay(taken, iso, a.period);
+      });
 
-      if (a.status === 'aprovada') usedDays += calc.workingDays;
-      else if (a.status === 'pendente') pendingDays += calc.workingDays;
+      if (a.status === 'aprovada') usedDays += workDays;
+      else if (a.status === 'pendente') pendingDays += workDays;
     }
 
     return {
@@ -2604,7 +2685,11 @@
     var matchingRecordsCount = 0;
     var pendingCount = 0;
 
-    var allAnalyticsAbsences = getAggregateAbsencePool();
+    // Cada dia de cada pessoa conta uma só vez (v2.20.0). Quando há sobreposição, prevalece o registo aprovado e,
+    // entre um estágio e outro motivo (férias durante um estágio externo), prevalece o outro motivo.
+    var overlapRank = function (a) { return (a.status === 'aprovada' ? 0 : 2) + (a.reason === 'Estágio' ? 1 : 0); };
+    var takenDays = {};
+    var allAnalyticsAbsences = getAggregateAbsencePool().slice().sort(function (a, b) { return overlapRank(a) - overlapRank(b); });
     for (var i = 0; i < allAnalyticsAbsences.length; i++) {
       var a = allAnalyticsAbsences[i];
       if (!a.isAnonymous && !Permissions.canViewAbsence(a)) continue;
@@ -2622,7 +2707,6 @@
       var clampedStart = a.startDate < startIso ? startIso : a.startDate;
       var clampedEnd = a.endDate > endIso ? endIso : a.endDate;
       var spanDays = D.eachDayBetween(clampedStart, clampedEnd);
-      var factor = (a.period === 'morning' || a.period === 'afternoon') ? 0.5 : 1;
 
       var absWork = 0;
       var absCal = 0;
@@ -2632,6 +2716,8 @@
         var dayIso = spanDays[dIdx];
         var daySec = getMemberSectorOn(member, dayIso);
         if (sectorFiltered && !sectorPassesFilter(filters, daySec)) continue;
+        var factor = takeDay(takenDays, a.memberId + '|' + dayIso, a.period);
+        if (!factor) continue;
         absCal += factor;
         var mKey = dayIso.slice(0, 7);
         if (!monthBuckets[mKey]) {
@@ -3044,6 +3130,8 @@
     getAbsencesOnDay: getAbsencesOnDay,
     getDaySnapshot: getDaySnapshot,
     getMemberVacationBalance: getMemberVacationBalance,
+    findOverlappingAbsence: findOverlappingAbsence,
+    overlapMessage: overlapMessage,
     simulateAbsenceAlerts: simulateAbsenceAlerts,
     computeAnalytics: computeAnalytics,
     getVisibleAuditLogs: getVisibleAuditLogs,

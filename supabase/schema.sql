@@ -694,7 +694,7 @@ $$;
 revoke execute on function public.absence_notification_payload(text, text) from public, anon, authenticated;
 grant execute on function public.absence_notification_payload(text, text) to service_role;
 
--- Dados anónimos da enfermaria para o perfil Membro (sem nomes, e-mails ou notas)
+-- Dados anónimos da enfermaria para o perfil Membro (sem nomes, e-mails ou notas; v2.20.0: também sem o motivo da ausência)
 create or replace function public.get_anonymous_aggregates()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -716,7 +716,7 @@ begin
   ),
   anon_abs as (
     select 'anon-abs-' || row_number() over (order by a.id)::text as anon_abs_id, p2.anon_id,
-           a.start_date, a.end_date, a.period, a.reason, a.status
+           a.start_date, a.end_date, a.period, a.status
     from public.absences a join anon_pool p2 on p2.real_id = a.member_id
     where a.status <> 'rejeitada'
   )
@@ -724,7 +724,7 @@ begin
     coalesce((select jsonb_agg(jsonb_build_object('id', p.anon_id, 'sector', p.sector, 'category', p.category,
       'stayStartDate', p.stay_start_date, 'stayEndDate', p.stay_end_date, 'active', p.active, 'isAnonymous', true)) from anon_pool p), '[]'::jsonb),
     coalesce((select jsonb_agg(jsonb_build_object('id', ab.anon_abs_id, 'memberId', ab.anon_id, 'startDate', ab.start_date,
-      'endDate', ab.end_date, 'period', ab.period, 'reason', ab.reason, 'status', ab.status, 'isAnonymous', true)) from anon_abs ab), '[]'::jsonb)
+      'endDate', ab.end_date, 'period', ab.period, 'reason', 'Ausência', 'status', ab.status, 'isAnonymous', true)) from anon_abs ab), '[]'::jsonb)
   into v_members, v_absences;
   return jsonb_build_object('members', v_members, 'absences', v_absences);
 end;
@@ -978,11 +978,12 @@ create policy absences_select on public.absences for select to authenticated
   );
 -- (v2.14.0) O Membro Plus vê as ausências da enfermaria só como «Ausência», através de public.get_sector_directory().
 
+-- (v2.20.0) O Gestor de Sector gere as ausências dos colegas, nunca as suas: essas seguem a regra geral (pedido pendente).
 create policy absences_insert on public.absences for insert to authenticated
   with check (
     (select private.is_admin())
     or private.coord_manages(member_id, start_date, end_date)
-    or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id))
+    or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id) and member_id <> (select private.get_my_member_id()))
     or (
       (select private.get_my_role()) in ('membro', 'membro_plus', 'gestor_sector', 'consulta', 'coordenador')
       and member_id = (select private.get_my_member_id())
@@ -994,13 +995,13 @@ create policy absences_update on public.absences for update to authenticated
   using (
     (select private.is_admin())
     or private.coord_manages(member_id, start_date, end_date)
-    or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id))
+    or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id) and member_id <> (select private.get_my_member_id()))
     or (member_id = (select private.get_my_member_id()) and status = 'pendente')
   )
   with check (
     (select private.is_admin())
     or private.coord_manages(member_id, start_date, end_date)
-    or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id))
+    or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id) and member_id <> (select private.get_my_member_id()))
     or (member_id = (select private.get_my_member_id()) and status = 'pendente')
   );
 
@@ -1008,7 +1009,7 @@ create policy absences_delete on public.absences for delete to authenticated
   using (
     (select private.is_admin())
     or private.coord_manages(member_id, start_date, end_date)
-    or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id))
+    or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id) and member_id <> (select private.get_my_member_id()))
     or (member_id = (select private.get_my_member_id()) and status = 'pendente')
   );
 
@@ -1192,6 +1193,47 @@ drop trigger if exists protect_admin_member_fields on public.members;
 create trigger protect_admin_member_fields
   before insert or update on public.members
   for each row execute function private.protect_admin_member_fields();
+
+-- (d) Ausências sobrepostas (v2.20.0). Recusa uma ausência com dias (e turno) em comum com outra da mesma pessoa que
+--     não esteja rejeitada. Excepção: um estágio pode coincidir com outra ausência (ex.: férias durante um estágio).
+--     Só verifica quando a alteração pode criar a sobreposição: os registos antigos continuam a poder ser decididos.
+create or replace function private.check_absence_overlap()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare v public.absences;
+begin
+  if new.status = 'rejeitada' then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    -- A app grava com «upsert»: se o registo já existe, a verificação faz-se no UPDATE que se segue.
+    if exists (select 1 from public.absences a where a.id = new.id) then
+      return new;
+    end if;
+  elsif new.member_id = old.member_id and new.start_date = old.start_date and new.end_date = old.end_date
+    and new.period = old.period and new.reason = old.reason and old.status <> 'rejeitada' then
+    return new;
+  end if;
+  -- Dois pedidos simultâneos para a mesma pessoa são tratados um de cada vez.
+  perform pg_advisory_xact_lock(hashtextextended('absence:' || new.member_id, 0));
+  select a.* into v from public.absences a
+   where a.member_id = new.member_id and a.id <> new.id and a.status <> 'rejeitada'
+     and a.start_date <= new.end_date and a.end_date >= new.start_date
+     and (a.period = 'full' or new.period = 'full' or a.period = new.period)
+     and (a.reason = 'Estágio') = (new.reason = 'Estágio')
+   limit 1;
+  if found then
+    raise exception 'Já existe uma ausência desta pessoa nestas datas (de % a %). Altere as datas ou corrija primeiro o registo existente.',
+      to_char(v.start_date, 'DD/MM/YYYY'), to_char(v.end_date, 'DD/MM/YYYY') using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function private.check_absence_overlap() from public, anon, authenticated;
+
+drop trigger if exists check_absence_overlap on public.absences;
+create trigger check_absence_overlap
+  before insert or update on public.absences
+  for each row execute function private.check_absence_overlap();
 
 -- ---------------------------------------------------------------------
 -- 8. Realtime
