@@ -766,7 +766,7 @@
           {
             id: 'd-es-totais', title: 'Turnos por pessoa', aud: 'gestao',
             blocks: [
-              { t: 'fig', src: 'escalas-totais.jpg', cap: 'Turnos por Pessoa: datas e horas de cada número.' },
+              { t: 'fig', src: 'escalas-totais.jpg', cap: 'Turnos por Pessoa, por ordem decrescente do total.' },
               { t: 'p', x: 'A aba [[Turnos por Pessoa]] conta os turnos de cada pessoa no mês, com as trocas e os turnos extra já aplicados. Passe o cursor (ou toque) num número para ver as datas e as horas; clique no título de uma coluna para ordenar e clique no nome para realçar essa pessoa na escala.' }
             ]
           },
