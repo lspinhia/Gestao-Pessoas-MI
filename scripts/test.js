@@ -2478,6 +2478,77 @@ async function testHomePage224() {
   assert.ok(src.includes("var currentRoute = 'inicio';"), 'The app opens on the home page');
 }
 
+// ---------------------------------------------------------------------------
+// v2.25.0: edição da escala interna, importação por ligação, equipas e página inicial
+// ---------------------------------------------------------------------------
+async function testRotaEditing225() {
+  const { sandbox, load } = createAppSandbox();
+  ['js/ui-extras.js', 'js/views/servico.js', 'js/views/home.js'].forEach(load);
+  const App = sandbox.App;
+  const S = App.Store;
+  const st = S.getState();
+  const today = App.Dates.todayISO();
+  const person = (id, name, sector, role) => ({ id, title: '', name, email: id + '@x.pt', sector, category: 'Especialista', role, vacationQuota: 22, active: true, teamMember: true });
+  st.members = [person('adm', 'Adm', 'Direção', 'administrador'), person('coo', 'Coo C', 'Coord. C', 'coordenador'), person('ges', 'Ges D', 'Med. 1-D', 'gestor_sector'),
+    person('ana', 'Ana Um', 'Med. 1-D', 'membro'), person('rui', 'Rui Dois', 'Med. 2-A', 'membro'), person('eva', 'Eva Quatro', 'Med. X', 'membro')];
+  st.absences = [{ id: 'a1', memberId: 'ana', startDate: today, endDate: today, period: 'morning', reason: 'Formação', status: 'aprovada' }];
+  const as = (id) => { st.demoUserId = id; };
+  const add = (x) => S.saveDuty('shift', Object.assign({ service: 'interna', date: '2027-01-12', shift: 'noite', slot: 1, memberId: 'ana', personName: 'Ana Um' }, x));
+
+  // Só quem importa pode alterar a escala interna.
+  for (const id of ['ges', 'ana']) { as(id); await assert.rejects(() => add({}), /Sem permissão/, id); }
+  as('coo');
+  const first = await add({});
+  await add({ shift: 'dia' });
+  await assert.rejects(() => add({ memberId: 'rui' }), /já está ocupado/);
+  await assert.rejects(() => add({ slot: 2 }), /já está escalada/);
+  await assert.rejects(() => add({ slot: 2, memberId: null, personName: '' }), /escreva o nome/);
+  const guest = await add({ slot: 2, memberId: null, personName: 'Fulano de Fora' });
+  await assert.rejects(() => add({ slot: 3, memberId: null, personName: 'fulano de fora' }), /já está escalada/);
+  await S.saveDuty('shift', { id: first.id, revision: first.revision, memberId: 'rui', personName: 'Rui Dois' });
+  await S.deleteDuty('shift', guest.id);
+  assert.strictEqual(App.Duty.list('2027-01-12', '2027-01-12').filter((e) => e.shift === 'noite').map((e) => e.slot + e.name).join(), '1Rui Dois');
+  App.Views.Escalas.showMonth('2027-01');
+  assert.ok(/data-duty-add="2027-01-12~noite~2"/.test(App.Views.Escalas.render()) && App.Views.Escalas.render().includes('~I' + first.id));
+  as('ges');
+  assert.ok(!App.Views.Escalas.render().includes('data-duty-add='), 'Those who only read the rota get no edit buttons');
+
+  // Ligações do Google Drive.
+  const id = 'abcDEF_123-abcDEF_123-abc';
+  const url = 'https://docs.google.com/spreadsheets/d/' + id + '/export?format=xlsx';
+  sandbox.URL = URL;
+  assert.strictEqual(App.Duty.sheetUrl(' https://docs.google.com/spreadsheets/d/' + id + '/edit?usp=drive_link&ouid=1&rtpof=true&sd=true '), url);
+  assert.strictEqual(App.Duty.sheetUrl('https://drive.google.com/file/d/' + id + '/view'), url);
+  assert.strictEqual(App.Duty.sheetUrl('https://drive.google.com/open?id=' + id + '&resourcekey=0-x'), url + '&resourcekey=0-x');
+  ['', 'escala.xlsx', 'https://exemplo.pt/spreadsheets/d/' + id, 'http://docs.google.com/spreadsheets/d/' + id].forEach((x) => assert.throws(() => App.Duty.sheetUrl(x), /Cole a ligação/, x));
+  assert.throws(() => App.Duty.sheetUrl('https://drive.google.com/drive/my-drive'), /não é de uma folha/);
+  const answer = (ok, type) => async (u, o) => { assert.ok(u === url && o.credentials === 'omit'); return { ok, headers: { get: () => type }, arrayBuffer: async () => 'dados' }; };
+  sandbox.fetch = answer(true, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  assert.strictEqual(await App.Duty.fetchSheet(url), 'dados');
+  for (const f of [answer(true, 'text/html; charset=utf-8'), answer(false, ''), async () => { throw new TypeError('Failed to fetch'); }]) {
+    sandbox.fetch = f;
+    await assert.rejects(() => App.Duty.fetchSheet(url), /Qualquer pessoa com o link/);
+  }
+
+  // «O Serviço Hoje»: áreas A a D primeiro, cor configurada e nomes de presentes e ausentes.
+  App.CONFIG.AREAS = [{ id: 'AUT', name: 'Área Autónoma', color: '#aa3377', badge: '' }].concat(App.CONFIG.AREAS);
+  App.CONFIG.SECTORS = App.CONFIG.SECTORS.concat([{ id: 'Med. X', areaId: 'AUT', label: 'Med. X', color: '#000', bg: '#fff' }]);
+  as('adm');
+  const html = App.Views.Home.render();
+  assert.ok(html.indexOf('Área C') > 0 && html.indexOf('Área C') < html.indexOf('Área Autónoma'), 'Other areas come after A to D');
+  assert.ok(html.includes('--area:#aa3377') && html.includes('(ausentes 0,5)') && !/presentes em \d/.test(html));
+  const names = App.RichTips.build('home:a|C');
+  assert.ok(names.includes('Ausentes (1)') && names.includes('Ana Um') && names.includes('Formação') && !names.includes('Rui Dois'));
+  assert.ok(App.RichTips.build('home:p|C').includes('Presentes (4)'));
+  assert.strictEqual(App.RichTips.build('home:p|Z'), '');
+
+  const migration = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.25.0_editar_escala_interna.sql'), 'utf8');
+  [fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8'), migration].forEach((sql) => {
+    assert.ok(/create policy duty_shifts_write on public\.duty_shifts for all to authenticated\s+using \(\(select private\.manages_duty\(\)\)\) with check \(\(select private\.manages_duty\(\)\)\);/.test(sql));
+    assert.ok(sql.includes("then 'Turno de ' else 'Turno extra de '"));
+  });
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -2508,7 +2579,8 @@ const tests = [
   ['Simultaneous edits, partial reads, restore and passwords (2.21.0)', testServerRules221],
   ['Vacation days by year, carry-over, excess and change requests (2.22.0)', testVacationYears222],
   ['Emergency rotas: import, teams, swaps, extra shifts and warnings (2.23.0)', testDutyRotas223],
-  ['Home page by profile (2.24.0)', testHomePage224]
+  ['Home page by profile (2.24.0)', testHomePage224],
+  ['Rota editing, import by link and names on the home page (2.25.0)', testRotaEditing225]
 ];
 
 (async function runAll() {

@@ -44,7 +44,7 @@
     var inner = esc(personLabel(e)) + (e.kind === 'extra' ? ' <small>extra</small>' : '') + (e.swap ? ' ⇄' : '') + (texts.length ? ' <span class="over-mark">⚠</span>' : '');
     var attrs = ' class="' + cls + '"' + (tip ? ' data-tooltip="' + esc(tip) + '"' : '');
     if (!canManage || e.kind === 'troca') return '<span' + attrs + '>' + inner + '</span>';
-    return '<button type="button"' + attrs + ' data-duty="' + esc([e.service, e.iso, e.shift, e.swap ? 'S' + e.swap.id : e.shiftId && e.kind === 'extra' ? 'X' + e.shiftId : 'P' + (e.memberId || '') + '|' + e.name].join('~')) + '">' + inner + '</button>';
+    return '<button type="button"' + attrs + ' data-duty="' + esc([e.service, e.iso, e.shift, e.swap ? 'S' + e.swap.id : e.kind === 'extra' ? 'X' + e.shiftId : e.kind === 'escala' ? 'I' + e.shiftId : 'P' + (e.memberId || '') + '|' + e.name].join('~')) + '">' + inner + '</button>';
   }
 
   function warnIndex(list) {
@@ -67,7 +67,7 @@
         var cells = '';
         for (var n = 1; n <= slots; n++) {
           var e = list.find(function (x) { return x.slot === n; });
-          cells += '<td' + (n === 1 ? ' class="duty-first"' : '') + '>' + (e ? chip(e, warn, canManage) : '') + '</td>';
+          cells += '<td' + (n === 1 ? ' class="duty-first"' : '') + '>' + (e ? chip(e, warn, canManage) : canManage ? '<button type="button" class="duty-add" data-duty-add="' + iso + '~' + shift + '~' + n + '" aria-label="Acrescentar pessoa: ' + D.formatDatePT(iso) + ', ' + App.Duty.SHIFTS[shift].toLowerCase() + ', ' + n + '.º elemento">+</button>' : '') + '</td>';
         }
         return cells;
       };
@@ -82,7 +82,7 @@
     var nums = function () { var h = ''; for (var n = 1; n <= slots; n++) h += '<th' + (n === 1 ? ' class="duty-first"' : '') + '>' + n + '.º</th>'; return h; };
     return '<div class="table-wrap duty-wrap"><table class="data-table duty-table"><thead><tr><th rowspan="2">Dia</th><th colspan="' + slots + '" class="duty-first">Interna · Dia</th><th colspan="' + slots + '" class="duty-first">Interna · Noite</th>' +
       '<th rowspan="2" class="duty-first">Externa · Dia</th><th rowspan="2" class="duty-first">Externa · Noite</th></tr><tr>' + nums() + nums() + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<p class="duty-legend">Dia: 14-20h nos dias úteis; 8-20h nos fins de semana, feriados e tolerâncias. Noite: 20-8h. ★ feriado · ⇄ troca · ⚠ aviso' + (canManage ? ' · Clique num nome para registar uma troca.' : '') + '</p>';
+      '<p class="duty-legend">Dia: 14-20h nos dias úteis; 8-20h nos fins de semana, feriados e tolerâncias. Noite: 20-8h. ★ feriado · ⇄ troca · ⚠ aviso' + (canManage ? ' · Clique num nome para o alterar, remover ou trocar; clique em + para acrescentar alguém.' : '') + '</p>';
   }
 
   // Turnos de cada pessoa no mês.
@@ -162,10 +162,10 @@
       (all ? '<select id="duty-person" class="input-select" aria-label="Pessoa"><option value="">Todas as pessoas</option>' + opts.map(function (id) { return '<option value="' + esc(id) + '"' + (id === ui.person ? ' selected' : '') + '>' + esc(people[id]) + '</option>'; }).join('') + '</select>' : '') + '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + (all ? '<button type="button" class="btn btn-secondary btn-sm" id="duty-teams">Equipas da externa</button>' : '') +
       (canManage ? (hasInternal ? '<button type="button" class="btn btn-ghost btn-sm" id="duty-clear">Apagar a interna deste mês</button>' : '') +
-        '<label class="btn btn-primary btn-sm" style="cursor:pointer;" data-tooltip="Escala da Urgência Interna, um mês por ficheiro. Substitui a escala desse mês; as trocas mantêm-se.">Importar Excel<input type="file" id="duty-file" accept=".xlsx" class="hidden"></label>' : '') + '</div></div></div>' +
+        '<label class="btn btn-primary btn-sm" style="cursor:pointer;" data-tooltip="Escala da Urgência Interna, um mês por ficheiro. Substitui a escala desse mês; as trocas mantêm-se.">Importar Excel<input type="file" id="duty-file" accept=".xlsx" class="hidden"></label><button type="button" class="btn btn-primary btn-sm" id="duty-link">Importar de ligação</button>' : '') + '</div></div></div>' +
       (all && !s.dutyRotation ? '<div class="banner banner-warning"><div>Falta a rotação das equipas da Urgência Externa: enquanto não for carregada no Supabase, só aparecem os turnos extra.</div></div>' : '') +
       (all && s.dutyRotation && !s.dutyTeams.length ? '<div class="banner banner-info"><div>Ainda ninguém tem equipa da Urgência Externa. Indique-as em <strong>Equipas da externa</strong> ou na ficha de cada pessoa.</div></div>' : '') +
-      (all && !hasInternal ? '<div class="banner banner-info"><div>A escala da Urgência Interna de ' + r.label.toLowerCase() + ' ainda não foi importada.</div></div>' : '') +
+      (all && !hasInternal ? '<div class="banner banner-info"><div>A escala da Urgência Interna de ' + r.label.toLowerCase() + ' ainda não foi importada.' + (canManage ? ' Importe-a do Excel ou de uma ligação do Google Drive, ou preencha-a na tabela, com o botão +.' : '') + '</div></div>' : '') +
       (all && shown.length ? '<div class="card duty-warnings"><div class="card-header"><h3 class="card-title">⚠ Avisos (' + shown.length + ')</h3></div><ul>' + shown.map(function (w) {
         return '<li><strong>' + esc(w.name) + '</strong> · ' + esc(w.text) + '</li>';
       }).join('') + '</ul></div>' : '') +
@@ -280,9 +280,45 @@
     sync();
   }
 
+  // Turno da Urgência Interna: acrescentar («x» sem id), alterar ou remover uma pessoa (v2.25.0).
+  function openShiftModal(x) {
+    var root = openForm(x.id ? 'Alterar Turno' : 'Acrescentar à Escala',
+      '<p style="margin:0;font-size:13.5px;"><strong>Urgência Interna, ' + App.Duty.SHIFTS[x.shift].toLowerCase() + ' de ' + D.formatDatePT(x.date) + '</strong> (' + App.Duty.hours(x.date, x.shift) + ') · ' + x.slot + '.º elemento</p>' +
+      '<div class="form-grid"><div class="form-field full"><label for="sh-person">Pessoa</label><select id="sh-person" class="input-select">' + peopleOptions(x.memberId, 'Sem ficha na app') + '</select></div>' +
+      '<div class="form-field full" id="sh-name-wrap"><label for="sh-name">Nome</label><input type="text" id="sh-name" class="input" maxlength="120" value="' + esc(x.memberId ? '' : x.personName || '') + '"></div></div>' +
+      (x.id ? '<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-secondary btn-sm" id="sh-swap">Registar troca</button><button type="button" class="btn btn-danger btn-sm" id="sh-del">Remover da escala</button></div>' +
+        '<small style="color:var(--text-light);">Altere aqui para corrigir a escala. Se a pessoa estava escalada e trocou com outra, use «Registar troca»: ficam visíveis quem saiu e quem entrou.</small>' : '') + '<div id="sh-warn"></div>',
+      'Guardar', async function () {
+        var m = App.Store.getMemberById(q('#sh-person').value);
+        await App.Store.saveDuty('shift', { id: x.id, revision: x.revision, service: 'interna', date: x.date, shift: x.shift, slot: x.slot, memberId: m ? m.id : null, personName: m ? m.name : q('#sh-name').value.trim() });
+        App.Modals.closeModal();
+        App.UI.toast('Escala atualizada.', 'success');
+      });
+    var q = function (sel) { return root.querySelector(sel); };
+    function sync() {
+      q('#sh-name-wrap').style.display = q('#sh-person').value ? 'none' : '';
+      previewWarnings(q('#sh-warn'), q('#sh-person').value, x.date, x.shift, 'interna');
+    }
+    q('#sh-person').addEventListener('change', sync);
+    sync();
+    if (!x.id) return;
+    q('#sh-swap').addEventListener('click', function () {
+      openSwapModal({ service: 'interna', date: x.date, shift: x.shift, outMemberId: x.memberId, outName: x.memberId ? '' : x.personName });
+    });
+    App.Modals.onSave(q('#sh-del'), async function () {
+      try {
+        await App.Store.deleteDuty('shift', x.id);
+        App.Modals.closeModal();
+        App.UI.toast('Pessoa removida da escala.', 'info');
+      } catch (err) { App.UI.toast(err.message, 'error'); }
+    });
+  }
+
   // Equipas da Urgência Externa de uma pessoa (na ficha) ou de todas (sem «memberId»).
+  // «box.saveTyped» grava uma equipa já preenchida mas ainda não acrescentada (ao guardar a ficha ou fechar a janela).
   function renderTeams(box, memberId) {
     if (!box) return;
+    box.saveTyped = null;
     var P = App.Store.Permissions;
     var today = D.todayISO();
     var list = App.Store.getState().dutyTeams.filter(function (t) { return (!memberId || t.memberId === memberId) && App.Store.getMemberById(t.memberId); }).sort(function (a, b) {
@@ -315,11 +351,22 @@
       }
     };
     if (App.UI && App.UI.enhanceDateInputs) App.UI.enhanceDateInputs(box);
-    if (q('#tm-add')) q('#tm-add').addEventListener('click', function () {
-      act(function () {
+    if (q('#tm-add')) {
+      var saveNew = function () {
         return App.Store.saveDuty('team', { memberId: memberId || q('#tm-person').value, team: Number(q('#tm-team').value), startDate: q('#tm-start').value, endDate: q('#tm-end').value || null });
-      }, 'Equipa acrescentada.');
-    });
+      };
+      q('#tm-add').addEventListener('click', function () { act(saveNew, 'Equipa acrescentada.'); });
+      box.querySelector('.assign-add').addEventListener('keydown', function (ev) {
+        if (ev.key !== 'Enter' || ev.target.tagName !== 'INPUT') return;
+        ev.preventDefault();
+        act(saveNew, 'Equipa acrescentada.');
+      });
+      box.saveTyped = async function () {
+        if (!q('#tm-team').value && !(q('#tm-person') && q('#tm-person').value)) return;
+        await saveNew();
+        renderTeams(box, memberId);
+      };
+    }
     box.querySelectorAll('[data-team-end]').forEach(function (b) {
       b.addEventListener('click', function () {
         var t = list.find(function (x) { return x.id === b.getAttribute('data-team-end'); });
@@ -337,10 +384,16 @@
   }
 
   function openTeamsModal() {
-    App.Modals.openModalHtml('Equipas da Urgência Externa', '<div id="duty-teams-box" class="assign-section"></div>', '<div></div><button type="button" class="btn btn-secondary" id="duty-close">Fechar</button>');
+    App.Modals.openModalHtml('Equipas da Urgência Externa', '<div id="duty-teams-box" class="assign-section"></div>', '<div></div><button type="button" class="btn btn-primary" id="duty-close">Guardar e fechar</button>');
     var root = document.getElementById('modal-root');
-    root.querySelector('#duty-close').addEventListener('click', App.Modals.closeModal);
-    renderTeams(root.querySelector('#duty-teams-box'), null);
+    var box = root.querySelector('#duty-teams-box');
+    App.Modals.onSave(root.querySelector('#duty-close'), async function () {
+      try {
+        if (box.saveTyped) await box.saveTyped();
+        App.Modals.closeModal();
+      } catch (err) { App.UI.toast(err.message, 'error'); }
+    });
+    renderTeams(box, null);
   }
 
   // Importação: confirma a correspondência entre os nomes do Excel e as pessoas da app antes de gravar.
@@ -358,7 +411,7 @@
     var previous = state.dutyShifts.filter(function (x) { return x.service === 'interna' && x.date.slice(0, 7) === key; }).length;
     var title = D.MONTH_NAMES[parsed.month - 1] + ' de ' + parsed.year;
     var root = openForm('Importar Urgência Interna — ' + title,
-      '<div class="banner banner-info"><div><strong>' + parsed.rows.length + ' turnos</strong> de ' + keys.length + ' pessoas.' + (previous ? ' Substitui a escala deste mês já importada (' + previous + ' turnos). As trocas registadas mantêm-se.' : '') +
+      '<div class="banner banner-info"><div><strong>' + parsed.rows.length + ' turnos</strong> de ' + keys.length + ' pessoas.' + (previous ? ' Substitui a escala deste mês já importada (' + previous + ' turnos), incluindo o que tenha sido alterado à mão na app. As trocas registadas mantêm-se.' : '') +
       (parsed.missingDays ? ' Faltam ' + parsed.missingDays + ' dia(s) do mês no ficheiro.' : '') + '</div></div>' +
       '<p style="margin:0;font-size:13px;">Confirme quem é cada pessoa. Os nomes sem ficha ficam na escala, mas sem avisos. A app lembra-se das escolhas na próxima importação.</p>' +
       '<div class="table-wrap" style="max-height:300px;overflow:auto;"><table class="data-table" style="min-width:0;"><thead><tr><th>Nome no Excel</th><th class="num">Turnos</th><th>Pessoa na app</th><th></th></tr></thead><tbody>' + keys.map(function (k, i) {
@@ -395,6 +448,20 @@
     preview();
   }
 
+  // Importação a partir da ligação de uma folha do Google (v2.25.0). A folha tem de estar partilhada por ligação.
+  function openLinkModal() {
+    var root = openForm('Importar de uma Ligação do Google Drive',
+      '<div class="form-field"><label for="lk-url">Ligação da folha</label><input type="url" id="lk-url" class="input" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off"></div>' +
+      '<div class="banner banner-info"><div>No Google Drive, a folha tem de estar partilhada com <strong>Qualquer pessoa com o link</strong>. Enquanto estiver, quem tiver a ligação consegue ler os nomes e os turnos. Depois de importar, pode voltar a restringir o acesso.</div></div>',
+      'Continuar', async function () {
+        openImportModal(await App.Duty.parseWorkbook(await App.Duty.fetchSheet(root.querySelector('#lk-url').value)));
+      });
+    root.querySelector('#lk-url').addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); root.querySelector('#duty-save').click(); }
+    });
+    root.querySelector('#lk-url').focus();
+  }
+
   function bind(container, redraw) {
     var q = function (sel) { return container.querySelector(sel); };
     var click = function (sel, fn) { if (q(sel)) q(sel).addEventListener('click', fn); };
@@ -403,10 +470,11 @@
     click('#duty-next', function () { shiftMonth(1); redraw(); });
     click('#duty-today', function () { ui.month = null; redraw(); });
     click('#duty-teams', openTeamsModal);
+    click('#duty-link', openLinkModal);
     click('#duty-new-swap', function () { openSwapModal(null); });
     click('#duty-new-extra', function () { openExtraModal(null); });
     click('#duty-clear', async function () {
-      if (!await App.Modals.openConfirmModal({ title: 'Apagar a escala', message: 'Apagar a escala da Urgência Interna de ' + range().label.toLowerCase() + '? Pode voltar a importá-la do Excel. As trocas registadas mantêm-se.', confirmLabel: 'Apagar', danger: true })) return;
+      if (!await App.Modals.openConfirmModal({ title: 'Apagar a escala', message: 'Apagar a escala da Urgência Interna de ' + range().label.toLowerCase() + '? Perdem-se também as alterações feitas à mão. Pode voltar a importá-la. As trocas registadas mantêm-se.', confirmLabel: 'Apagar', danger: true })) return;
       try {
         await App.Store.importDutyMonth(month(), []);
         App.UI.toast('Escala apagada.', 'info');
@@ -431,8 +499,15 @@
         var ref = p.slice(3).join('~');
         if (ref.charAt(0) === 'S') return openSwapModal(find('swap', ref.slice(1)));
         if (ref.charAt(0) === 'X') return openExtraModal(find('shift', ref.slice(1)));
+        if (ref.charAt(0) === 'I') return openShiftModal(find('shift', ref.slice(1)));
         var cut = ref.indexOf('|');
         openSwapModal({ service: p[0], date: p[1], shift: p[2], outMemberId: ref.slice(1, cut) || null, outName: ref.slice(1, cut) ? '' : ref.slice(cut + 1) });
+      });
+    });
+    container.querySelectorAll('[data-duty-add]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var p = b.getAttribute('data-duty-add').split('~');
+        openShiftModal({ date: p[0], shift: p[1], slot: Number(p[2]) });
       });
     });
     container.querySelectorAll('[data-duty-edit]').forEach(function (b) {

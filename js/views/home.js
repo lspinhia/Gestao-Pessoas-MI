@@ -132,21 +132,48 @@
     return card('alertas', 'Alertas dos Próximos ' + AHEAD + ' Dias' + (items.length ? ' (' + items.length + ')' : ''), list(items.map(function (x) { return x.html; }), 'Sem alertas de cobertura nem das escalas.'));
   }
 
-  function areasCard(snap, alerts, today) {
-    var areas = {};
+  // Presentes e ausentes de cada área, para o pop-up com os nomes: { id: { present, absent, p, a } }.
+  var areaTips = {};
+
+  function areasCard(snap, alerts) {
+    var areas = areaTips = {};
     snap.memberRows.forEach(function (r) {
       var id = App.getSectorArea(r.sector);
       if (!id || App.isStudentCategory(r.category)) return;
-      var a = areas[id] = areas[id] || { total: 0, present: 0 };
-      a.total += 1;
+      var a = areas[id] = areas[id] || { present: 0, absent: 0, p: [], a: [] };
+      var half = r.period ? (App.CONFIG.PERIODS[r.period] || {}).label || 'meio dia' : '';
+      var entry = function (x) { return { n: r.name || 'Sem nome', c: (App.getCategoryMeta(r.category) || {}).short || r.category, x: x }; };
       a.present += r.present;
+      a.absent += r.absent;
+      if (r.present > 0) a.p.push(entry(half ? 'meio dia' : ''));
+      if (r.absent > 0) a.a.push(entry((r.reason || 'Ausência') + (half ? ', ' + half.toLowerCase() : '')));
     });
-    var body = Object.keys(areas).sort().map(function (id) {
+    // Áreas A a D e depois as restantes, pela ordem configurada.
+    var order = App.CONFIG.AREAS.map(function (x) { return x.id; });
+    var rank = function (id) { var i = order.indexOf(id); return (App.AREA_BADGES[id] ? 0 : 1000) + (i < 0 ? 500 : i); };
+    var count = function (id, kind, html, label) {
+      return '<button type="button" class="home-count" data-rich-tip="home:' + kind + '|' + esc(id) + '" aria-label="' + esc(label + ' em ' + App.getAreaMeta(id).name) + ': ver nomes">' + html + '</button>';
+    };
+    var body = Object.keys(areas).sort(function (x, y) { return rank(x) - rank(y); }).map(function (id) {
+      var meta = App.getAreaMeta(id);
       var n = alerts.upcomingCoverageAlerts.filter(function (al) { return App.getSectorArea(al.sector) === id; }).length;
-      return '<div class="home-area"><span>' + esc(App.getAreaMeta(id).name) + '</span><b class="home-big">' + num(areas[id].present) + '</b><small>presentes em ' + areas[id].total + '</small>' +
+      return '<div class="home-area" style="--area:' + esc(meta.color) + ';"><span>' + esc(meta.name) + '</span><div>' +
+        count(id, 'p', '<b class="home-big">' + num(areas[id].present) + '</b> presentes', num(areas[id].present) + ' presentes') + ' ' +
+        count(id, 'a', '(ausentes ' + num(areas[id].absent) + ')', num(areas[id].absent) + ' ausentes') + '</div>' +
         (n ? '<small class="over-mark">⚠ ' + n + (n === 1 ? ' alerta' : ' alertas') + ' em ' + AHEAD + ' dias</small>' : '<small>Sem alertas de cobertura</small>') + '</div>';
     }).join('');
     return card('areas', 'O Serviço Hoje', (snap.isWorkingDay ? '' : '<p class="home-empty">Hoje não é dia útil.</p>') + '<div class="home-areas">' + body + '</div>', ['servico', 'Abrir Serviço']);
+  }
+
+  if (App.RichTips) {
+    App.RichTips.register('home', function (arg) {
+      var kind = arg.charAt(0);
+      var t = areaTips[arg.slice(2)];
+      if (!t) return '';
+      var cls = kind === 'p' ? 'rt-present' : 'rt-absent';
+      return '<div class="rt-title">' + esc(App.getAreaMeta(arg.slice(2)).name) + '</div><div class="rt-sec ' + cls + '-title">' + (kind === 'p' ? 'Presentes' : 'Ausentes') + ' (' + t[kind].length + ')</div>' +
+        App.Views.Servico.namesList(t[kind], cls);
+    });
   }
 
   function backupCard(today) {
@@ -171,7 +198,7 @@
       var scope = scopeSectors(user);
       var alerts = S.getUpcomingAlerts({ covDaysAhead: AHEAD, evalDaysAhead: 30 });
       var snap = S.getDaySnapshot(today, { includePending: false });
-      if (P.isAdmin()) top = areasCard(snap, alerts, today);
+      if (P.isAdmin()) top = areasCard(snap, alerts);
       if (user.role !== 'consulta') cards.push(decideCard(alerts));
       cards.push(alertsCard(scope, alerts, today));
       if (!P.isAdmin()) cards.push(absentCard(user, scope, snap, today));

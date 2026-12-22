@@ -326,6 +326,7 @@
   async function upsertDuty(kind, x) {
     var k = DUTY[kind];
     var res = await getClient().from(k.table).upsert(withRevision(k.to(x), x)).select().single();
+    if (res.error && res.error.code === '23505') throw new Error('Esse lugar ou turno foi ocupado entretanto. Atualize a página e tente de novo.');
     if (res.error) throw saveError(res.error);
     return k.from(res.data);
   }

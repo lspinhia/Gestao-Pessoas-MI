@@ -289,6 +289,30 @@
     throw new Error('Não reconheço esta escala: procuro uma linha com as colunas «Dia» e «Noite».');
   }
 
+  // Endereço de descarga (.xlsx) a partir da ligação de uma folha do Google ou de um Excel guardado no Google Drive.
+  function sheetUrl(link) {
+    var url;
+    try { url = new URL(String(link || '').trim()); } catch (e) { url = null; }
+    if (!url || url.protocol !== 'https:' || ['docs.google.com', 'drive.google.com'].indexOf(url.hostname) < 0) {
+      throw new Error('Cole a ligação de uma folha do Google Drive (começa por https://docs.google.com/spreadsheets/).');
+    }
+    var id = (url.pathname.match(/\/d\/([\w-]{20,})/) || [])[1] || url.searchParams.get('id') || '';
+    if (!/^[\w-]{20,}$/.test(id)) throw new Error('Esta ligação não é de uma folha: abra a folha no Google Drive e copie a ligação em «Partilhar».');
+    var key = url.searchParams.get('resourcekey');
+    return 'https://docs.google.com/spreadsheets/d/' + id + '/export?format=xlsx' + (key ? '&resourcekey=' + encodeURIComponent(key) : '');
+  }
+
+  // Descarrega a folha. Sem sessão do Google: só funciona se estiver partilhada por ligação.
+  async function fetchSheet(link) {
+    var url = sheetUrl(link);
+    var res = null;
+    try { res = await global.fetch(url, { credentials: 'omit' }); } catch (e) { /* recusada pelo Google ou sem rede */ }
+    if (!res || !res.ok || /text\/html/i.test(res.headers.get('content-type') || '')) {
+      throw new Error('Não foi possível ler a folha. Confirme que tem rede e que está partilhada com «Qualquer pessoa com o link». Em alternativa, descarregue-a e use «Importar Excel».');
+    }
+    return res.arrayBuffer();
+  }
+
   // Faz corresponder um nome do Excel a uma ficha: { memberId, sure, candidates }.
   // Primeiro as escolhas de importações anteriores, depois o nome igual e, por fim, o nome abreviado.
   function matchName(name) {
@@ -320,6 +344,8 @@
     warningsFor: warningsFor,
     clashesWithAbsence: clashesWithAbsence,
     parseWorkbook: parseWorkbook,
+    sheetUrl: sheetUrl,
+    fetchSheet: fetchSheet,
     matchName: matchName,
     normalizeName: normalizeName
   };

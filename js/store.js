@@ -2860,20 +2860,28 @@
     return App.Duty.SERVICES[x.service] + ', ' + D.formatDatePT(x.date) + ' (' + x.shift + ')';
   }
 
-  // Tipos de registo: turnos extra, trocas e equipas. Em modo Cloud, a base de dados aplica as mesmas regras.
+  // Tipos de registo: turnos (da escala interna e extra na externa), trocas e equipas. Em modo Cloud, a base de dados aplica as mesmas regras.
   var DUTY_KINDS = {
     shift: {
       key: 'dutyShifts', entity: 'escala',
       can: function () { return Permissions.canManageDuty(); },
       check: function (x) {
-        if (!x.memberId) throw new Error('Escolha a pessoa.');
+        if (!x.memberId && !(x.service === 'interna' && x.personName)) throw new Error(x.service === 'interna' ? 'Escolha a pessoa ou escreva o nome.' : 'Escolha a pessoa.');
         if (!x.date) throw new Error('Indique a data.');
+        if (x.service === 'interna') {
+          var same = state.dutyShifts.filter(function (e) { return e.id !== x.id && e.service === 'interna' && e.date === x.date && e.shift === x.shift; });
+          if (same.some(function (e) { return e.slot === x.slot; })) throw new Error('Esse lugar já está ocupado: atualize a página.');
+          if (same.some(function (e) { return x.memberId ? e.memberId === x.memberId : !e.memberId && App.Duty.normalizeName(e.personName) === App.Duty.normalizeName(x.personName); })) {
+            throw new Error('Esta pessoa já está escalada nesse turno.');
+          }
+          return;
+        }
         if (x.shift === 'dia' && App.Duty.isWorkday(x.date)) throw new Error('Nos dias úteis, a Urgência Externa só tem turno da noite.');
         if (App.Duty.list(x.date, x.date).some(function (e) { return e.service === 'externa' && e.shift === x.shift && e.memberId === x.memberId && e.shiftId !== x.id; })) {
           throw new Error('Esta pessoa já está escalada nesse turno.');
         }
       },
-      text: function (x) { return 'Turno extra: ' + dutyLabel(x); }
+      text: function (x) { return (x.service === 'interna' ? 'Turno: ' : 'Turno extra: ') + dutyLabel(x) + (x.memberId ? '' : ' · ' + x.personName); }
     },
     swap: {
       key: 'dutySwaps', entity: 'troca',

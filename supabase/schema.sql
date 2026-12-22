@@ -1192,13 +1192,12 @@ create policy vacation_write on public.vacation_entitlements for all to authenti
   using ((select private.is_admin()) or private.coord_manages(member_id, make_date(year, 1, 1), make_date(year, 12, 31)))
   with check ((select private.is_admin()) or private.coord_manages(member_id, make_date(year, 1, 1), make_date(year, 12, 31)));
 
--- ESCALAS (v2.23.0). A escala da Urgência Interna só entra por public.import_duty_month(), que substitui o mês inteiro.
+-- ESCALAS (v2.23.0). public.import_duty_month() substitui a escala interna de um mês inteiro; desde a v2.25.0, também se altera turno a turno.
 create policy duty_shifts_select on public.duty_shifts for select to authenticated
   using ((select private.sees_duty()) or member_id = (select private.get_my_member_id())
     or ((select private.get_my_role()) = 'consulta' and private.same_sector_member(member_id)));
 create policy duty_shifts_write on public.duty_shifts for all to authenticated
-  using (service = 'externa' and (select private.manages_duty()))
-  with check (service = 'externa' and (select private.manages_duty()));
+  using ((select private.manages_duty())) with check ((select private.manages_duty()));
 create policy duty_swaps_select on public.duty_swaps for select to authenticated
   using ((select private.sees_duty()) or (select private.get_my_member_id()) in (out_member_id, in_member_id)
     or ((select private.get_my_role()) = 'consulta' and (private.same_sector_member(out_member_id) or private.same_sector_member(in_member_id))));
@@ -1529,7 +1528,7 @@ returns text language sql immutable set search_path = '' as $$
       "change_end": "Novo fim pedido", "change_period": "Novo período pedido", "change_note": "Motivo do pedido"},
     "vacation_entitlements": {"year": "Ano", "days": "Dias do ano", "carried": "Dias de anos anteriores", "proposed_days": "Dias preenchidos pelo próprio",
       "proposed_carried": "Dias de anos anteriores preenchidos pelo próprio", "proposed_note": "Nota do próprio", "decision_note": "Nota da decisão"},
-    "duty_shifts": {"service": "Urgência", "shift_date": "Data", "shift": "Turno", "member_id": "Pessoa", "notes": "Notas"},
+    "duty_shifts": {"service": "Urgência", "shift_date": "Data", "shift": "Turno", "slot": "Elemento", "member_id": "Pessoa", "person_name": "Nome na escala", "notes": "Notas"},
     "duty_swaps": {"service": "Urgência", "shift_date": "Data", "shift": "Turno", "out_member_id": "Sai", "out_name": "Sai (nome)",
       "in_member_id": "Entra", "in_name": "Entra (de fora do Serviço)", "notes": "Notas"},
     "duty_teams": {"team": "Equipa", "start_date": "Início", "end_date": "Fim"},
@@ -1655,7 +1654,7 @@ begin
       v_what := 'Dias de férias de ' || v_person || ' em ' || (v_row ->> 'year');
     when 'duty_shifts' then
       v_entity := 'escala';
-      v_what := 'Turno extra de ' || coalesce(v_person, v_row ->> 'person_name') || ': Urgência ' || initcap(v_row ->> 'service') || ', ' ||
+      v_what := case when v_row ->> 'service' = 'interna' then 'Turno de ' else 'Turno extra de ' end || coalesce(v_person, v_row ->> 'person_name') || ': Urgência ' || initcap(v_row ->> 'service') || ', ' ||
         to_char((v_row ->> 'shift_date')::date, 'DD/MM/YYYY') || ' (' || (v_row ->> 'shift') || ')';
     when 'duty_swaps' then
       v_entity := 'troca';

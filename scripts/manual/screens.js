@@ -208,6 +208,10 @@ async function main() {
   await page.evaluate(() => { App.Store.getState().mode = 'cloud'; App.Router.refresh(); });
   await page.waitForTimeout(300);
   await shot('escalas', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+  await page.locator('[data-duty*="~I"]').first().click();
+  await page.waitForTimeout(300);
+  await shot('escalas-editar', { selector: '#modal-root .modal-card' });
+  await page.evaluate(() => App.Modals.closeModal());
 
   // Página inicial (v2.24.0), vista por um Coordenador e por um membro
   for (const [name, role] of [['inicio', 'coordenador'], ['inicio-membro', 'membro']]) {

@@ -876,6 +876,9 @@
     }
     async function doSave(inviteMode) {
       try {
+        // Uma equipa da Urgência Externa já escrita também fica gravada (v2.25.0).
+        var teamsBox = root.querySelector('#mem-duty-section');
+        if (teamsBox && teamsBox.saveTyped) await teamsBox.saveTyped();
         var catVal = root.querySelector('#mem-category').value;
         var isMed = App.isMedicalCategory(catVal);
         var isStu = App.isStudentCategory(catVal);

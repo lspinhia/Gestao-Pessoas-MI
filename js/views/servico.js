@@ -434,5 +434,5 @@
   }
 
   App.Views = App.Views || {};
-  App.Views.Servico = { render: render, bind: bind };
+  App.Views.Servico = { render: render, bind: bind, namesList: namesList };
 })(window);

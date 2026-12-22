@@ -473,7 +473,7 @@
                 ['Membro Plus e Membro Clássico', 'Os próximos turnos de urgência (60 dias), as ausências e os pedidos, com o seu estado, e os dias de férias por gozar deste ano e do próximo.'],
                 ['Gestor de Sector', 'O mesmo e ainda: o que há por decidir, quem está ausente hoje na enfermaria e os alertas de cobertura e das escalas dos próximos 14 dias.'],
                 ['Coordenador de Área', 'O mesmo que o Gestor, para toda a área, com os dias de férias por validar.'],
-                ['Administrador', 'Os presentes de hoje em cada área, o que há por decidir, os alertas e a data da última cópia de segurança, além dos quadros pessoais.'],
+                ['Administrador', 'Os presentes e os ausentes de hoje em cada área (passe o cursor ou toque no número para ver os nomes), o que há por decidir, os alertas e a data da última cópia de segurança, além dos quadros pessoais.'],
                 ['Consulta', 'Os alertas e os ausentes de hoje na sua enfermaria.']
               ] },
               { t: 'note', x: 'O quadro dos turnos só existe nas áreas com escalas. Os pedidos recusados ou cancelados ficam visíveis durante 30 dias.' }
@@ -718,15 +718,29 @@
               { t: 'fig', src: 'escalas-importar.jpg', cap: 'Confirmação dos nomes antes de importar.', w: 'sm' },
               { t: 'p', x: 'A escala continua a ser feita no Excel; a app recebe o resultado. Importam os Administradores e os Coordenadores das áreas com escalas.' },
               { t: 'steps', items: [
-                'Descarregue o ficheiro do mês em formato .xlsx (no Google Drive: **Ficheiro** › **Transferir** › **Microsoft Excel**).',
-                'Em [[Escalas]], carregue em [[Importar Excel]] e escolha o ficheiro. O mês e o ano são lidos do próprio ficheiro.',
+                '**A partir do Google Drive:** em [[Escalas]], carregue em [[Importar de ligação]] e cole a ligação da folha, que tem de estar partilhada com «Qualquer pessoa com o link». **A partir de um ficheiro .xlsx:** carregue em [[Importar Excel]] e escolha-o.',
+                'O mês e o ano são lidos da própria folha.',
                 'Confirme quem é cada pessoa. A app sugere a ficha com o nome mais parecido e lembra-se das escolhas na importação seguinte.',
                 'Leia os avisos e carregue em [[Importar]].'
               ] },
               { t: 'list', items: [
-                '**Importar de novo** o mesmo mês substitui a escala anterior desse mês; as trocas registadas mantêm-se.',
+                '**Importar de novo** o mesmo mês substitui a escala anterior desse mês, incluindo o que tenha sido alterado à mão; as trocas registadas mantêm-se.',
+                '**Partilha por ligação:** enquanto estiver ativa, quem tiver a ligação consegue ler os nomes e os turnos. Depois de importar, pode voltar a restringir o acesso no Google Drive.',
                 '**Nomes sem ficha na app** ficam na escala, em itálico, mas sem avisos.',
                 '**Se os dias da semana do ficheiro não corresponderem ao mês indicado,** a app recusa-o: confirme as células do ano e do mês.'
+              ] }
+            ]
+          },
+          {
+            id: 'd-es-editar', title: 'Alterar a escala interna', aud: 'gestao',
+            blocks: [
+              { t: 'fig', src: 'escalas-editar.jpg', cap: 'Alterar um turno da Urgência Interna.', w: 'sm' },
+              { t: 'p', x: 'Quem importa também pode corrigir a escala na app, turno a turno, ou preenchê-la de raiz. Cada alteração fica na auditoria.' },
+              { t: 'list', items: [
+                '**Acrescentar:** carregue em [[+]] no lugar vazio e escolha a pessoa. Se não tiver ficha na app, escreva o nome.',
+                '**Alterar:** clique no nome, escolha outra pessoa e carregue em [[Guardar]].',
+                '**Remover:** clique no nome e carregue em [[Remover da escala]].',
+                '**Trocar:** se a pessoa estava escalada e trocou com outra, clique no nome e use [[Registar troca]], para ficarem visíveis quem saiu e quem entrou.'
               ] }
             ]
           },
@@ -744,7 +758,7 @@
           {
             id: 'd-es-trocas', title: 'Trocas', aud: 'gestao',
             blocks: [
-              { t: 'p', x: 'Clique no nome de quem sai, na escala, ou em [[Registar troca]], e escolha quem entra. Se o turno passar para alguém de fora do Serviço, escolha essa opção; o nome é facultativo. O turno passa a contar para quem entra e a escala mostra ⇄.' },
+              { t: 'p', x: 'Clique no nome de quem sai, na escala, e depois em [[Registar troca]] (ou use o botão com esse nome por baixo da escala), e escolha quem entra. Se o turno passar para alguém de fora do Serviço, escolha essa opção; o nome é facultativo. O turno passa a contar para quem entra e a escala mostra ⇄.' },
               { t: 'note', x: 'Se uma nova importação retirar da escala a pessoa que saía, a troca fica assinalada como **Sem efeito**: confirme-a e apague-a.' }
             ]
           },
@@ -1015,7 +1029,7 @@
                 '**Membro Plus:** vê apenas os nomes das pessoas da sua enfermaria; nos Internos e Alunos vê também a identificação e os estágios, mas não as avaliações. Nos calendários, as ausências dos outros aparecem só como «Ausência», sem motivo nem notas.',
                 '**Membro Clássico:** vê apenas os seus próprios dados; nos calendários, das outras pessoas vê só os números de presenças e ausências, sem nomes.',
                 '**Separador Análises:** não está disponível para os perfis Membro Plus e Membro Clássico.',
-                '**Escalas (áreas com escalas):** os Administradores e os Coordenadores importam a Urgência Interna e registam trocas e turnos extra; os Gestores de Sector veem a escala completa e definem as equipas da Urgência Externa das pessoas da sua enfermaria; as restantes pessoas veem os seus próprios turnos; o perfil Consulta vê os da sua enfermaria.',
+                '**Escalas (áreas com escalas):** os Administradores e os Coordenadores importam e alteram a Urgência Interna e registam trocas e turnos extra; os Gestores de Sector veem a escala completa e definem as equipas da Urgência Externa das pessoas da sua enfermaria; as restantes pessoas veem os seus próprios turnos; o perfil Consulta vê os da sua enfermaria.',
                 '**Âmbitos adicionais:** atribuídos por um Administrador (ver capítulo 10).'
               ] }
             ]
