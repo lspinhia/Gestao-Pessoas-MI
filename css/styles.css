@@ -2655,6 +2655,18 @@ a.btn {
   vertical-align: middle;
 }
 
+.gantt-table .gantt-ratio {
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.gantt-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-light);
+}
+
 .intern-gantt-stack {
   display: flex;
   flex-direction: column;

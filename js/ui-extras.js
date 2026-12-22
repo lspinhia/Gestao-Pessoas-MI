@@ -274,7 +274,9 @@
   }
 
   // spec: { key, title, sections: [{ id, label, checked?, hint? }], orientation: 'landscape'|'portrait',
-  //         extras: [{ id, label, options: [{ value, label }], value }] }
+  //         extras: [{ id, label, options: [{ value, label }], value, when?(cfg) }],
+  //         formats?: [{ value, label }] (escolha do formato; papel, orientação e texto só se aplicam ao PDF),
+  //         intro?, hint? }
   // Devolve uma Promise com a configuração escolhida, ou null se o utilizador cancelar.
   function openPdfDialog(spec) {
     spec = spec || {};
@@ -288,6 +290,10 @@
         sections: {},
         extras: {}
       };
+      var formats = spec.formats || [];
+      if (formats.length) {
+        cfg.format = formats.some(function (f) { return f.value === saved.format; }) ? saved.format : formats[0].value;
+      }
       (spec.sections || []).forEach(function (sec) {
         var sv = saved.sections && typeof saved.sections[sec.id] === 'boolean' ? saved.sections[sec.id] : (sec.checked !== false);
         cfg.sections[sec.id] = sv;
@@ -311,7 +317,7 @@
           }).join('') + '</div></div>'
         : '';
       var extrasHtml = (spec.extras || []).map(function (ex) {
-        return '<div class="form-field"><label>' + esc(ex.label) + '</label>' + seg('x:' + ex.id, ex.options, cfg.extras[ex.id]) + '</div>';
+        return '<div class="form-field" data-pdf-extra="' + esc(ex.id) + '"><label>' + esc(ex.label) + '</label>' + seg('x:' + ex.id, ex.options, cfg.extras[ex.id]) + '</div>';
       }).join('');
 
       var root = document.getElementById('dialog-root');
@@ -327,15 +333,16 @@
         '<div class="modal-card pdfdlg" style="max-width:520px;">' +
         '  <div class="modal-header"><h3>' + esc(spec.title || 'Exportar PDF') + '</h3><button type="button" class="icon-btn" data-pdf-cancel aria-label="Fechar">✕</button></div>' +
         '  <div class="modal-body stack-md">' +
-        '    <p style="margin:0;color:var(--text-muted);font-size:13px;">Escolha o formato e o conteúdo do PDF. As escolhas ficam memorizadas neste dispositivo.</p>' +
-        '    <div class="pdfdlg-grid">' +
+        '    <p style="margin:0;color:var(--text-muted);font-size:13px;">' + esc(spec.intro || 'Escolha o formato e o conteúdo do PDF. As escolhas ficam memorizadas neste dispositivo.') + '</p>' +
+        (formats.length ? '    <div class="form-field"><label>Formato</label>' + seg('format', formats, cfg.format) + '</div>' : '') +
+        '    <div class="pdfdlg-grid" data-pdf-only>' +
         '      <div class="form-field"><label>Papel</label>' + seg('paper', [{ value: 'a4', label: 'A4' }, { value: 'a3', label: 'A3 (maior)' }], cfg.paper) + '</div>' +
         '      <div class="form-field"><label>Orientação</label>' + seg('orientation', [{ value: 'landscape', label: 'Horizontal' }, { value: 'portrait', label: 'Vertical' }], cfg.orientation) + '</div>' +
         '      <div class="form-field"><label>Tamanho do texto</label>' + seg('fontScale', [{ value: 0.85, label: 'Pequeno' }, { value: 1, label: 'Normal' }, { value: 1.15, label: 'Grande' }, { value: 1.3, label: 'Muito grande' }], cfg.fontScale) + '</div>' +
         '    </div>' +
         extrasHtml +
         sectionsHtml +
-        '    <p class="pdfdlg-hint">Dica: em tabelas muito largas (por exemplo, um mês inteiro), A3 horizontal dá mais espaço; se o texto não couber, é reduzido automaticamente.</p>' +
+        '    <p class="pdfdlg-hint" data-pdf-only>' + esc(spec.hint || 'Dica: em tabelas muito largas (por exemplo, um mês inteiro), A3 horizontal dá mais espaço; se o texto não couber, é reduzido automaticamente.') + '</p>' +
         '  </div>' +
         '  <div class="modal-footer" style="justify-content:flex-end;">' +
         '    <button type="button" class="btn btn-secondary" data-pdf-cancel>Cancelar</button>' +
@@ -343,6 +350,18 @@
         '  </div>' +
         '</div>';
       root.classList.remove('hidden');
+
+      // Mostra só as opções aplicáveis às escolhas actuais.
+      function syncOptions() {
+        var isPdf = !formats.length || cfg.format === 'pdf';
+        Array.prototype.forEach.call(root.querySelectorAll('[data-pdf-only]'), function (el) { el.classList.toggle('hidden', !isPdf); });
+        (spec.extras || []).forEach(function (ex) {
+          if (!ex.when) return;
+          root.querySelector('[data-pdf-extra="' + ex.id + '"]').classList.toggle('hidden', !ex.when(cfg));
+        });
+        if (formats.length) root.querySelector('[data-pdf-ok]').textContent = 'Exportar ' + cfg.format.toUpperCase();
+      }
+      syncOptions();
 
       function finish(val) {
         root.classList.add('hidden');
@@ -364,6 +383,7 @@
           if (name.indexOf('x:') === 0) cfg.extras[name.slice(2)] = v;
           else cfg[name] = name === 'fontScale' ? Number(v) : v;
           Array.prototype.forEach.call(root.querySelectorAll('[data-pdf-opt="' + name + '"]'), function (x) { x.classList.toggle('active', x === b); });
+          syncOptions();
         });
       });
       Array.prototype.forEach.call(root.querySelectorAll('[data-pdf-sec]'), function (c) {

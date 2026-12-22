@@ -1671,7 +1671,206 @@
     doc.save('alunos_' + D.todayISO() + '.pdf');
   }
 
+  // 11. PDF MAPA TEMPORAL (GANTT) DE INTERNOS OU ALUNOS (modelo de App.GanttMap)
+  var GANTT_STAY = TEAL;
+  var GANTT_EXT = [217, 119, 6];
+  var GANTT_INT = [2, 132, 199];
+
+  function exportGanttPDF(model, opts, filename) {
+    // Se o cabeçalho de um sector ficar isolado no fim de uma página, volta a desenhar com uma quebra antes dele.
+    var breaks = [];
+    var res = drawGanttDoc(model, opts, breaks);
+    while (res.orphan && breaks.indexOf(res.orphan) < 0) {
+      breaks.push(res.orphan);
+      res = drawGanttDoc(model, opts, breaks);
+    }
+    res.doc.save(filename);
+  }
+
+  // breaks: sectores que começam numa página nova. Devolve { doc, orphan } (orphan: sector cujo
+  // cabeçalho ficou separado da primeira pessoa).
+  function drawGanttDoc(model, opts, breaks) {
+    var doc = createDoc('landscape');
+    var withPeople = !!opts.withPeople;
+    var pagePerSector = withPeople && !!opts.pagePerSector;
+    var orphan = null;
+    var scale = Number(cfgValue('fontScale', 1)) || 1;
+    var margin = 8;
+    var pageW = doc.internal.pageSize.getWidth();
+    var avail = pageW - margin * 2;
+    var personW = Math.min(58, avail * 0.21);
+    var monthW = (avail - personW) / 12;
+    var chipFont = 5.6 * scale;
+    var barH = 1.8;
+    var gap = 0.7;
+
+    function chipsOf(cell) {
+      if (!cell) return [];
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(chipFont);
+      return cell.rotations.map(function (r) {
+        var chip = { color: r.rotationType === 'externo' ? GANTT_EXT : GANTT_INT, lines: [], font: chipFont };
+        if (opts.withRotations) {
+          var title = safePdfText(r.title);
+          var maxW = monthW - 2.2;
+          // Reduz a letra (até 3,6 pt) para a palavra mais longa caber sem ser partida.
+          doc.setFontSize(chipFont);
+          var longest = Math.max.apply(null, title.split(/\s+/).map(function (wd) { return doc.getTextWidth(wd); }));
+          if (longest > maxW) chip.font = Math.max(3.6, chipFont * maxW / longest * 0.98);
+          doc.setFontSize(chip.font);
+          chip.lines = doc.splitTextToSize(title, maxW);
+        }
+        chip.lineH = chip.font * 0.41;
+        return chip;
+      });
+    }
+    function chipHeight(chip) { return chip.lines.length ? chip.lines.length * chip.lineH + 1.1 : barH; }
+    function contentHeight(cell, chips) {
+      var h = cell && cell.inStay ? barH : 0;
+      chips.forEach(function (c) { h += (h ? gap : 0) + chipHeight(c); });
+      return h;
+    }
+
+    function ratios(months) { return months.map(App.GanttMap.ratio); }
+
+    function drawTable(startY, groups, footers, people) {
+      var body = [];
+      var meta = [];
+      groups.forEach(function (g) {
+        body.push([safePdfText(g.meta.label) + '\n' + safePdfText(g.countLabel)].concat(ratios(g.months)));
+        meta.push({ type: 'sector', group: g });
+        if (!people) return;
+        g.rows.forEach(function (r) {
+          var chips = r.cells.map(chipsOf);
+          body.push([safePdfText(App.formatMemberName(r.member)) + '\n' + safePdfText(App.GanttMap.memberDetail(model, r.member))].concat(r.cells.map(function () { return ''; })));
+          meta.push({
+            type: 'person', cells: r.cells, chips: chips,
+            height: Math.max.apply(null, r.cells.map(function (c, i) { return contentHeight(c, chips[i]); })) + 2
+          });
+        });
+      });
+      footers.forEach(function (f) {
+        body.push([safePdfText(f.label)].concat(ratios(f.months)));
+        meta.push({ type: 'footer', strong: f.strong });
+      });
+      var colStyles = { 0: { cellWidth: personW, halign: 'left' } };
+      for (var i = 1; i <= 12; i++) colStyles[i] = { cellWidth: monthW, halign: 'center' };
+      var base = baseTableOptions(startY);
+      var lastOnPage = {};
+      doc.autoTable(Object.assign(base, {
+        theme: 'grid',
+        margin: { top: 34, right: margin, bottom: 14, left: margin },
+        head: [[model.personLabel].concat(D.MONTH_SHORT)],
+        body: body,
+        rowPageBreak: 'avoid',
+        alternateRowStyles: {},
+        styles: Object.assign(base.styles, { fontSize: 7, cellPadding: 1.2, valign: 'middle', lineColor: BORDER_GRAY }),
+        headStyles: Object.assign(base.headStyles, { halign: 'center' }),
+        columnStyles: colStyles,
+        didParseCell: function (data) {
+          if (data.section !== 'body') return;
+          var rm = meta[data.row.index];
+          var st = data.cell.styles;
+          if (rm.type === 'person') {
+            st.minCellHeight = rm.height;
+          } else if (rm.type === 'sector') {
+            st.fontStyle = 'bold';
+            st.fillColor = hexToRgb(rm.group.meta.bg);
+            if (data.column.index === 0) st.textColor = hexToRgb(rm.group.meta.color);
+          } else {
+            st.fontStyle = 'bold';
+            st.fillColor = rm.strong ? [226, 232, 240] : [248, 250, 252];
+          }
+        },
+        didDrawCell: function (data) {
+          if (data.section !== 'body') return;
+          if (data.column.index === 0) { lastOnPage[data.pageNumber] = data.row.index; return; }
+          var rm = meta[data.row.index];
+          var idx = data.column.index - 1;
+          if (rm.type !== 'person' || !rm.cells[idx]) return;
+          var c = data.cell;
+          var x = c.x + 0.6;
+          var w = c.width - 1.2;
+          var y = c.y + (c.height - contentHeight(rm.cells[idx], rm.chips[idx])) / 2;
+          if (rm.cells[idx].inStay) {
+            doc.setFillColor(GANTT_STAY[0], GANTT_STAY[1], GANTT_STAY[2]);
+            doc.roundedRect(x, y, w, barH, 0.8, 0.8, 'F');
+            y += barH + gap;
+          }
+          rm.chips[idx].forEach(function (chip) {
+            var h = chipHeight(chip);
+            doc.setFillColor(chip.color[0], chip.color[1], chip.color[2]);
+            doc.roundedRect(x, y, w, h, 0.6, 0.6, 'F');
+            if (chip.lines.length) {
+              doc.setFont('helvetica', 'bold');
+              doc.setFontSize(chip.font);
+              doc.setTextColor(255, 255, 255);
+              chip.lines.forEach(function (ln, li) {
+                doc.text(ln, x + w / 2, y + 0.55 + chip.lineH * (li + 0.78), { align: 'center' });
+              });
+            }
+            y += h + gap;
+          });
+        }
+      }));
+      Object.keys(lastOnPage).forEach(function (pg) {
+        var i = lastOnPage[pg];
+        if (!orphan && people && meta[i].type === 'sector' && i < meta.length - 1) orphan = meta[i].group.sectorId;
+      });
+    }
+
+    if (pagePerSector) {
+      model.groups.forEach(function (g, i) {
+        if (i > 0) doc.addPage();
+        drawTable(34, [g], [], true);
+      });
+      // Última página: resumo por sector e totais do serviço.
+      doc.addPage();
+      drawTable(34, model.groups, model.footers, false);
+    } else {
+      // Um bloco por cada quebra de página pedida; os totais ficam no último.
+      var blocks = [[]];
+      model.groups.forEach(function (g) {
+        if (breaks.indexOf(g.sectorId) >= 0) blocks.push([]);
+        blocks[blocks.length - 1].push(g);
+      });
+      blocks.forEach(function (groups, i) {
+        if (i > 0) doc.addPage();
+        drawTable(34, groups, i === blocks.length - 1 ? model.footers : [], withPeople);
+      });
+    }
+
+    stampHeaderAndFooter(doc, model.title + ' - ' + model.year,
+      withPeople ? 'Permanências por mês e presentes/alocados por sector' : 'Presentes/alocados por sector',
+      opts.filtersText);
+
+    // Legenda (todas as páginas) e regra de contagem.
+    var legend = [];
+    if (withPeople) {
+      legend.push([GANTT_STAY, 'Permanência no sector']);
+      if (model.isInterns) legend.push([GANTT_EXT, 'Estágio externo'], [GANTT_INT, 'Estágio interno']);
+    }
+    for (var p = 1; p <= doc.getNumberOfPages(); p++) {
+      doc.setPage(p);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.5);
+      var lx = margin;
+      legend.forEach(function (l) {
+        doc.setFillColor(l[0][0], l[0][1], l[0][2]);
+        doc.roundedRect(lx, 26.6, 4, 1.8, 0.6, 0.6, 'F');
+        doc.setTextColor(SLATE_DARK[0], SLATE_DARK[1], SLATE_DARK[2]);
+        doc.text(l[1], lx + 5, 28.2);
+        lx += 5 + doc.getTextWidth(l[1]) + 5;
+      });
+      doc.setTextColor(SLATE_MUTED[0], SLATE_MUTED[1], SLATE_MUTED[2]);
+      doc.text(doc.splitTextToSize(safePdfText(App.GanttMap.RULE_NOTE), pageW - margin - lx), lx, 27.4);
+    }
+    return { doc: doc, orphan: orphan };
+  }
+
   App.PdfExport = {
+    exportGanttPDF: exportGanttPDF,
+    drawGanttDoc: drawGanttDoc,
     exportAnnualPDF: exportAnnualPDF,
     exportMonthlyPDF: exportMonthlyPDF,
     exportMonthlySummaryPDF: exportMonthlySummaryPDF,

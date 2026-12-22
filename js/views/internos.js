@@ -593,6 +593,21 @@
     return !!(meta && (meta.isCoordination || !meta.areaId));
   }
 
+  // Modelo do mapa que está no ecrã (é o que se exporta).
+  var ganttModel = null;
+
+  function ganttFiltersSummary() {
+    var visible = App.Store.Permissions.getVisibleSectors();
+    var parts = [
+      'Ano: ' + ui.ganttYear,
+      'Área: ' + (App.AreaFilter.summary(ui.areaFilter) || 'Todas'),
+      'Sector: ' + App.Flt.label(visible.length === 1 ? visible[0].id : ui.ganttSector, 'Todos')
+    ];
+    if (!App.Flt.isAll(ui.filters.category)) parts.push('Tipologia: ' + App.Flt.label(ui.filters.category, 'Todas'));
+    if (ui.search) parts.push('Pesquisa: ' + ui.search);
+    return parts.join('  |  ');
+  }
+
   function renderGanttTab() {
     var year = ui.ganttYear;
     var yearStart = year + '-01-01';
@@ -616,99 +631,30 @@
         }).join('')
       : (visibleSectors[0] ? '<span class="badge" style="background:' + visibleSectors[0].bg + ';color:' + visibleSectors[0].color + ';">' + App.escapeHtml(visibleSectors[0].label) + '</span>' : '');
 
+    // A enfermaria é a de cada mês (histórico de colocações), por isso o filtro de sector aplica-se no modelo.
     var interns = App.Store.getInterns().filter(function (m) {
       if (m.active === false) return false;
-      if (!App.Flt.match(effGanttSector, m.sector)) return false;
-      if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (!App.matchesMemberSearch(m, ui.search)) return false;
       if (!App.Flt.match(ui.filters.category, m.category)) return false;
       return App.Store.isMemberActiveInRange(m, yearStart, yearEnd);
-    }).sort(function (a, b) {
-      var sCmp = a.sector.localeCompare(b.sector, 'pt');
-      return sCmp !== 0 ? sCmp : App.formatMemberName(a).localeCompare(App.formatMemberName(b), 'pt');
     });
-
-    var rotations = getVisibleRotations().filter(function (r) {
-      return r.endDate >= yearStart && r.startDate <= yearEnd;
-    });
-
-    var monthHeaders = D.MONTH_SHORT.map(function (m) { return '<th>' + m + '</th>'; }).join('');
-    var monthlyIFE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    var monthlyIFG = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-
-    function renderGanttInternRow(m, secMonthly) {
-      var myRots = rotations.filter(function (r) { return r.memberId === m.id; });
-      var cMeta = App.getCategoryMeta(m.category);
-      var cells = [];
-
-      for (var mo = 0; mo < 12; mo++) {
-        var mStart = year + '-' + D.pad2(mo + 1) + '-01';
-        var mEnd = year + '-' + D.pad2(mo + 1) + '-' + D.pad2(D.daysInMonth(year, mo));
-        var inStay = App.Store.isMemberActiveInRange(m, mStart, mEnd);
-        var inRots = myRots.filter(function (r) { return r.endDate >= mStart && r.startDate <= mEnd; });
-
-        if (inStay) {
-          if (m.category === 'Interno Formação Específica') monthlyIFE[mo] += 1;
-          else if (m.category === 'Interno Formação Geral') monthlyIFG[mo] += 1;
-          if (secMonthly) secMonthly[mo] += 1;
-        }
-
-        var stayBar = inStay ? '<div class="intern-stay-bar" title="Permanência no sector"></div>' : '';
-        var rotChips = inRots.map(function (r) {
-          var cls = r.rotationType === 'externo' ? 'intern-rot-ext' : 'intern-rot-int';
-          return '<div class="intern-rot-chip ' + cls + '" data-edit-rot="' + App.escapeHtml(r.id) + '" title="' + App.escapeHtml(r.title + ' (' + D.formatDatePT(r.startDate) + ' a ' + D.formatDatePT(r.endDate) + ')') + '">' + App.escapeHtml(r.title) + '</div>';
-        }).join('');
-
-        cells.push('<td class="intern-gantt-cell"><div class="intern-gantt-stack">' + stayBar + rotChips + '</div></td>');
+    var model = App.GanttMap.build({
+      kind: 'internos',
+      year: year,
+      members: interns,
+      rotations: getVisibleRotations(),
+      allowsSector: function (sectorId) {
+        return App.Store.Permissions.canViewSector(sectorId) && App.Flt.match(effGanttSector, sectorId) && App.AreaFilter.allows(ui.areaFilter, sectorId);
       }
+    });
+    ganttModel = model;
 
-      return (
-        '<tr>' +
-        '<td class="col-person">' + App.renderMemberLink(m) + '<br><small style="color:var(--text-light);">' + App.escapeHtml(m.sector) + ' · ' + App.escapeHtml(cMeta.short) + (m.internStartDate ? ' · Início ' + D.formatDatePT(m.internStartDate) : '') + '</small></td>' +
-        cells.join('') +
-        '</tr>'
-      );
-    }
-
-    var groupGanttBySector = effGanttSector === 'ALL' && visibleSectors.length > 1 && interns.length > 0;
-    var rowsHtml = '';
+    var groupGanttBySector = effGanttSector === 'ALL' && visibleSectors.length > 1;
     var toggleAllGanttBtn = '';
-    if (groupGanttBySector) {
-      var ganttGroups = groupByConfiguredSector(interns, function (m) { return m.sector; });
-      var allGanttCollapsed = ganttGroups.length > 0 && ganttGroups.every(function (g) { return !!ui.ganttCollapsed[g.sectorId]; });
-      if (ganttGroups.length > 0) {
-        toggleAllGanttBtn = '<button type="button" class="btn btn-ghost btn-sm" id="int-gantt-toggle-all" data-all-collapsed="' + (allGanttCollapsed ? '1' : '0') + '">' + (allGanttCollapsed ? 'Expandir todos' : 'Recolher todos') + '</button>';
-      }
-      rowsHtml = ganttGroups.map(function (g) {
-        var isCollapsed = !!ui.ganttCollapsed[g.sectorId];
-        var secMonthly = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        var secIFE = g.items.filter(function (m) { return m.category === 'Interno Formação Específica'; }).length;
-        var secIFG = g.items.filter(function (m) { return m.category === 'Interno Formação Geral'; }).length;
-        var innerRows = g.items.map(function (m) {
-          return renderGanttInternRow(m, secMonthly);
-        }).join('');
-        var countLabel = g.items.length + (g.items.length === 1 ? ' interno' : ' internos');
-        var hdr = (
-          '<tr class="sector-group-row" data-gantt-toggle="' + App.escapeHtml(g.sectorId) + '" role="button" tabindex="0" aria-expanded="' + (!isCollapsed ? 'true' : 'false') + '">' +
-          '<td class="col-person">' +
-          '  <span class="sector-group-chevron">' + (isCollapsed ? '▸' : '▾') + '</span> ' +
-          '  <span class="badge" style="background:' + g.meta.bg + ';color:' + g.meta.color + ';">' + App.escapeHtml(g.meta.label) + '</span>' +
-          '  <br><small class="sector-group-meta">' + App.escapeHtml(countLabel + ' · IFE: ' + secIFE + ' · IFG: ' + secIFG) + '</small>' +
-          '</td>' +
-          secMonthly.map(function (v) { return '<td style="text-align:center;">' + v + '</td>'; }).join('') +
-          '</tr>'
-        );
-        return hdr + (isCollapsed ? '' : innerRows);
-      }).join('');
-    } else {
-      rowsHtml = interns.map(function (m) {
-        return renderGanttInternRow(m, null);
-      }).join('');
+    if (groupGanttBySector && model.groups.length > 0) {
+      var allGanttCollapsed = model.groups.every(function (g) { return !!ui.ganttCollapsed[g.sectorId]; });
+      toggleAllGanttBtn = '<button type="button" class="btn btn-ghost btn-sm" id="int-gantt-toggle-all" data-all-collapsed="' + (allGanttCollapsed ? '1' : '0') + '">' + (allGanttCollapsed ? 'Expandir todos' : 'Recolher todos') + '</button>';
     }
-
-    var footerIFE = '<tr><td class="col-person"><strong>IFE no serviço</strong></td>' + monthlyIFE.map(function (v) { return '<td style="text-align:center;">' + v + '</td>'; }).join('') + '</tr>';
-    var footerIFG = '<tr><td class="col-person"><strong>IFG no serviço</strong></td>' + monthlyIFG.map(function (v) { return '<td style="text-align:center;">' + v + '</td>'; }).join('') + '</tr>';
-    var footerTot = '<tr style="background:var(--surface-alt);font-weight:700;"><td class="col-person">Total Internos</td>' + monthlyIFE.map(function (v, idx) { return '<td style="text-align:center;">' + (v + monthlyIFG[idx]) + '</td>'; }).join('') + '</tr>';
 
     return (
       '<div class="card">' +
@@ -730,11 +676,14 @@
         ? '<div class="segmented" role="group" aria-label="Filtrar Mapa Temporal por Sector">' + sectorButtons + '</div>'
         : sectorButtons) +
       toggleAllGanttBtn +
+      '    <button type="button" class="btn btn-secondary btn-sm" id="int-gantt-export" style="margin-left:auto;" title="Exportar o mapa para PDF, XLSX ou CSV">Exportar…</button>' +
       '  </div>' +
-      '  <div class="gantt-wrap"><table class="gantt-table"><thead><tr><th class="col-person">Interno</th>' + monthHeaders + '</tr></thead>' +
-      '  <tbody>' + (rowsHtml || '<tr><td colspan="13" class="empty-state">Sem internos ativos para este ano.</td></tr>') + '</tbody>' +
-      '  <tfoot>' + footerIFE + footerIFG + footerTot + '</tfoot>' +
-      '  </table></div>' +
+      App.GanttMap.renderTable(model, {
+        grouped: groupGanttBySector,
+        collapsed: ui.ganttCollapsed,
+        toggleAttr: 'data-gantt-toggle',
+        emptyText: 'Sem internos ativos para este ano.'
+      }) +
       '</div>'
     );
   }
@@ -1001,6 +950,8 @@
       });
     }
 
+    var gExport = container.querySelector('#int-gantt-export');
+    if (gExport) gExport.addEventListener('click', function () { App.GanttMap.openExport(ganttModel, ganttFiltersSummary()); });
     var gPrev = container.querySelector('#int-gantt-prev');
     var gNext = container.querySelector('#int-gantt-next');
     if (gPrev) gPrev.addEventListener('click', function () { ui.ganttYear -= 1; rerender(); });

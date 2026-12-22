@@ -69,6 +69,7 @@ function createAppSandbox(initialStorage) {
   load('js/store.js');
   load('js/placement-check.js');
   load('js/matrix-model.js');
+  load('js/gantt-map.js');
   load('js/pdf-export.js');
   load('js/xlsx-export.js');
   load('js/ics-export.js');
@@ -1896,6 +1897,105 @@ async function testAuditFixes218() {
   assert.ok(parseInt(String(pkg.devDependencies.electron).replace(/\D*/, ''), 10) >= 43, 'Supported Electron major');
 }
 
+// (2.19.0) Mapa Temporal (Gantt): contagem «presentes/alocados» e exportações.
+async function testGanttMap219() {
+  const { sandbox, load } = createAppSandbox();
+  load('js/views/internos.js');
+  load('js/views/alunos.js');
+  const App = sandbox.App;
+  const st = App.Store.getState();
+  const IFE = 'Interno Formação Específica';
+  const IFG = 'Interno Formação Geral';
+  const person = (id, category, sector, extra) => Object.assign({ id: id, name: 'Pessoa ' + id, title: '', sector: sector, category: category, role: 'membro', active: true, vacationQuota: 22 }, extra || {});
+  st.members = st.members.concat([
+    person('g-move', IFE, 'Med. 2-A'),
+    person('g-rot', IFE, 'Med. 1-D'),
+    person('g-ifg', IFG, 'Med. 1-D', { stayStartDate: '2026-03-16', stayEndDate: '2026-05-31' }),
+    person('g-alu', 'Aluno', 'Med. 1-D', { stayStartDate: '2026-03-02', stayEndDate: '2026-03-13' })
+  ]);
+  // Mudou de enfermaria a 10 de Abril: em Abril passou mais dias na nova.
+  st.assignments = [
+    { id: 'a1', memberId: 'g-move', sectorId: 'Med. 1-D', startDate: '2026-01-01', endDate: '2026-04-09' },
+    { id: 'a2', memberId: 'g-move', sectorId: 'Med. 2-A', startDate: '2026-04-10', endDate: null }
+  ];
+  const abs = (id, memberId, startDate, endDate, status, period) => ({ id: id, memberId: memberId, startDate: startDate, endDate: endDate, status: status || 'aprovada', period: period || 'full', reason: 'Férias' });
+  st.absences = [
+    // Junho de 2026: 20 dias úteis (feriados a 4 e a 10). 10 ausentes = metade exacta, não conta como presente.
+    abs('b1', 'g-move', '2026-06-15', '2026-06-26'),
+    // Julho: 23 dias úteis, 11 ausentes = 12 presentes, conta como presente.
+    abs('b2', 'g-move', '2026-07-01', '2026-07-15'),
+    // Pendentes e rejeitadas não descontam; meios-dias descontam metade.
+    abs('b3', 'g-move', '2026-08-01', '2026-08-31', 'pendente'),
+    abs('b4', 'g-move', '2026-09-01', '2026-09-30', 'rejeitada'),
+    abs('b5', 'g-move', '2026-10-01', '2026-10-31', 'aprovada', 'morning'),
+    // IFG: permanência desde 16 de Março (12 dias úteis); 7 ausentes na 2.ª quinzena.
+    abs('b6', 'g-ifg', '2026-03-16', '2026-03-24')
+  ];
+  st.internRotations = [
+    { id: 'r1', memberId: 'g-rot', title: 'Cardiologia', rotationType: 'externo', startDate: '2026-02-01', endDate: '2026-02-28' },
+    { id: 'r2', memberId: 'g-rot', title: 'Ecografia', rotationType: 'interno', startDate: '2026-03-01', endDate: '2026-03-31' }
+  ];
+  const only = (ids) => st.members.filter((m) => ids.indexOf(m.id) >= 0);
+  const build = (allows) => App.GanttMap.build({ kind: 'internos', year: 2026, members: only(['g-move', 'g-rot', 'g-ifg']), rotations: st.internRotations, allowsSector: allows || (() => true) });
+  const r = (months) => months.map(App.GanttMap.ratio);
+
+  const model = build();
+  const sec = (id) => model.groups.find((g) => g.sectorId === id);
+  const d1 = r(sec('Med. 1-D').months);
+  const a2 = r(sec('Med. 2-A').months);
+  assert.deepStrictEqual(Array.from(d1), ['2/2', '1/2', '2/3', '2/2', '2/2', '1/1', '1/1', '1/1', '1/1', '1/1', '1/1', '1/1'], 'Med. 1-D');
+  assert.deepStrictEqual(Array.from(a2), ['0/0', '0/0', '0/0', '1/1', '1/1', '0/1', '1/1', '1/1', '1/1', '0/1', '1/1', '1/1'], 'Med. 2-A');
+  // Quem mudou de enfermaria aparece nas duas, só nos meses respectivos.
+  const mv1 = sec('Med. 1-D').rows.find((x) => x.member.id === 'g-move');
+  const mv2 = sec('Med. 2-A').rows.find((x) => x.member.id === 'g-move');
+  assert.ok(mv1.cells[2] && !mv1.cells[3] && !mv2.cells[2] && mv2.cells[3]);
+  // Total do serviço = soma dos sectores (cada pessoa uma só vez) = IFE + IFG.
+  const [ife, ifg, tot] = model.footers;
+  for (let i = 0; i < 12; i++) {
+    for (const k of ['present', 'total']) {
+      assert.strictEqual(tot.months[i][k], model.groups.reduce((n, g) => n + g.months[i][k], 0));
+      assert.strictEqual(tot.months[i][k], ife.months[i][k] + ifg.months[i][k]);
+    }
+  }
+  assert.strictEqual(App.GanttMap.ratio(ifg.months[2]), '0/1', 'IFG: conta só os dias úteis em que esteve alocado');
+  // Filtro por sector: aplica-se à enfermaria de cada mês.
+  const f = build((s) => s === 'Med. 2-A');
+  assert.strictEqual(f.groups.length, 1);
+  assert.strictEqual(App.GanttMap.ratio(f.footers[2].months[0]), '0/0');
+
+  // Alunos
+  const alu = App.GanttMap.build({ kind: 'alunos', year: 2026, members: only(['g-alu']), allowsSector: () => true });
+  assert.strictEqual(alu.footers.length, 1);
+  assert.strictEqual(App.GanttMap.ratio(alu.footers[0].months[2]), '1/1');
+
+  // Ecrã
+  App.Views.Interns.setSubTab('mapa');
+  const html = App.Views.Interns.render();
+  assert.ok(html.includes('id="int-gantt-export"') && html.includes('presentes/alocados') && html.includes('data-gantt-toggle'));
+  App.Views.Students.setSubTab('mapa');
+  assert.ok(App.Views.Students.render().includes('id="stu-gantt-export"'));
+
+  // CSV: números em linhas separadas (o Excel transformaria «8/12» numa data).
+  const csv = App.GanttMap.toCsv(model, { withPeople: true, withRotations: true });
+  assert.ok(csv.rows.every((row) => row.length === csv.headers.length));
+  assert.ok(!csv.rows.some((row) => row.some((v) => /^\d+\/\d+$/.test(String(v)))));
+  assert.ok(csv.rows.some((row) => row.indexOf('Permanência + Estágio externo: Cardiologia') >= 0));
+  const csvNoRot = JSON.stringify(App.GanttMap.toCsv(model, { withPeople: true, withRotations: false }));
+  assert.ok(!csvNoRot.includes('Cardiologia') && csvNoRot.includes('Estágio externo'));
+  const csvTot = App.GanttMap.toCsv(model, { withPeople: false });
+  assert.strictEqual(csvTot.rows.length, (model.groups.length + model.footers.length) * 2);
+  assert.ok(!JSON.stringify(csvTot).includes('Pessoa g-'), 'Só totais: sem nomes');
+
+  // PDF: contínuo, uma página por sector (mais a dos totais) e só totais.
+  const pages = (o) => App.PdfExport.drawGanttDoc(model, Object.assign({ withRotations: true, filtersText: '' }, o), []).doc.getNumberOfPages();
+  assert.strictEqual(pages({ withPeople: true }), 1);
+  assert.strictEqual(pages({ withPeople: true, pagePerSector: true }), model.groups.length + 1);
+  assert.strictEqual(pages({ withPeople: false, pagePerSector: true }), 1);
+
+  const read = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  assert.ok(read('sw.js').includes("'./js/gantt-map.js'") && read('index.html').includes('js/gantt-map.js'));
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -1920,7 +2020,8 @@ const tests = [
   ['Invitations, users outside the team and multiple access scopes', testNonTeamUsersAndScopes],
   ['Coordinators: read-only interns and students of other areas', testCoordinatorReadOnlyOtherAreas],
   ['Gestor de Sector manages own sector; Membro Plus and Membro Clássico limited views (2.14.0)', testGestorAndMemberPlusProfiles],
-  ['Audit fixes: idle logout, web backup prompt, confirmed e-mail, notifications, CI tests (2.18.0)', testAuditFixes218]
+  ['Audit fixes: idle logout, web backup prompt, confirmed e-mail, notifications, CI tests (2.18.0)', testAuditFixes218],
+  ['Gantt maps: present/allocated counts, ward history and exports (2.19.0)', testGanttMap219]
 ];
 
 (async function runAll() {

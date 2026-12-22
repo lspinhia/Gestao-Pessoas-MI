@@ -37,6 +37,9 @@ async function main() {
   console.log('Dados fictícios:', info);
   await page.reload();
   await page.waitForTimeout(900);
+  // Fecha o aviso de cópia de segurança semanal (v2.18.0), que taparia as capturas.
+  const later = page.locator('#dialog-root button', { hasText: 'Agora não' });
+  await later.waitFor({ timeout: 3000 }).then(() => later.click()).catch(() => {});
   // Simula uma sessão Cloud para o cabeçalho mostrar o utilizador como na utilização real.
   await page.evaluate(() => {
     const st = window.App.Store.getState();

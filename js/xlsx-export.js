@@ -1242,7 +1242,111 @@
     await downloadWorkbook(wb, 'alunos_' + D.todayISO() + '.xlsx');
   }
 
+  // XLSX Mapa Temporal (Gantt) de Internos ou Alunos (modelo de App.GanttMap)
+  function buildGanttWorkbook(model, opts) {
+    var wb = createWorkbook();
+    var subtitle = (opts.filtersText ? opts.filtersText + '  |  ' : '') + App.GanttMap.RULE_NOTE;
+    function solid(argb) { return { type: 'pattern', pattern: 'solid', fgColor: { argb: argb } }; }
+    function font(argb, bold, size) { return { name: 'Calibri', size: size || 10, bold: !!bold, color: { argb: argb || 'FF0F172A' } }; }
+    function center(cell, wrap) { cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: !!wrap }; }
+
+    // Folha 1: mapa (ou só totais) com «presentes/alocados» em texto.
+    var ws = wb.addWorksheet('Mapa ' + model.year, {
+      views: [{ state: 'frozen', xSplit: 1, ySplit: 4 }],
+      pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+    });
+    var first = 3; // primeira coluna de meses
+    var nCols = first + 11;
+    setupSheetHeader(ws, model.title + ' - ' + model.year, subtitle, nCols);
+    ws.addRow([model.personLabel + ' / Sector', model.isInterns ? 'Tipologia' : 'Faculdade / Ano'].concat(D.MONTH_SHORT));
+    styleHeaderRow(ws, 4);
+
+    function ratioRow(label, detail, months, bg, fg) {
+      var row = ws.addRow([label, detail].concat(months.map(App.GanttMap.ratio)));
+      styleDataRow(row, false);
+      row.eachCell({ includeEmpty: true }, function (cell, n) {
+        cell.fill = solid(bg);
+        cell.font = font(n === 1 ? fg : null, true);
+        if (n >= first) { center(cell); cell.numFmt = '@'; }
+      });
+    }
+    model.groups.forEach(function (g) {
+      ratioRow(g.meta.label, g.countLabel, g.months, hexArgb(g.meta.bg), hexArgb(g.meta.color));
+      if (!opts.withPeople) return;
+      g.rows.forEach(function (r) {
+        var texts = r.cells.map(function (c) {
+          return c && opts.withRotations ? c.rotations.map(function (x) { return x.title; }).join('\n') : '';
+        });
+        var row = ws.addRow([App.formatMemberName(r.member), App.GanttMap.memberDetail(model, r.member)].concat(texts));
+        styleDataRow(row, false);
+        var lines = 1;
+        r.cells.forEach(function (c, mo) {
+          if (!c) return;
+          var cell = row.getCell(first + mo);
+          var ext = c.rotations.some(function (x) { return x.rotationType === 'externo'; });
+          cell.fill = solid(ext ? 'FFD97706' : c.rotations.length ? 'FF0284C7' : 'FF0F766E');
+          cell.font = font('FFFFFFFF', true, 9);
+          center(cell, true);
+          var needed = texts[mo].split('\n').reduce(function (n, t) { return n + Math.max(1, Math.ceil(t.length / 13)); }, 0);
+          lines = Math.max(lines, needed);
+        });
+        row.height = Math.max(19, lines * 12.5 + 4);
+      });
+    });
+    model.footers.forEach(function (f) { ratioRow(f.label, '', f.months, f.strong ? 'FFE2E8F0' : 'FFF1F5F9', 'FF0F172A'); });
+    ws.getColumn(1).width = 34;
+    ws.getColumn(2).width = 26;
+    for (var c = first; c <= nCols; c++) ws.getColumn(c).width = 14;
+
+    if (opts.withPeople) {
+      ws.addRow([]);
+      var legend = [['FF0F766E', 'Permanência no sector']];
+      if (model.isInterns) legend.push(['FFD97706', 'Estágio externo'], ['FF0284C7', 'Estágio interno']);
+      legend.forEach(function (l) {
+        var cell = ws.addRow([l[1]]).getCell(1);
+        cell.fill = solid(l[0]);
+        cell.font = font('FFFFFFFF', true);
+      });
+    }
+    addFooterRow(ws, nCols);
+
+    // Folha 2: presentes e alocados em colunas numéricas, para cálculos.
+    var wt = wb.addWorksheet('Presentes e alocados', { views: [{ state: 'frozen', xSplit: 1, ySplit: 5 }] });
+    setupSheetHeader(wt, 'Presentes e alocados por mês - ' + model.year, subtitle, 25);
+    var h1 = ['Sector / Total'];
+    var h2 = [''];
+    D.MONTH_SHORT.forEach(function (m) { h1.push(m, ''); h2.push('Presentes', 'Alocados'); });
+    wt.addRow(h1);
+    wt.addRow(h2);
+    styleHeaderRow(wt, 4);
+    styleHeaderRow(wt, 5);
+    wt.mergeCells(4, 1, 5, 1);
+    for (var mo = 0; mo < 12; mo++) wt.mergeCells(4, 2 + mo * 2, 4, 3 + mo * 2);
+    function numberRow(label, months, strong) {
+      var vals = [label];
+      months.forEach(function (x) { vals.push(x.present, x.total); });
+      var row = wt.addRow(vals);
+      styleDataRow(row, false);
+      row.eachCell(function (cell, n) {
+        if (n > 1) center(cell);
+        if (strong) { cell.font = font(null, true); cell.fill = solid('FFF1F5F9'); }
+      });
+    }
+    model.groups.forEach(function (g) { numberRow(g.meta.label, g.months, false); });
+    model.footers.forEach(function (f) { numberRow(f.label, f.months, true); });
+    wt.getColumn(1).width = 28;
+    for (var k = 2; k <= 25; k++) wt.getColumn(k).width = 10.5;
+    addFooterRow(wt, 25);
+    return wb;
+  }
+
+  async function exportGanttXLSX(model, opts, filename) {
+    await downloadWorkbook(buildGanttWorkbook(model, opts), filename);
+  }
+
   App.XlsxExport = {
+    buildGanttWorkbook: buildGanttWorkbook,
+    exportGanttXLSX: exportGanttXLSX,
     exportListXLSX: exportListXLSX,
     exportMonthlySummaryXLSX: exportMonthlySummaryXLSX,
     exportAnnualAggregatedXLSX: exportAnnualAggregatedXLSX,

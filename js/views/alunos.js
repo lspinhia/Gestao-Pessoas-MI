@@ -484,6 +484,20 @@
     return !!(meta && (meta.isCoordination || !meta.areaId));
   }
 
+  // Modelo do mapa que está no ecrã (é o que se exporta).
+  var ganttModel = null;
+
+  function ganttFiltersSummary() {
+    var visible = App.Store.Permissions.getVisibleSectors();
+    var parts = [
+      'Ano: ' + ui.ganttYear,
+      'Área: ' + (App.AreaFilter.summary(ui.areaFilter) || 'Todas'),
+      'Sector: ' + App.Flt.label(visible.length === 1 ? visible[0].id : ui.ganttSector, 'Todos')
+    ];
+    if (ui.search) parts.push('Pesquisa: ' + ui.search);
+    return parts.join('  |  ');
+  }
+
   function renderGanttTab() {
     var year = ui.ganttYear;
     var yearStart = year + '-01-01';
@@ -507,82 +521,28 @@
         }).join('')
       : (visibleSectors[0] ? '<span class="badge" style="background:' + visibleSectors[0].bg + ';color:' + visibleSectors[0].color + ';">' + App.escapeHtml(visibleSectors[0].label) + '</span>' : '');
 
+    // A enfermaria é a de cada mês (histórico de colocações), por isso o filtro de sector aplica-se no modelo.
     var students = App.Store.getStudents().filter(function (m) {
       if (m.active === false) return false;
-      if (!App.Flt.match(effGanttSector, m.sector)) return false;
-      if (!App.AreaFilter.allows(ui.areaFilter, m.sector)) return false;
       if (!App.matchesMemberSearch(m, ui.search)) return false;
       return App.Store.isMemberActiveInRange(m, yearStart, yearEnd);
-    }).sort(function (a, b) {
-      var sCmp = a.sector.localeCompare(b.sector, 'pt');
-      return sCmp !== 0 ? sCmp : App.formatMemberName(a).localeCompare(App.formatMemberName(b), 'pt');
     });
-
-    var monthHeaders = D.MONTH_SHORT.map(function (m) { return '<th>' + m + '</th>'; }).join('');
-    var monthlyTot = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-
-    function renderGanttRow(m, secMonthly) {
-      var cells = [];
-      var schoolTxt = (m.medicalSchool || App.CONFIG.DEFAULT_MEDICAL_SCHOOL).trim();
-      var yearTxt = (m.curricularYear || App.CONFIG.DEFAULT_STUDENT_YEAR).trim();
-
-      for (var mo = 0; mo < 12; mo++) {
-        var mStart = year + '-' + D.pad2(mo + 1) + '-01';
-        var mEnd = year + '-' + D.pad2(mo + 1) + '-' + D.pad2(D.daysInMonth(year, mo));
-        var inStay = App.Store.isMemberActiveInRange(m, mStart, mEnd);
-
-        if (inStay) {
-          monthlyTot[mo] += 1;
-          if (secMonthly) secMonthly[mo] += 1;
-        }
-
-        var stayBar = inStay ? '<div class="intern-stay-bar" title="Permanência no sector"></div>' : '';
-        cells.push('<td class="intern-gantt-cell"><div class="intern-gantt-stack">' + stayBar + '</div></td>');
+    var model = App.GanttMap.build({
+      kind: 'alunos',
+      year: year,
+      members: students,
+      allowsSector: function (sectorId) {
+        return App.Store.Permissions.canViewSector(sectorId) && App.Flt.match(effGanttSector, sectorId) && App.AreaFilter.allows(ui.areaFilter, sectorId);
       }
+    });
+    ganttModel = model;
 
-      return (
-        '<tr>' +
-        '<td class="col-person">' + App.renderMemberLink(m) + '<br><small style="color:var(--text-light);">' + App.escapeHtml(m.sector + ' · ' + schoolTxt + ' · ' + yearTxt) + '</small></td>' +
-        cells.join('') +
-        '</tr>'
-      );
-    }
-
-    var groupGanttBySector = effGanttSector === 'ALL' && visibleSectors.length > 1 && students.length > 0;
-    var rowsHtml = '';
+    var groupGanttBySector = effGanttSector === 'ALL' && visibleSectors.length > 1;
     var toggleAllGanttBtn = '';
-    if (groupGanttBySector) {
-      var ganttGroups = groupByConfiguredSector(students, function (m) { return m.sector; });
-      var allGanttCollapsed = ganttGroups.length > 0 && ganttGroups.every(function (g) { return !!ui.ganttCollapsed[g.sectorId]; });
-      if (ganttGroups.length > 0) {
-        toggleAllGanttBtn = '<button type="button" class="btn btn-ghost btn-sm" id="stu-gantt-toggle-all" data-all-collapsed="' + (allGanttCollapsed ? '1' : '0') + '">' + (allGanttCollapsed ? 'Expandir todos' : 'Recolher todos') + '</button>';
-      }
-      rowsHtml = ganttGroups.map(function (g) {
-        var isCollapsed = !!ui.ganttCollapsed[g.sectorId];
-        var secMonthly = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        var innerRows = g.items.map(function (m) {
-          return renderGanttRow(m, secMonthly);
-        }).join('');
-        var countLabel = g.items.length + (g.items.length === 1 ? ' aluno' : ' alunos');
-        var hdr = (
-          '<tr class="sector-group-row" data-stu-gantt-toggle="' + App.escapeHtml(g.sectorId) + '" role="button" tabindex="0" aria-expanded="' + (!isCollapsed ? 'true' : 'false') + '">' +
-          '<td class="col-person">' +
-          '  <span class="sector-group-chevron">' + (isCollapsed ? '▸' : '▾') + '</span> ' +
-          '  <span class="badge" style="background:' + g.meta.bg + ';color:' + g.meta.color + ';">' + App.escapeHtml(g.meta.label) + '</span>' +
-          '  <br><small class="sector-group-meta">' + App.escapeHtml(countLabel) + '</small>' +
-          '</td>' +
-          secMonthly.map(function (v) { return '<td style="text-align:center;">' + v + '</td>'; }).join('') +
-          '</tr>'
-        );
-        return hdr + (isCollapsed ? '' : innerRows);
-      }).join('');
-    } else {
-      rowsHtml = students.map(function (m) {
-        return renderGanttRow(m, null);
-      }).join('');
+    if (groupGanttBySector && model.groups.length > 0) {
+      var allGanttCollapsed = model.groups.every(function (g) { return !!ui.ganttCollapsed[g.sectorId]; });
+      toggleAllGanttBtn = '<button type="button" class="btn btn-ghost btn-sm" id="stu-gantt-toggle-all" data-all-collapsed="' + (allGanttCollapsed ? '1' : '0') + '">' + (allGanttCollapsed ? 'Expandir todos' : 'Recolher todos') + '</button>';
     }
-
-    var footerTot = '<tr style="background:var(--surface-alt);font-weight:700;"><td class="col-person">Total Alunos</td>' + monthlyTot.map(function (v) { return '<td style="text-align:center;">' + v + '</td>'; }).join('') + '</tr>';
 
     return (
       '<div class="card">' +
@@ -602,11 +562,14 @@
         ? '<div class="segmented" role="group" aria-label="Filtrar Mapa Temporal de Alunos por Sector">' + sectorButtons + '</div>'
         : sectorButtons) +
       toggleAllGanttBtn +
+      '    <button type="button" class="btn btn-secondary btn-sm" id="stu-gantt-export" style="margin-left:auto;" title="Exportar o mapa para PDF, XLSX ou CSV">Exportar…</button>' +
       '  </div>' +
-      '  <div class="gantt-wrap"><table class="gantt-table"><thead><tr><th class="col-person">Aluno</th>' + monthHeaders + '</tr></thead>' +
-      '  <tbody>' + (rowsHtml || '<tr><td colspan="13" class="empty-state">Sem alunos ativos para este ano.</td></tr>') + '</tbody>' +
-      '  <tfoot>' + footerTot + '</tfoot>' +
-      '  </table></div>' +
+      App.GanttMap.renderTable(model, {
+        grouped: groupGanttBySector,
+        collapsed: ui.ganttCollapsed,
+        toggleAttr: 'data-stu-gantt-toggle',
+        emptyText: 'Sem alunos ativos para este ano.'
+      }) +
       '</div>'
     );
   }
@@ -822,6 +785,8 @@
       });
     }
 
+    var gExport = container.querySelector('#stu-gantt-export');
+    if (gExport) gExport.addEventListener('click', function () { App.GanttMap.openExport(ganttModel, ganttFiltersSummary()); });
     var gPrev = container.querySelector('#stu-gantt-prev');
     var gNext = container.querySelector('#stu-gantt-next');
     if (gPrev) gPrev.addEventListener('click', function () { ui.ganttYear -= 1; rerender(); });

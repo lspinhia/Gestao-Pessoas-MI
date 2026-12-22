@@ -756,7 +756,12 @@
             id: 'd-in-mapa', title: 'Mapa Temporal (Gantt)',
             blocks: [
               { t: 'fig', src: 'internos-mapa.jpg', cap: 'Mapa Temporal dos internos.' },
-              { t: 'p', x: 'Visão anual, mês a mês, com a permanência de cada interno e os estágios (externos e internos, com as cores da legenda), filtrável por área e enfermaria, e totais mensais de IFE e IFG.' }
+              { t: 'p', x: 'Visão anual, mês a mês, com a permanência de cada interno e os estágios (externos e internos, com as cores da legenda), filtrável por área e enfermaria, e totais mensais de IFE e IFG.' },
+              { t: 'list', items: [
+                '**Contagem «presentes/alocados»:** em cada sector e nas linhas finais, «8/12» significa 8 presentes em 12 alocados nesse mês. Conta como presente quem esteve ao serviço em mais de metade dos dias úteis do mês em que esteve alocado, descontadas todas as ausências aprovadas (férias, baixas, formação, estágios externos, etc.). Os estágios internos contam como presença. Nos meses futuros, contam as ausências já aprovadas.',
+                '**Mudanças de enfermaria:** cada pessoa conta, em cada mês, na enfermaria onde passou mais dias; por isso, pode surgir em mais do que um sector, mas conta uma só vez no total do serviço.',
+                '**Exportar:** [[Exportar…]] abre uma caixa de diálogo para escolher o formato (PDF, XLSX ou CSV), o mapa completo com nomes ou só os totais por sector, os nomes dos estágios e, no PDF, o papel, a orientação, o tamanho do texto e uma página por sector. Respeita os filtros do ecrã. No XLSX, a folha «Presentes e alocados» traz os números em colunas separadas, para cálculos; no CSV, surgem em linhas separadas.'
+              ] }
             ]
           }
         ]
@@ -772,7 +777,7 @@
               { t: 'list', items: [
                 '**Lista de Alunos:** faculdade (FMUL por omissão), ano curricular (6.º ano por omissão), n.º de aluno, tutor (Especialista ou IFE) e período de permanência.',
                 '**Avaliações:** classificação de 0,0 a 20,0, com alertas cruzados de data e júri com as avaliações dos internos.',
-                '**Mapa Temporal:** permanências ao longo do ano.',
+                '**Mapa Temporal:** permanências ao longo do ano, com a contagem mensal «presentes/alocados» e a exportação para PDF, XLSX e CSV, tal como no mapa dos Internos.',
                 'Exportação para CSV, XLSX, PDF e .ics. Os alunos recebem o perfil Sem Acesso.'
               ] }
             ]

@@ -1,7 +1,7 @@
 'use strict';
 
 var CACHE_PREFIX = 'gestao-pessoas-mi-';
-var CACHE_NAME = 'gestao-pessoas-mi-v26';
+var CACHE_NAME = 'gestao-pessoas-mi-v27';
 var PRECACHE_URLS = [
   './',
   './index.html',
@@ -17,6 +17,7 @@ var PRECACHE_URLS = [
   './js/idle-logout.js',
   './js/charts.js',
   './js/matrix-model.js',
+  './js/gantt-map.js',
   './js/pdf-export.js',
   './js/xlsx-export.js',
   './js/ics-export.js',
