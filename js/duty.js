@@ -305,12 +305,23 @@
   // Descarrega a folha. Sem sessão do Google: só funciona se estiver partilhada por ligação.
   async function fetchSheet(link) {
     var url = sheetUrl(link);
-    var res = null;
-    try { res = await global.fetch(url, { credentials: 'omit' }); } catch (e) { /* recusada pelo Google ou sem rede */ }
-    if (!res || !res.ok || /text\/html/i.test(res.headers.get('content-type') || '')) {
+    var bridge = global.desktopBridge && global.desktopBridge.fetchSheet;
+    var data = null;
+    try {
+      if (bridge) {
+        // Versão Windows: o pedido é feito pelo programa, porque o Google recusa os que partem de um ficheiro local.
+        var parts = new URL(url);
+        var got = await bridge(parts.pathname.split('/')[3], parts.searchParams.get('resourcekey') || '');
+        if (got && got.ok) data = got.data;
+      } else {
+        var res = await global.fetch(url, { credentials: 'omit' });
+        if (res.ok && !/text\/html/i.test(res.headers.get('content-type') || '')) data = await res.arrayBuffer();
+      }
+    } catch (e) { /* recusada pelo Google ou sem rede */ }
+    if (!data) {
       throw new Error('Não foi possível ler a folha. Confirme que tem rede e que está partilhada com «Qualquer pessoa com o link». Em alternativa, descarregue-a e use «Importar Excel».');
     }
-    return res.arrayBuffer();
+    return data;
   }
 
   // Faz corresponder um nome do Excel a uma ficha: { memberId, sure, candidates }.

@@ -2530,6 +2530,26 @@ async function testRotaEditing225() {
     await assert.rejects(() => App.Duty.fetchSheet(url), /Qualquer pessoa com o link/);
   }
 
+  // Versão Windows: o pedido passa pelo processo principal, que só aceita identificadores válidos.
+  const handlers = {};
+  let reply = null;
+  let asked = '';
+  const electron = { app: { commandLine: { appendSwitch() {} }, whenReady: () => new Promise(() => {}), on() {}, requestSingleInstanceLock: () => true, quit() {}, setAppUserModelId() {} },
+    BrowserWindow: function () {}, shell: {}, screen: {}, ipcMain: { handle: (n, fn) => { handlers[n] = fn; } }, net: { fetch: async (u) => { asked = u; return reply; } } };
+  vm.runInNewContext(fs.readFileSync(path.join(rootDir, 'desktop/main.js'), 'utf8') + '\nregisterIpcHandlers();', { require: (n) => (n === 'electron' ? electron : require(n)), process, console, Buffer, AbortSignal, setTimeout, clearTimeout, URL, __dirname: path.join(rootDir, 'desktop') });
+  const xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const page = (ok, type) => ({ ok, headers: { get: () => type }, arrayBuffer: async () => 'dados' });
+  sandbox.fetch = () => assert.fail('The desktop app must not fetch from the page');
+  sandbox.desktopBridge = { fetchSheet: (i, k) => handlers['sheet:fetch'](null, { id: i, resourceKey: k }) };
+  reply = page(true, xlsx);
+  assert.strictEqual(await App.Duty.fetchSheet(url + '&resourcekey=0-x'), 'dados');
+  assert.strictEqual(asked, url + '&resourcekey=0-x');
+  reply = page(true, 'text/html');
+  await assert.rejects(() => App.Duty.fetchSheet(url), /Qualquer pessoa com o link/);
+  asked = '';
+  assert.strictEqual((await handlers['sheet:fetch'](null, { id: '../../../evil.example/aaaaaaaaaaaa' })).ok, false);
+  assert.strictEqual(asked, '');
+
   // «O Serviço Hoje»: áreas A a D primeiro, cor configurada e nomes de presentes e ausentes.
   App.CONFIG.AREAS = [{ id: 'AUT', name: 'Área Autónoma', color: '#aa3377', badge: '' }].concat(App.CONFIG.AREAS);
   App.CONFIG.SECTORS = App.CONFIG.SECTORS.concat([{ id: 'Med. X', areaId: 'AUT', label: 'Med. X', color: '#000', bg: '#fff' }]);

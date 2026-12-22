@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, shell, screen, ipcMain } = require('electron');
+const { app, BrowserWindow, shell, screen, ipcMain, net } = require('electron');
 const fs = require('fs');
 const https = require('https');
 const path = require('path');
@@ -162,7 +162,24 @@ function getBackupDir() {
   return path.join(app.getPath('documents'), 'Gestão de Pessoas', 'Backups');
 }
 
-function registerBackupHandler() {
+function registerIpcHandlers() {
+  // Folha do Google partilhada por ligação (v2.25.0). A página abre de um ficheiro local e o Google não lhe responde
+  // directamente; descarrega-se aqui, sem sessão. O endereço é construído a partir do identificador, já validado.
+  ipcMain.handle('sheet:fetch', async function (_event, payload) {
+    try {
+      const id = String((payload && payload.id) || '');
+      const key = String((payload && payload.resourceKey) || '');
+      if (!/^[\w-]{20,100}$/.test(id) || !/^[\w-]{0,100}$/.test(key)) return { ok: false };
+      const res = await net.fetch('https://docs.google.com/spreadsheets/d/' + id + '/export?format=xlsx' + (key ? '&resourcekey=' + key : ''),
+        { credentials: 'omit', signal: AbortSignal.timeout(30000) });
+      const type = res.headers.get('content-type') || '';
+      if (!res.ok || !/spreadsheetml/i.test(type)) return { ok: false };
+      return { ok: true, data: await res.arrayBuffer() };
+    } catch (err) {
+      return { ok: false };
+    }
+  });
+
   ipcMain.handle('backup:save', async function (_event, payload) {
     try {
       const rawName = path.basename(String((payload && payload.filename) || ''));
@@ -260,7 +277,7 @@ function createWindow() {
 }
 
 app.whenReady().then(function () {
-  registerBackupHandler();
+  registerIpcHandlers();
   createWindow();
 
   app.on('activate', function () {
