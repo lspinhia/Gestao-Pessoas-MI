@@ -268,6 +268,7 @@
       decidedAt: row.decided_at || null,
       cancelledAt: row.cancelled_at || null,
       // Pedido da própria pessoa para cancelar ou alterar esta ausência, já aprovada (v2.22.0).
+      changeResult: row.change_result || null,
       change: row.change_type ? {
         type: row.change_type, start: row.change_start || null, end: row.change_end || null,
         period: row.change_period || null, note: row.change_note || '', at: row.change_at || null
@@ -289,12 +290,69 @@
       decision_note: a.decisionNote || '',
       decided_at: a.decidedAt || null,
       cancelled_at: a.cancelledAt || null,
+      change_result: a.changeResult || null,
       change_type: c.type || null,
       change_start: c.start || null,
       change_end: c.end || null,
       change_period: c.period || null,
       change_note: c.note || null,
       change_at: c.at || null
+    };
+  }
+
+  // Escalas de urgência (v2.23.0)
+  function dutyMapper(fields) {
+    return {
+      from: function (row) {
+        var x = { id: row.id, revision: row.revision || 0, createdAt: row.created_at || null };
+        Object.keys(fields).forEach(function (k) { x[k] = row[fields[k]] === undefined ? null : row[fields[k]]; });
+        return x;
+      },
+      to: function (x) {
+        var row = { id: x.id };
+        Object.keys(fields).forEach(function (k) { row[fields[k]] = x[k] === undefined ? null : x[k]; });
+        ['person_name', 'out_name', 'in_name', 'notes'].forEach(function (c) { if (c in row) row[c] = row[c] || ''; });
+        return row;
+      }
+    };
+  }
+  var DUTY = {
+    shift: Object.assign({ table: 'duty_shifts' }, dutyMapper({ service: 'service', date: 'shift_date', shift: 'shift', slot: 'slot', memberId: 'member_id', personName: 'person_name', notes: 'notes' })),
+    swap: Object.assign({ table: 'duty_swaps' }, dutyMapper({ service: 'service', date: 'shift_date', shift: 'shift', outMemberId: 'out_member_id', outName: 'out_name',
+      inMemberId: 'in_member_id', inName: 'in_name', notes: 'notes' })),
+    team: Object.assign({ table: 'duty_teams' }, dutyMapper({ memberId: 'member_id', team: 'team', startDate: 'start_date', endDate: 'end_date' }))
+  };
+
+  async function upsertDuty(kind, x) {
+    var k = DUTY[kind];
+    var res = await getClient().from(k.table).upsert(withRevision(k.to(x), x)).select().single();
+    if (res.error) throw saveError(res.error);
+    return k.from(res.data);
+  }
+
+  async function deleteDuty(kind, id) {
+    var res = await getClient().from(DUTY[kind].table).delete().eq('id', id).select('id');
+    if (res.error) throw saveError(res.error);
+    if (!res.data || !res.data.length) throw new Error('O registo não foi apagado (sem permissão ou já inexistente). Atualize a página e tente de novo.');
+  }
+
+  async function importDutyMonth(month, rows) {
+    var res = await getClient().rpc('import_duty_month', {
+      p_month: month + '-01',
+      p_rows: rows.map(function (x) { return { shift_date: x.date, shift: x.shift, slot: x.slot, member_id: x.memberId || null, person_name: x.personName }; })
+    });
+    if (res.error) throw res.error;
+    return res.data;
+  }
+
+  // As trocas guardam a data de registo, que decide a ordem por que se aplicam.
+  function dutyBackup(backup) {
+    if (!backup.dutyShifts) return {};
+    return {
+      duty_shifts: backup.dutyShifts.map(DUTY.shift.to),
+      duty_swaps: (backup.dutySwaps || []).map(function (x) { return Object.assign(DUTY.swap.to(x), { created_at: x.createdAt || null }); }),
+      duty_teams: (backup.dutyTeams || []).map(DUTY.team.to),
+      duty_rotation: backup.dutyRotation ? { start_date: backup.dutyRotation.startDate, pairs: backup.dutyRotation.pairs } : null
     };
   }
 
@@ -764,7 +822,8 @@
       idleLogoutMinutes: row && row.idle_logout_minutes != null ? Number(row.idle_logout_minutes) : 30,
       emailNotifications: !!(row && row.email_notifications),
       vacationStartYear: (row && row.vacation_start_year) || 2027,
-      vacationCarryLimit: (row && row.vacation_carry_limit) || null
+      vacationCarryLimit: (row && row.vacation_carry_limit) || null,
+      dutyAreas: (row && row.duty_areas) || ['C']
     };
   }
 
@@ -776,7 +835,8 @@
       idle_logout_minutes: App.idleLogoutMinutes(settings),
       email_notifications: settings.emailNotifications === true,
       vacation_start_year: settings.vacationStartYear || 2027,
-      vacation_carry_limit: settings.vacationCarryLimit || null
+      vacation_carry_limit: settings.vacationCarryLimit || null,
+      duty_areas: settings.dutyAreas || ['C']
     };
   }
 
@@ -808,6 +868,14 @@
     members: mapRows('members', 'name', true, mapMemberFromDb),
     absences: mapRows('absences', 'start_date', false, mapAbsenceFromDb),
     vacation_entitlements: mapRows('vacation_entitlements', 'year', true, mapVacationFromDb),
+    duty_shifts: mapRows('duty_shifts', 'shift_date', true, DUTY.shift.from),
+    duty_swaps: mapRows('duty_swaps', 'shift_date', true, DUTY.swap.from),
+    duty_teams: mapRows('duty_teams', 'start_date', true, DUTY.team.from),
+    duty_rotation: async function () {
+      var res = await getClient().from('duty_rotation').select('*').eq('id', 1).maybeSingle();
+      if (res.error) throw res.error;
+      return res.data ? { startDate: res.data.start_date, pairs: res.data.pairs } : null;
+    },
     coverage_rules: mapRows('coverage_rules', 'sector', true, mapRuleFromDb),
     intern_rotations: mapRows('intern_rotations', 'start_date', false, mapRotationFromDb),
     intern_evaluations: mapRows('intern_evaluations', 'evaluation_date', false, mapEvaluationFromDb),
@@ -831,6 +899,10 @@
   var PARTIAL = {
     absences: ['absences', 'anonymous', 'directory'],
     vacation_entitlements: ['vacation_entitlements'],
+    duty_shifts: ['duty_shifts'],
+    duty_swaps: ['duty_swaps'],
+    duty_teams: ['duty_teams'],
+    duty_rotation: ['duty_rotation'],
     coverage_rules: ['coverage_rules'],
     app_settings: ['app_settings'],
     intern_rotations: ['intern_rotations'],
@@ -873,6 +945,10 @@
       anonMembers: d.anonymous.members,
       anonAbsences: d.anonymous.absences,
       vacationEntitlements: d.vacation_entitlements,
+      dutyShifts: d.duty_shifts,
+      dutySwaps: d.duty_swaps,
+      dutyTeams: d.duty_teams,
+      dutyRotation: d.duty_rotation,
       coverageRules: d.coverage_rules,
       settings: d.app_settings
     };
@@ -1018,7 +1094,7 @@
   async function restoreBackup(backup) {
     var org = backup.organization || {};
     var res = await getClient().rpc('restore_backup', {
-      p: {
+      p: Object.assign(dutyBackup(backup), {
         exported_at: backup.exportedAt ? new Date(backup.exportedAt).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) : null,
         areas: (org.areas || []).map(mapAreaToDb),
         sectors: (org.sectors || []).map(mapSectorToDb),
@@ -1031,7 +1107,7 @@
         coverage_rules: (backup.coverageRules || []).map(mapRuleToDb),
         vacation_entitlements: backup.vacationEntitlements ? backup.vacationEntitlements.map(mapVacationToDb) : undefined,
         settings: backup.settings ? mapSettingsToDb(backup.settings) : null
-      }
+      })
     });
     if (res.error) throw res.error;
     return res.data;
@@ -1164,6 +1240,9 @@
     recordServiceBackup: recordServiceBackup,
     purgeAuditLogs: purgeAuditLogs,
     notifyAbsence: notifyAbsence,
+    upsertDuty: upsertDuty,
+    deleteDuty: deleteDuty,
+    importDutyMonth: importDutyMonth,
     pushLocalDataToCloud: pushLocalDataToCloud,
     subscribeRealtime: subscribeRealtime,
     unsubscribeRealtime: unsubscribeRealtime

@@ -240,7 +240,7 @@
         '  <div style="font-size:13px;color:var(--text-muted);">' +
         '    <strong>Período:</strong> ' + D.formatDatePT(a.startDate) + ' a ' + D.formatDatePT(a.endDate) + ' (' + App.escapeHtml(pMeta.label) + ') · ' +
         '    <strong>' + D.formatNumberPT(calc.workingDays) + ' dias úteis</strong> · ' +
-        '    Saldo Férias: ' + D.formatNumberPT(vac.remainingDays) + 'd disponíveis ' + (App.Store.isOverBalance(a) ? App.Vacations.overBadge(vac) : '') +
+        '    Saldo Férias: ' + D.formatNumberPT(vac.remainingDays) + 'd disponíveis ' + (App.Store.isOverBalance(a) ? App.Vacations.overBadge(vac) : App.Vacations.previousBadge(vac)) +
         (a.notes ? '<br><strong>Nota:</strong> ' + App.escapeHtml(a.notes) : '') +
         '  </div>' +
         impactBanner +
@@ -277,7 +277,7 @@
       }).slice(0, 30);
       var auditRows = auditLogs.map(function (entry) {
         var dt = auditTime(entry);
-        var actionLabels = { criar: 'Criar', editar: 'Editar', eliminar: 'Eliminar', aprovar: 'Aprovar', rejeitar: 'Rejeitar', repor: 'Repor cópia', cancelar: 'Cancelar', 'delete': 'Limpar' };
+        var actionLabels = { criar: 'Criar', editar: 'Editar', eliminar: 'Eliminar', aprovar: 'Aprovar', rejeitar: 'Rejeitar', repor: 'Repor cópia', cancelar: 'Cancelar', importar: 'Importar', 'delete': 'Limpar' };
         var actionCls = entry.action === 'aprovar'
           ? 'badge-status-aprovada'
           : (entry.action === 'rejeitar' || entry.action === 'eliminar' ? 'badge-status-rejeitada' : 'badge-sector');
@@ -467,7 +467,7 @@
         '<td>' + (m.teamMember === false ? '—' : App.escapeHtml(m.specialty || App.CONFIG.DEFAULT_SPECIALTY)) + '</td>' +
         '<td>' + (m.teamMember === false ? '—' : App.escapeHtml(stayLabel)) + '</td>' +
         '<td><span class="badge ' + App.escapeHtml(roleCls) + '">' + App.escapeHtml(roleMeta.label) + '</span></td>' +
-        (m.teamMember === false ? '<td class="num">—</td>' : '<td class="num">' + D.formatNumberPT(vac.usedDays) + ' / ' + D.formatNumberPT(vac.quota) + 'd<br><small style="color:var(--primary);">Disp.: ' + D.formatNumberPT(vac.remainingDays) + 'd</small>' + (vac.excessDays > 0 ? '<br>' + App.Vacations.overBadge(vac) : '') + '</td>') +
+        (m.teamMember === false ? '<td class="num">—</td>' : '<td class="num">' + D.formatNumberPT(vac.usedDays) + ' / ' + D.formatNumberPT(vac.quota) + 'd<br><small style="color:var(--primary);">Disp.: ' + D.formatNumberPT(vac.remainingDays) + 'd</small>' + (vac.excessDays > 0 ? '<br>' + App.Vacations.overBadge(vac) : App.Vacations.previousBadge(vac)) + '</td>') +
         '<td>' + (m.active === false ? '<span class="badge badge-status-rejeitada">Inativo</span>' : '<span class="badge badge-status-aprovada">Ativo</span>') + '</td>' +
         (canManage ? (!App.Store.Permissions.canManageMember(m) && m.id !== user.id
           ? '<td style="white-space:nowrap;"><small style="color:var(--text-light);" data-tooltip="Pessoa de outra área ou com perfil de gestão: só para consulta.">Só consulta</small></td>'
@@ -935,7 +935,7 @@
       dirRuleHtml +
       '  </div>' +
       '</section>' +
-      (orgHtml ? pane('organizacao') + orgHtml + '</section>' : '') +
+      (orgHtml ? pane('organizacao') + orgHtml + dutySettingsHtml() + '</section>' : '') +
       (checkHtml ? pane('verificacao') + checkHtml + '</section>' : '') +
 
       pane('dados') +
@@ -1111,6 +1111,17 @@
       '</div><div style="margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" id="btn-save-vacation">Guardar</button></div></div>';
   }
 
+  // Áreas com o separador «Escalas» (só Administradores; v2.23.0).
+  function dutySettingsHtml() {
+    if (!App.Store.Permissions.isAdmin()) return '';
+    var on = App.Store.getDutyAreas();
+    return '<div class="card" id="duty-settings"><div class="card-header"><h3 class="card-title">Áreas com Escalas de Urgência</h3></div>' +
+      '<p style="margin:0 0 8px;font-size:13px;color:var(--text-muted);">O separador «Escalas» aparece às pessoas destas áreas (e aos Administradores).</p><div style="display:flex;gap:16px;flex-wrap:wrap;">' +
+      (App.CONFIG.AREAS || []).map(function (a) {
+        return '<label class="checkbox-label"><input type="checkbox" data-duty-area="' + App.escapeHtml(a.id) + '"' + (on.indexOf(a.id) >= 0 ? ' checked' : '') + '> ' + App.escapeHtml(a.name) + '</label>';
+      }).join('') + '</div></div>';
+  }
+
   // Segurança, notificações e registo de auditoria (só Administradores; v2.18.0).
   function securitySettingsHtml(canEdit) {
     if (!canEdit || !App.Store.Permissions.isAdmin()) return '';
@@ -1124,7 +1135,7 @@
       '    <div class="form-field"><label for="set-idle-minutes"><span class="tip-label" data-tooltip="Em Modo Cloud, a sessão termina sozinha ao fim destes minutos sem usar a app; um minuto antes aparece um aviso. 0 = nunca termina. Protege os computadores partilhados.">Terminar sessão após inatividade (minutos)</span></label>' +
       '      <input type="number" id="set-idle-minutes" class="input" min="0" max="480" step="5" value="' + mins + '" style="width:110px;"></div>' +
       '    <div class="form-field"><label class="checkbox-label" style="margin-top:22px;"><input type="checkbox" id="set-email-notif"' + (notif ? ' checked' : '') + '> ' +
-      '      <span class="tip-label" data-tooltip="Envia um e-mail a quem aprova quando há um novo pedido de ausência e a quem pediu quando o pedido é aprovado ou recusado. Requer a função «notificar» instalada no Supabase.">Notificações por e-mail de pedidos de ausência</span></label></div>' +
+      '      <span class="tip-label" data-tooltip="Envia um e-mail a quem aprova quando há um novo pedido de ausência, um pedido para cancelar ou alterar uma ausência aprovada ou dias de férias por validar, e a quem pediu quando há decisão. Requer a função «notificar» instalada no Supabase.">Notificações por e-mail de pedidos de ausência</span></label></div>' +
       '  </div>' +
       '  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">' +
       '    <button type="button" class="btn btn-primary btn-sm" id="btn-save-security">Guardar</button>' +
@@ -1160,7 +1171,7 @@
       '    <div class="card-header"><h3 class="card-title">Privacidade e Proteção de Dados Pessoais (RGPD)</h3></div>' +
       '    <ul class="about-list">' +
       '      <li><strong>Finalidade:</strong> os dados são tratados exclusivamente para a gestão interna de pessoas do Serviço de Medicina Interna da ULS Santa Maria (Áreas A, B, C e D, Direção e Coordenações): planeamento de presenças e ausências, colocação nas enfermarias por período, cobertura mínima por enfermaria, acompanhamento formativo de Internos e Alunos e respetivas avaliações.</li>' +
-      '      <li><strong>Dados tratados:</strong> identificação e contacto profissional (nome, título, email, n.º mecanográfico, n.º da Ordem dos Médicos, n.º de aluno e faculdade), enquadramento profissional (área, enfermaria e histórico de colocações, categoria, especialidade, perfil de acesso e período de permanência), ausências e férias, estágios, avaliações formativas e registo de auditoria das alterações efetuadas. Não são tratados dados clínicos de doentes.</li>' +
+      '      <li><strong>Dados tratados:</strong> identificação e contacto profissional (nome, título, email, n.º mecanográfico, n.º da Ordem dos Médicos, n.º de aluno e faculdade), enquadramento profissional (área, enfermaria e histórico de colocações, categoria, especialidade, perfil de acesso e período de permanência), ausências e férias, estágios, avaliações formativas, escalas de urgência (turnos, trocas e equipas) e registo de auditoria das alterações efetuadas. Não são tratados dados clínicos de doentes.</li>' +
       '      <li><strong>Onde ficam guardados:</strong> em Modo Cloud, numa base de dados Supabase (PostgreSQL) com acesso cifrado (HTTPS) e reservado a utilizadores autenticados do Serviço; em Modo Local, apenas no próprio dispositivo. As cópias de segurança semanais são guardadas no computador dos Administradores e Coordenadores de Área.</li>' +
       '      <li><strong>Quem acede:</strong> cada pessoa acede apenas ao que o seu perfil permite (ver Perfis de Acesso), regra aplicada na própria base de dados. Os Administradores acedem a todo o Serviço; cada Coordenador de Área gere a sua área. A informação da Direção e das Coordenações só é visível a quem pertence à Direção ou a uma Coordenação (só para consulta, salvo Administradores). Só é possível criar conta com um email previamente registado por um Administrador ou Coordenador.</li>' +
       '      <li><strong>Vista do Serviço:</strong> para planear a cobertura entre áreas, os Administradores e os Coordenadores de Área vêem, de todo o Serviço, o nome, a categoria, a enfermaria e as ausências aprovadas de cada pessoa. Baixas e licenças surgem sempre, nesta vista, como «Ausência».</li>' +
@@ -1794,6 +1805,15 @@
       });
     }
 
+    container.querySelectorAll('[data-duty-area]').forEach(function (el) {
+      el.addEventListener('change', async function () {
+        var on = Array.prototype.filter.call(container.querySelectorAll('[data-duty-area]'), function (x) { return x.checked; }).map(function (x) { return x.getAttribute('data-duty-area'); });
+        try {
+          await App.Store.updateSettings({ dutyAreas: on });
+          App.UI.toast('Áreas com escalas atualizadas.', 'success');
+        } catch (err) { App.UI.toast(err.message, 'error'); }
+      });
+    });
     var saveVac = container.querySelector('#btn-save-vacation');
     if (saveVac) {
       var vacMode = container.querySelector('#set-vac-mode');

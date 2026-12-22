@@ -69,6 +69,7 @@ function createAppSandbox(initialStorage) {
   load('js/store.js');
   load('js/placement-check.js');
   load('js/vacations.js');
+  load('js/duty.js');
   load('js/matrix-model.js');
   load('js/gantt-map.js');
   load('js/pdf-export.js');
@@ -77,6 +78,7 @@ function createAppSandbox(initialStorage) {
   load('js/area-filter.js');
   load('js/views/calendars.js');
   load('js/views/management.js');
+  load('js/views/escalas.js');
   load('js/manual-content.js');
   load('js/manual.js');
 
@@ -2259,6 +2261,8 @@ async function testVacationYears222() {
   assert.ok(!S.isOverBalance(a27, '2027-03-10') && S.isOverBalance(a27, '2027-03-11') && S.isOverBalance(a27, '2027-03-12'));
   assert.ok(S.isOverBalance(a27) && !S.isOverBalance(a27, null, '2027-03-01', '2027-03-07'));
   assert.strictEqual(bal(2028).carriedDays, 0, 'The excess is not deducted from the next year');
+  assert.strictEqual(bal(2028).previousExcess, 2, 'The next year warns about it (2.23.0)');
+  assert.ok(App.Vacations.overBadge(bal(2028)).includes('a mais em 2027'));
   assert.ok(App.Vacations.renderYearTable(() => true).includes('Férias por Ano'));
 
   // Pedir para alterar e cancelar: a ausência mantém-se até à decisão.
@@ -2294,6 +2298,146 @@ async function testVacationYears222() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// v2.23.0: escalas de urgência
+// ---------------------------------------------------------------------------
+async function testDutyRotas223() {
+  const { sandbox } = createAppSandbox();
+  const App = sandbox.App;
+  const ExcelJS = require(path.join(rootDir, 'vendor/exceljs.min.js'));
+  sandbox.ExcelJS = ExcelJS;
+  const S = App.Store;
+  const st = S.getState();
+  const person = (id, name, sector, role) => ({ id, title: '', name, email: id + '@x.pt', sector, category: 'Especialista', role, vacationQuota: 22, active: true, teamMember: true });
+  st.members = [person('adm', 'Adm', 'Direção', 'administrador'), person('coo', 'Coordenadora C', 'Coord. C', 'coordenador'), person('coa', 'Coordenador A', 'Coord. A', 'coordenador'),
+    person('ges', 'Gestora', 'Med. 1-D', 'gestor_sector'), person('ana', "Ana Sofia Martins d'Ávila", 'Med. 1-D', 'membro'), person('rui', 'Rui Costa', 'Med. 1-D', 'membro'),
+    person('rui2', 'Rui Pedro Costa', 'Med. 2-A', 'membro'), person('out', 'Zé Norte', 'Med. 3-B', 'membro')];
+  st.absences = [{ id: 'f', memberId: 'ana', startDate: '2027-01-11', endDate: '2027-01-15', period: 'full', reason: 'Férias', status: 'aprovada' }];
+  st.settings.customHolidays = [{ id: 'h', date: '2027-01-06', name: 'Tolerância de ponto', type: 'Tolerância' }];
+  st.dutyRotation = { startDate: '2027-01-04', pairs: [[1, 2], [3, 4], [2, 1], [4, 3]] };
+  const as = (id) => { st.demoUserId = id; };
+
+  // Ficheiro com a disposição usada no Serviço (nomes fictícios).
+  async function file(monthNo, change) {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Jan');
+    ws.getCell('B1').value = 'Escala Urgência Interna';
+    ws.getCell('D4').value = 'Dia'; ws.mergeCells('D4:F4');
+    ws.getCell('G4').value = 'Noite'; ws.mergeCells('G4:I4');
+    ws.getCell('K4').value = 'Ano'; ws.getCell('L4').value = 2027;
+    ws.getCell('K5').value = 'Mês'; ws.getCell('L5').value = monthNo;
+    [1, 2, 3, 1, 2, 3].forEach((n, i) => { ws.getCell(5, 4 + i).value = n; });
+    const week = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sab'];
+    for (let d = 1; d <= 31; d++) {
+      ws.getCell(5 + d, 2).value = d;
+      ws.getCell(5 + d, 3).value = { formula: 'X', result: week[new Date(Date.UTC(2027, 0, d)).getUTCDay()] };
+    }
+    ws.getCell('D17').value = 'Ana Martins '; // dia 12
+    ws.getCell('F17').value = 'Rui Costa';
+    ws.getCell('G17').value = 'Rui Costa';
+    ws.getCell('G18').value = 'Rui Costa';    // dia 13
+    ws.getCell('H18').value = 'Pessoa Desconhecida';
+    if (change) change(ws);
+    return wb.xlsx.writeBuffer();
+  }
+  const parsed = await App.Duty.parseWorkbook(await file(1));
+  assert.deepStrictEqual([parsed.year, parsed.month, parsed.rows.length, parsed.missingDays], [2027, 1, 5, 0]);
+  assert.strictEqual(JSON.stringify(parsed.rows[1]), JSON.stringify({ date: '2027-01-12', shift: 'dia', slot: 3, personName: 'Rui Costa' }));
+  const february = await file(2);
+  await assert.rejects(() => App.Duty.parseWorkbook(february), /não calha/, 'Weekdays that do not match the month are refused');
+  await assert.rejects(() => App.Duty.parseWorkbook(Buffer.from('x')), /abrir o ficheiro/);
+
+  // Nomes: igual, abreviado e desconhecido.
+  as('coo');
+  assert.strictEqual(JSON.stringify(App.Duty.matchName('Rui Costa')), JSON.stringify({ memberId: 'rui', sure: true, candidates: [] }));
+  const near = App.Duty.matchName('Ana Martins');
+  assert.ok(near.memberId === 'ana' && near.sure === false);
+  assert.strictEqual(App.Duty.matchName('Pessoa Desconhecida').memberId, null);
+  st.members.find((m) => m.id === 'rui').name = 'Rui Manuel Costa';
+  assert.strictEqual(App.Duty.matchName('Rui Costa').candidates.length, 2, 'Ambiguous short names are left for the person to choose');
+  st.members.find((m) => m.id === 'rui').name = 'Rui Costa';
+
+  // Importar: só Administradores e Coordenadores da área com escalas.
+  const rows = parsed.rows.map((r) => Object.assign({}, r, { memberId: App.Duty.matchName(r.personName).memberId }));
+  for (const id of ['coa', 'ges', 'ana']) {
+    as(id);
+    await assert.rejects(() => S.importDutyMonth('2027-01', rows), /Sem permissão/, id);
+  }
+  assert.strictEqual(S.Permissions.canViewDuty(), true);
+  as('coa');
+  assert.strictEqual(S.Permissions.canViewDuty(), false, 'Pilot: other areas do not see the tab');
+  as('coo');
+  await S.importDutyMonth('2027-01', rows);
+  await S.importDutyMonth('2027-01', rows);
+  assert.strictEqual(st.dutyShifts.length, 5, 'A new import replaces the month');
+  assert.strictEqual(App.Duty.matchName('Ana Martins').sure, true, 'Earlier choices are remembered');
+
+  // Horários e rotação: nos dias úteis só há noite; na tolerância de ponto há dia e noite.
+  assert.strictEqual(App.Duty.hours('2027-01-12', 'dia'), '14-20h');
+  assert.strictEqual(App.Duty.hours('2027-01-06', 'dia'), '8-20h');
+  assert.strictEqual(JSON.stringify(App.Duty.teamsOn('2027-01-05')), '{"dia":null,"noite":4}');
+  assert.strictEqual(JSON.stringify(App.Duty.teamsOn('2027-01-06')), '{"dia":2,"noite":1}');
+  assert.strictEqual(App.Duty.teamsOn('2026-12-30').noite, 3, 'The cycle also runs backwards');
+
+  // Mais de uma equipa por pessoa, com datas.
+  await S.saveDuty('team', { memberId: 'rui', team: 3, startDate: '2027-01-04', endDate: null });
+  await S.saveDuty('team', { memberId: 'rui', team: 1, startDate: '2027-01-04', endDate: '2027-01-08' });
+  await assert.rejects(() => S.saveDuty('team', { memberId: 'rui', team: 3, startDate: '2027-02-01' }), /Já está nessa equipa/);
+  await assert.rejects(() => S.saveDuty('team', { memberId: 'out', team: 3, startDate: '2027-02-01' }), /Sem permissão/);
+  const ext = App.Duty.list('2027-01-04', '2027-01-14').filter((e) => e.service === 'externa').map((e) => e.iso.slice(8) + e.shift);
+  assert.strictEqual(ext.join(), '06noite,07noite,09dia,11noite', 'Team 1 until the 8th; team 3 on Saturday (day) and on the 11th');
+
+  // Avisos: férias; noites seguidas, juntando interna e externa (11 externa, 12 e 13 interna).
+  let w = App.Duty.warnings('2027-01-01', '2027-01-31');
+  assert.strictEqual(w.filter((x) => x.type === 'ausencia').map((x) => x.memberId + x.iso).join(), 'ana2027-01-12');
+  const runs = w.filter((x) => x.type === 'noites').map((x) => x.text);
+  assert.ok(runs.length === 2 && /06\/01 \(externa\), 07\/01 \(externa\)/.test(runs[0]) && /11\/01 \(externa\), 12\/01 \(interna\), 13\/01 \(interna\)/.test(runs[1]), runs.join('|'));
+  assert.strictEqual(App.Duty.clashesWithAbsence({ memberId: 'rui', startDate: '2027-01-12', endDate: '2027-01-12', period: 'full', reason: 'Férias' }).length, 2);
+  assert.strictEqual(App.Duty.clashesWithAbsence({ memberId: 'rui', startDate: '2027-01-12', endDate: '2027-01-12', period: 'morning', reason: 'Férias' }).length, 0);
+
+  // Trocas: com alguém do Serviço e com alguém de fora; mantêm-se depois de uma nova importação.
+  await S.saveDuty('swap', { service: 'interna', date: '2027-01-12', shift: 'noite', outMemberId: 'rui', inMemberId: 'rui2' });
+  await S.saveDuty('swap', { service: 'externa', date: '2027-01-07', shift: 'noite', outMemberId: 'rui', inMemberId: null, inName: '' });
+  await assert.rejects(() => S.saveDuty('swap', { service: 'interna', date: '2027-01-12', shift: 'noite', outMemberId: 'rui', inMemberId: 'ana' }), /Já há uma troca/);
+  await S.importDutyMonth('2027-01', rows);
+  const at = (iso, shift, service) => App.Duty.list(iso, iso).filter((e) => e.shift === shift && e.service === service)[0];
+  assert.ok(at('2027-01-12', 'noite', 'interna').memberId === 'rui2' && at('2027-01-12', 'noite', 'interna').outName === 'Rui Costa');
+  assert.ok(at('2027-01-07', 'noite', 'externa').outside);
+  w = App.Duty.warnings('2027-01-01', '2027-01-31');
+  assert.strictEqual(w.filter((x) => x.type === 'noites').length, 0, 'The swaps solve both runs of nights');
+  // Turno extra na externa: só de noite nos dias úteis; no mesmo turno da interna, avisa.
+  await assert.rejects(() => S.saveDuty('shift', { service: 'externa', date: '2027-01-13', shift: 'dia', memberId: 'rui' }), /só tem turno da noite/);
+  await S.saveDuty('shift', { service: 'externa', date: '2027-01-13', shift: 'noite', memberId: 'rui', personName: 'Rui Costa' });
+  assert.ok(App.Duty.warnings('2027-01-13', '2027-01-13').some((x) => x.type === 'simultaneo'));
+  // Troca sem efeito, se a pessoa que saía deixar de estar na escala.
+  await S.importDutyMonth('2027-01', rows.filter((r) => r.date !== '2027-01-12'));
+  const stale = [];
+  App.Duty.list('2027-01-01', '2027-01-31', stale);
+  assert.strictEqual(stale.length, 1);
+
+  // Ecrãs por perfil.
+  App.Views.Escalas.showMonth('2027-01');
+  const html = App.Views.Escalas.render();
+  assert.ok(html.includes('Importar Excel') && html.includes('Sem efeito') && html.includes('Turnos por Pessoa'));
+  as('ges');
+  assert.ok(!App.Views.Escalas.render().includes('Importar Excel'));
+  as('rui');
+  const own = App.Views.Escalas.render();
+  assert.ok(own.includes('Os Meus Turnos') && !own.includes('Pessoa Desconhecida') && !own.includes('Ana Sofia'));
+
+  // Cópia de segurança e base de dados. A rotação do Serviço não pode constar do repositório, que é público.
+  as('adm');
+  const copy = JSON.parse(S.exportBackupJSON());
+  assert.ok(copy.dutyShifts.length && copy.dutySwaps.length === 2 && copy.dutyTeams.length === 2 && copy.dutyRotation.pairs.length === 4);
+  const migration = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.23.0_escalas_de_urgencia.sql'), 'utf8');
+  [migration, fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8')].forEach((sql) => {
+    ['public.duty_shifts', 'public.duty_swaps', 'public.duty_teams', 'public.import_duty_month(', 'private.manages_duty()'].forEach((x) => assert.ok(sql.includes(x), x));
+    assert.ok(!/insert into public\.duty_rotation[^;]*\[\[/.test(sql));
+  });
+  const notif = fs.readFileSync(path.join(rootDir, 'supabase/functions/notificar/index.ts'), 'utf8');
+  ['pedido', 'decisao_pedido', 'dias', 'decisao_dias'].forEach((ev) => assert.ok(notif.includes("'" + ev + "'") && migration.includes("'" + ev + "'")));
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -2322,7 +2466,8 @@ const tests = [
   ['Gantt maps: present/allocated counts, ward history and exports (2.19.0)', testGanttMap219],
   ['Complete reads and backups, overlaps, kept decisions and hidden reasons (2.20.0)', testFixes220],
   ['Simultaneous edits, partial reads, restore and passwords (2.21.0)', testServerRules221],
-  ['Vacation days by year, carry-over, excess and change requests (2.22.0)', testVacationYears222]
+  ['Vacation days by year, carry-over, excess and change requests (2.22.0)', testVacationYears222],
+  ['Emergency rotas: import, teams, swaps, extra shifts and warnings (2.23.0)', testDutyRotas223]
 ];
 
 (async function runAll() {

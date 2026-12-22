@@ -1,12 +1,15 @@
-// Gestão de Pessoas MI — Edge Function «notificar» (v2.18.0)
+// Gestão de Pessoas MI — Edge Function «notificar» (v2.23.0)
 //
-// Envia por e-mail os avisos dos pedidos de ausência:
+// Envia por e-mail os avisos dos pedidos de ausência e de férias:
 //   - «novo»: um pedido novo, a quem o pode aprovar (Administradores, Coordenador da área, Gestor da enfermaria);
-//   - «decisao»: a aprovação ou recusa, a quem fez o pedido.
+//   - «decisao»: a aprovação ou recusa, a quem fez o pedido;
+//   - «pedido» e «decisao_pedido»: pedido para cancelar ou alterar uma ausência já aprovada, e a respetiva decisão;
+//   - «dias» e «decisao_dias»: dias de férias do ano preenchidos pela própria pessoa (Administradores e Coordenador da
+//     área) e a respetiva validação. Nestes dois, «absenceId» é o identificador do registo dos dias de férias.
 // Só envia se um Administrador tiver ligado «Notificações por e-mail» em Definições › Cloud e Cópias de Segurança.
 // Cada aviso é enviado uma única vez (a base de dados regista-o).
 //
-// Pedido (POST, com a sessão de quem usa a app):  { "absenceId": "...", "event": "novo" | "decisao" }
+// Pedido (POST, com a sessão de quem usa a app):  { "absenceId": "...", "event": "novo" | "decisao" | "pedido" | "decisao_pedido" | "dias" | "decisao_dias" }
 // Resposta: { ok: true, sent: n } ou { ok: true, skipped: "motivo" } ou { ok: false, error: "..." }
 //
 // Segredos a definir no Supabase (Edge Functions › Secrets):
@@ -61,8 +64,66 @@ const PERIOD: Record<string, string> = { full: 'dia inteiro', morning: 'manhã',
 
 type Payload = {
   skip?: string; to?: { email: string; name: string }[]; member?: string; sector?: string; reason?: string;
-  start?: string; end?: string; period?: string; status?: string; decisionNote?: string;
+  start?: string; end?: string; period?: string; status?: string; decisionNote?: string; note?: string;
+  changeType?: string; changeStart?: string; changeEnd?: string; changePeriod?: string; changeResult?: string;
+  year?: number; days?: number; carried?: number | null;
 };
+
+const EVENTS = ['novo', 'decisao', 'pedido', 'decisao_pedido', 'dias', 'decisao_dias'];
+
+function range(start?: string, end?: string, period?: string): string {
+  return (start === end ? fmtDate(start) : `${fmtDate(start)} a ${fmtDate(end)}`) +
+    (period && period !== 'full' ? ` (${PERIOD[period] || period})` : '');
+}
+
+// Assunto e texto de cada aviso.
+function message(event: string, p: Payload): { subject: string; lines: string[] } {
+  const dates = range(p.start, p.end, p.period);
+  const who = `<strong>${esc(p.member)}</strong> (${esc(p.sector)})`;
+  const note = (label: string, v?: string) => (v ? `<p>${label}: ${esc(v)}</p>` : '');
+  const open = '<p>Para decidir, abra a app em <strong>Aprovações</strong>.</p>';
+  const mine = '<p>Pode consultá-lo na app, em <strong>Os Meus Pedidos</strong>.</p>';
+  const num = (v: unknown) => String(v ?? 0).replace('.', ',');
+  const days = `${num(p.days)} dias do ano` + (p.carried != null ? ` e ${num(p.carried)} de anos anteriores` : '');
+  switch (event) {
+    case 'novo':
+      return { subject: `Novo pedido de ausência: ${p.member} (${dates})`, lines: [
+        `<p>${who} pediu uma ausência:</p>`, `<p>${esc(p.reason)} — ${esc(dates)}</p>`, open] };
+    case 'pedido': {
+      const wants = p.changeType === 'cancelar' ? 'cancelar' : 'alterar';
+      return { subject: `Pedido para ${wants} uma ausência aprovada: ${p.member} (${dates})`, lines: [
+        `<p>${who} pediu para ${wants} uma ausência já aprovada:</p>`, `<p>${esc(p.reason)} — ${esc(dates)}</p>`,
+        wants === 'alterar' ? `<p>Novas datas pedidas: <strong>${esc(range(p.changeStart, p.changeEnd, p.changePeriod))}</strong></p>` : '',
+        note('Motivo', p.note), open] };
+    }
+    case 'decisao_pedido': {
+      const [what, result] = String(p.changeResult || '').split('_');
+      const label = what === 'cancelar' ? 'cancelamento' : 'alteração';
+      const text = result !== 'aceite' ? `A ausência mantém-se como foi aprovada: ${esc(dates)}.`
+        : what === 'cancelar' ? `A ausência de ${esc(dates)} foi cancelada.` : `A ausência passa a ser de ${esc(dates)}.`;
+      return { subject: `O seu pedido de ${label} foi ${result === 'aceite' ? 'aceite' : 'recusado'} (${dates})`, lines: [
+        `<p>O seu pedido de ${label} (${esc(p.reason)}) foi <strong>${result === 'aceite' ? 'aceite' : 'recusado'}</strong>. ${text}</p>`,
+        note('Nota', p.decisionNote), mine] };
+    }
+    case 'dias':
+      return { subject: `Dias de férias de ${p.year} por validar: ${p.member}`, lines: [
+        `<p>${who} preencheu os seus dias de férias de ${esc(p.year)}:</p>`, `<p>${esc(days)}</p>`, note('Nota', p.note),
+        '<p>Para validar ou recusar, abra a app em <strong>Aprovações</strong>.</p>'] };
+    case 'decisao_dias': {
+      const ok = !p.decisionNote;
+      return { subject: `Os seus dias de férias de ${p.year} ${ok ? 'foram validados' : 'não foram validados'}`, lines: [
+        ok ? `<p>Os seus dias de férias de ${esc(p.year)} foram <strong>validados</strong>: ${esc(days)}.</p>`
+           : `<p>Os dias de férias de ${esc(p.year)} que preencheu <strong>não foram validados</strong>.</p>`,
+        ok ? '' : note('Nota', p.decisionNote), mine.replace('consultá-lo', 'consultá-los')] };
+    }
+    default: {
+      const verdict = p.status === 'aprovada' ? 'aprovado' : 'recusado';
+      return { subject: `O seu pedido de ausência foi ${verdict} (${dates})`, lines: [
+        `<p>O seu pedido de <strong>${esc(p.reason)}</strong> de ${esc(dates)} foi <strong>${verdict}</strong>.</p>`,
+        note('Nota', p.decisionNote), mine] };
+    }
+  }
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -77,7 +138,7 @@ Deno.serve(async (req) => {
 
   let body: { absenceId?: string; event?: string } = {};
   try { body = await req.json(); } catch { /* corpo vazio */ }
-  const event = body.event === 'decisao' ? 'decisao' : body.event === 'novo' ? 'novo' : '';
+  const event = EVENTS.includes(body.event || '') ? body.event! : '';
   if (!body.absenceId || !event) return reply({ ok: false, error: 'Pedido incompleto.' }, 400);
 
   // 1. Quem chama tem de ter sessão válida e de poder ver o pedido (as regras RLS aplicam-se).
@@ -87,7 +148,7 @@ Deno.serve(async (req) => {
   });
   const { data: who, error: whoErr } = await db.auth.getUser(token);
   if (whoErr || !who?.user) return reply({ ok: false, error: 'Sessão inválida.' }, 401);
-  const { data: seen, error: seenErr } = await db.from('absences').select('id').eq('id', body.absenceId).maybeSingle();
+  const { data: seen, error: seenErr } = await db.from(event.endsWith('dias') ? 'vacation_entitlements' : 'absences').select('id').eq('id', body.absenceId).maybeSingle();
   if (seenErr) return reply({ ok: false, error: 'Não foi possível ler o pedido: ' + seenErr.message }, 500);
   if (!seen) return reply({ ok: false, error: 'Pedido não encontrado.' }, 404);
 
@@ -114,26 +175,7 @@ Deno.serve(async (req) => {
   const fromName = Deno.env.get('SMTP_FROM_NAME') || 'Gestão de Pessoas MI';
   const appUrl = Deno.env.get('APP_URL') || 'https://lspinhia.github.io/Gestao-Pessoas-MI/';
 
-  const dates = p.start === p.end ? fmtDate(p.start) : `${fmtDate(p.start)} a ${fmtDate(p.end)}`;
-  const period = p.period && p.period !== 'full' ? ` (${PERIOD[p.period] || p.period})` : '';
-  let subject: string;
-  let lines: string[];
-  if (event === 'novo') {
-    subject = `Novo pedido de ausência: ${p.member} (${dates})`;
-    lines = [
-      `<p><strong>${esc(p.member)}</strong> (${esc(p.sector)}) pediu uma ausência:</p>`,
-      `<p>${esc(p.reason)} — ${esc(dates)}${esc(period)}</p>`,
-      `<p>Para aprovar ou recusar, abra a app em <strong>Aprovações</strong>.</p>`
-    ];
-  } else {
-    const verdict = p.status === 'aprovada' ? 'aprovado' : 'recusado';
-    subject = `O seu pedido de ausência foi ${verdict} (${dates})`;
-    lines = [
-      `<p>O seu pedido de <strong>${esc(p.reason)}</strong> de ${esc(dates)}${esc(period)} foi <strong>${verdict}</strong>.</p>`,
-      p.decisionNote ? `<p>Nota: ${esc(p.decisionNote)}</p>` : '',
-      `<p>Pode consultá-lo na app, em <strong>Os Meus Pedidos</strong>.</p>`
-    ];
-  }
+  const { subject, lines } = message(event, p);
   const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#0f172a;">${lines.join('')}` +
     `<p><a href="${esc(appUrl)}">Abrir a Gestão de Pessoas MI</a></p>` +
     `<p style="color:#64748b;font-size:12px;">Mensagem automática. Não responda a este e-mail.</p></div>`;

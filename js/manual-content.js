@@ -264,6 +264,7 @@
             blocks: [
               { t: 'list', items: [
                 '[[Serviço]]: ausências aprovadas e cobertura de todas as áreas, para planear em conjunto.',
+                '[[Escalas]] (na fase piloto, só na Área C): importar a Urgência Interna do Excel, registar trocas e turnos extra e ver os avisos.',
                 '[[Análises]]: taxa de presença, absentismo, férias por pessoa e dias críticos.',
                 '[[Internos]] e [[Alunos]]: estágios, avaliações e mapas temporais.',
                 '[[Definições & Cloud]]: regras de cobertura mínima da sua área (Coordenadores) e regras gerais (Administradores).'
@@ -580,7 +581,7 @@
             id: 'd-cal-diario', title: '5. Diário',
             blocks: [
               { t: 'fig', src: 'calendario-diario.jpg', cap: 'Vista Diário: presentes e ausentes do dia.' },
-              { t: 'p', x: 'Duas caixas, **Presentes** e **Ausentes** (incluindo meios-dias de Manhã e Tarde), agrupadas até três níveis à escolha (Área, Sector, Categoria), cada nível recolhível. Inclui uma matriz Sector × Categoria com o resumo do dia.' }
+              { t: 'p', x: 'Duas caixas, **Presentes** e **Ausentes** (incluindo meios-dias de Manhã e Tarde), agrupadas até três níveis à escolha (Área, Sector, Categoria), cada nível recolhível. Inclui uma matriz Sector × Categoria com o resumo do dia e, nas áreas com escalas, quem está de Urgência nesse dia.' }
             ]
           },
           {
@@ -593,7 +594,7 @@
             id: 'd-avisos', title: 'Avisos Próximos e exportação',
             blocks: [
               { t: 'list', items: [
-                '**Avisos Próximos:** painel recolhível no topo dos Calendários, com os pedidos por aprovar, as alterações e os dias de férias por decidir, os alertas de cobertura dos próximos 14 dias e as avaliações agendadas para os próximos 30 dias. [[Ocultar]] esconde-o.',
+                '**Avisos Próximos:** painel recolhível no topo dos Calendários, com os pedidos por aprovar, as alterações e os dias de férias por decidir, os alertas de cobertura dos próximos 14 dias os avisos das escalas e as avaliações agendadas para os próximos 30 dias. [[Ocultar]] esconde-o.',
                 '**Exportar PDF:** antes de gerar abre-se uma janela para escolher o papel (A4 ou A3), a orientação, o tamanho do texto e as secções a incluir. As escolhas ficam memorizadas.'
               ] }
             ]
@@ -639,7 +640,7 @@
               ] },
               { t: 'p', x: '**Alterações e Dias de Férias por Decidir** junta os pedidos para cancelar ou alterar ausências já aprovadas ([[Aceitar]] ou [[Recusar]]) e os dias de férias preenchidos pelas próprias pessoas ([[Validar]] ou [[Recusar]]). Os Gestores de Sector decidem as alterações da sua enfermaria; os dias de férias só são validados por Administradores e pelo Coordenador da área.' },
               { t: 'p', x: '**Decisões Recentes** lista o que foi decidido, por quem e quando.' },
-              { t: 'p', x: '**Avisos por e-mail:** se os Administradores ligarem as notificações, quem pode aprovar (Administradores, Coordenador da área e Gestor da enfermaria) recebe um e-mail a cada pedido novo, e quem pediu recebe outro quando o pedido é aprovado ou recusado. Os pedidos de cancelamento ou alteração e os dias de férias por validar aparecem só na app, no número da barra lateral e nos Avisos Próximos.' }
+              { t: 'p', x: '**Avisos por e-mail:** se os Administradores ligarem as notificações, quem pode aprovar (Administradores, Coordenador da área e Gestor da enfermaria) recebe um e-mail a cada pedido novo, e quem pediu recebe outro quando o pedido é aprovado ou recusado. O mesmo se passa com os pedidos de cancelamento ou alteração de ausências aprovadas e com os dias de férias por validar (estes só vão para Administradores e Coordenadores). Tudo aparece também na app, no número da barra lateral e nos Avisos Próximos.' }
             ]
           },
           {
@@ -658,7 +659,7 @@
                 '**Quem define:** os Administradores e o Coordenador da área, em [[Aprovações]] › [[Férias por Ano]] › [[Definir dias]].',
                 '**A própria pessoa** pode preencher os seus dias em [[Preencher os meus dias]]. Só passam a contar depois de validados por um Administrador ou pelo Coordenador da área.',
                 '**Dias de anos anteriores:** os que sobram passam automaticamente para os anos seguintes, sem limite de tempo, a menos que os Administradores definam um prazo. A contagem automática começa com o que sobrar de 2027; os dias que sobraram antes escrevem-se à mão. São os primeiros a ser gastos.',
-                '**Exceder o saldo:** a app avisa, mas não impede. Os dias em excesso ficam assinalados a vermelho, com ⚠, nos calendários, nos mapas, nas tabelas e nas exportações. Não são descontados no ano seguinte.'
+                '**Exceder o saldo:** a app avisa, mas não impede. Os dias em excesso ficam assinalados a vermelho, com ⚠, nos calendários, nos mapas, nas tabelas e nas exportações. Não são descontados no ano seguinte, mas a app lembra-o junto ao saldo desse ano («⚠ 2 a mais em 2027»).'
               ] }
             ]
           },
@@ -666,6 +667,75 @@
             id: 'd-ap-auditoria', title: 'Registo de auditoria', aud: 'gestao',
             blocks: [
               { t: 'p', x: 'Todas as criações, edições, remoções e decisões ficam no **Registo de Auditoria**, com data, autor, descrição e, em cada campo alterado, o valor anterior e o novo. O registo é escrito pela própria base de dados e ninguém o pode alterar a partir da app. Os Coordenadores consultam o registo de todas as áreas, incluindo as alterações feitas pelos Administradores. Exportável para CSV. Os Administradores podem apagar as entradas com mais de 24 meses em [[Definições & Cloud]] › [[Cloud e Cópias de Segurança]] (a própria limpeza fica registada).' }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- Escalas (v2.23.0)
+      {
+        id: 'd-escalas', n: '8', part: 'Trabalho diário', title: 'Escalas de urgência', aud: 'todos',
+        lead: 'As escalas da Urgência Interna e da Urgência Externa, lado a lado com as férias e as baixas. Na fase piloto, só para a Área C.',
+        sections: [
+          {
+            id: 'd-es-mes', title: 'A escala do mês',
+            blocks: [
+              { t: 'fig', src: 'escalas.jpg', cap: 'Escalas: avisos e escala do mês.' },
+              { t: 'p', x: 'Cada linha é um dia. À esquerda, a **Urgência Interna**, com o 1.º, o 2.º e o 3.º elemento de dia e de noite; à direita, a **Urgência Externa**, com a equipa e as pessoas do Serviço que a integram. Os fins de semana, os feriados e as tolerâncias têm fundo amarelo. A lista [[Todas as pessoas]] realça os turnos de uma só pessoa.' },
+              { t: 'table', head: ['Turno', 'Dias úteis', 'Fins de semana, feriados e tolerâncias'], rows: [
+                ['Interna, dia', '14-20h', '8-20h'],
+                ['Interna, noite', '20-8h', '20-8h'],
+                ['Externa, dia', 'Não há', '8-20h'],
+                ['Externa, noite', '20-8h', '20-8h']
+              ] },
+              { t: 'p', x: 'Quem não gere a escala vê apenas [[Os Meus Turnos]]. No calendário [[Diário]], um quadro mostra quem está de Urgência nesse dia.' }
+            ]
+          },
+          {
+            id: 'd-es-importar', title: 'Importar a Urgência Interna', aud: 'gestao',
+            blocks: [
+              { t: 'fig', src: 'escalas-importar.jpg', cap: 'Confirmação dos nomes antes de importar.', w: 'sm' },
+              { t: 'p', x: 'A escala continua a ser feita no Excel; a app recebe o resultado. Importam os Administradores e os Coordenadores das áreas com escalas.' },
+              { t: 'steps', items: [
+                'Descarregue o ficheiro do mês em formato .xlsx (no Google Drive: **Ficheiro** › **Transferir** › **Microsoft Excel**).',
+                'Em [[Escalas]], carregue em [[Importar Excel]] e escolha o ficheiro. O mês e o ano são lidos do próprio ficheiro.',
+                'Confirme quem é cada pessoa. A app sugere a ficha com o nome mais parecido e lembra-se das escolhas na importação seguinte.',
+                'Leia os avisos e carregue em [[Importar]].'
+              ] },
+              { t: 'list', items: [
+                '**Importar de novo** o mesmo mês substitui a escala anterior desse mês; as trocas registadas mantêm-se.',
+                '**Nomes sem ficha na app** ficam na escala, em itálico, mas sem avisos.',
+                '**Se os dias da semana do ficheiro não corresponderem ao mês indicado,** a app recusa-o: confirme as células do ano e do mês.'
+              ] }
+            ]
+          },
+          {
+            id: 'd-es-externa', title: 'Urgência Externa: equipas e turnos extra', aud: 'gestao',
+            blocks: [
+              { t: 'p', x: 'A rotação das 16 equipas é fixa e já está na app. Basta indicar a equipa de cada pessoa, na sua ficha ou em [[Escalas]] › [[Equipas da externa]], com a data de início.' },
+              { t: 'list', items: [
+                '**Mais de uma equipa:** acrescente tantas quantas a pessoa integrar.',
+                '**Mudar de equipa:** escreva a data de início da nova, carregue em [[Terminar]] na linha da antiga (acaba na véspera) e acrescente a nova.',
+                '**Turno fora da rotação:** [[Turno extra na externa]], com a data, o turno e o nome.'
+              ] }
+            ]
+          },
+          {
+            id: 'd-es-trocas', title: 'Trocas', aud: 'gestao',
+            blocks: [
+              { t: 'p', x: 'Clique no nome de quem sai, na escala, ou em [[Registar troca]], e escolha quem entra. Se o turno passar para alguém de fora do Serviço, escolha essa opção; o nome é facultativo. O turno passa a contar para quem entra e a escala mostra ⇄.' },
+              { t: 'note', x: 'Se uma nova importação retirar da escala a pessoa que saía, a troca fica assinalada como **Sem efeito**: confirme-a e apague-a.' }
+            ]
+          },
+          {
+            id: 'd-es-avisos', title: 'Avisos', aud: 'todos',
+            blocks: [
+              { t: 'p', x: 'Os avisos nunca impedem de gravar. Surgem a vermelho, com ⚠, na escala, na lista do topo, na importação, nas trocas, ao registar uma ausência e nos **Avisos Próximos** dos Calendários.' },
+              { t: 'list', items: [
+                '**Ausência:** pessoa escalada num dia em que está de férias, de baixa ou de licença.',
+                '**Noites em dias seguidos,** juntando a Urgência Interna e a Externa.',
+                '**Dois turnos ao mesmo tempo:** na Interna e na Externa, à mesma hora.'
+              ] },
+              { t: 'note', x: 'Dia e noite na mesma data são aceitáveis e não geram aviso.' }
             ]
           }
         ]
@@ -699,6 +769,7 @@
                 '**Números:** n.º mecanográfico e n.º da OM (médicos); faculdade, ano curricular e n.º de aluno (alunos).',
                 '**Acesso:** perfil e plafond anual de férias (em dias úteis). São os dias habituais; os de cada ano definem-se em [[Aprovações]] › [[Férias por Ano]].',
                 '**Permanência:** datas de início e fim, só para colocações temporárias.',
+                '**Equipas da Urgência Externa** (áreas com escalas): uma ou mais equipas, com data de início e de fim (ver [[Escalas]]).',
                 '**Estado:** Membro ativo ou inativo (os inativos deixam de contar, mas o histórico mantém-se).'
               ] },
               { t: 'note', x: 'Os Coordenadores só colocam pessoas em enfermarias da sua área e não atribuem o perfil de Administrador. Ninguém altera o seu próprio perfil.' }
@@ -861,7 +932,8 @@
           {
             id: 'd-def-areas', title: 'Áreas e Enfermarias', aud: 'admin',
             blocks: [
-              { t: 'p', x: 'Criar uma área (código, nome, cor e, se quiser, a respetiva Coordenação), alterar o nome e a cor, acrescentar enfermarias ou remover uma área. Uma área só se remove quando nenhuma enfermaria sua tem pessoas ativas; as enfermarias ficam inativas, o histórico mantém-se e a área pode ser reativada.' }
+              { t: 'p', x: 'Criar uma área (código, nome, cor e, se quiser, a respetiva Coordenação), alterar o nome e a cor, acrescentar enfermarias ou remover uma área. Uma área só se remove quando nenhuma enfermaria sua tem pessoas ativas; as enfermarias ficam inativas, o histórico mantém-se e a área pode ser reativada.' },
+              { t: 'p', x: '**Escalas de urgência:** escolha as áreas que usam o separador [[Escalas]]. Na fase piloto, só a Área C.' }
             ]
           },
           {
@@ -877,13 +949,13 @@
               { t: 'list', items: [
                 '**Cópia semanal:** de 7 em 7 dias, ao abrir a app, Administradores e Coordenadores recebem uma cópia JSON. Na app Windows é guardada automaticamente em Documentos\\Gestão de Pessoas\\Backups (12 mais recentes); na web a app pergunta primeiro se quer descarregar ([[Descarregar agora]] ou [[Agora não]], que volta a perguntar no dia seguinte).',
                 '**Aviso aos Administradores:** se a última cópia completa do Serviço tiver mais de 7 dias, surge um aviso com o botão [[Fazer cópia agora]].',
-                '**Exportar/Importar Backup JSON:** cópia manual completa (pessoas, histórico de colocações, áreas e enfermarias, ausências, estágios, avaliações, regras e feriados). Não inclui o registo de auditoria. As cópias feitas antes da versão 2.20.0 não têm o histórico de colocações: faça uma nova.',
+                '**Exportar/Importar Backup JSON:** cópia manual completa (pessoas, histórico de colocações, áreas e enfermarias, ausências, estágios, avaliações, escalas de urgência, regras e feriados). Não inclui o registo de auditoria. As cópias feitas antes da versão 2.20.0 não têm o histórico de colocações: faça uma nova.',
                 '**Repor cópia de segurança (só Administradores, em Modo Cloud):** substitui os dados do Serviço pelos de uma cópia feita por um Administrador. A app mostra primeiro o que vai mudar e que pessoas serão apagadas, pede que escreva REPOR e guarda uma cópia do estado atual. A reposição é feita por inteiro ou não é feita. As contas de acesso das pessoas que constam da cópia mantêm-se.'
               ] },
               { t: 'p', x: '**Segurança, Notificações e Auditoria** (só Administradores):' },
               { t: 'list', items: [
                 '**Terminar sessão após inatividade:** minutos sem usar a app até a sessão terminar (30 por omissão; 0 = nunca). Protege os computadores partilhados do Serviço.',
-                '**Notificações por e-mail de pedidos de ausência:** liga ou desliga os avisos por e-mail (desligados por omissão).',
+                '**Notificações por e-mail de pedidos de ausência:** liga ou desliga os avisos por e-mail (desligados por omissão): pedidos novos, pedidos de cancelamento ou alteração, dias de férias por validar e as respetivas decisões.',
                 '[[Limpar auditoria com mais de 24 meses]]: apaga definitivamente as entradas antigas do registo de auditoria. Faça antes uma cópia de segurança.'
               ] },
               { t: 'tip', x: 'Se duas pessoas editarem o mesmo registo ao mesmo tempo, a segunda recebe um aviso e nada se perde: feche a janela, abra-a de novo, veja o que mudou e volte a gravar.' },
@@ -921,7 +993,8 @@
                 '**Membro Plus:** vê apenas os nomes das pessoas da sua enfermaria; nos Internos e Alunos vê também a identificação e os estágios, mas não as avaliações. Nos calendários, as ausências dos outros aparecem só como «Ausência», sem motivo nem notas.',
                 '**Membro Clássico:** vê apenas os seus próprios dados; nos calendários, das outras pessoas vê só os números de presenças e ausências, sem nomes.',
                 '**Separador Análises:** não está disponível para os perfis Membro Plus e Membro Clássico.',
-                '**Âmbitos adicionais:** atribuídos por um Administrador (ver capítulo 9).'
+                '**Escalas (áreas com escalas):** os Administradores e os Coordenadores importam a Urgência Interna e registam trocas e turnos extra; os Gestores de Sector veem a escala completa e definem as equipas da Urgência Externa das pessoas da sua enfermaria; as restantes pessoas veem os seus próprios turnos; o perfil Consulta vê os da sua enfermaria.',
+                '**Âmbitos adicionais:** atribuídos por um Administrador (ver capítulo 10).'
               ] }
             ]
           }
@@ -936,7 +1009,7 @@
             id: 'd-rgpd', title: 'Proteção de dados',
             blocks: [
               { t: 'list', items: [
-                '**Dados tratados:** identificação e contacto profissional, enquadramento (área, enfermaria, histórico de colocações, categoria, especialidade, perfil, permanência), ausências e férias, estágios, avaliações formativas e registo de alterações.',
+                '**Dados tratados:** identificação e contacto profissional, enquadramento (área, enfermaria, histórico de colocações, categoria, especialidade, perfil, permanência), ausências e férias, estágios, avaliações formativas, escalas de urgência (turnos, trocas e equipas) e registo de alterações.',
                 '**Onde ficam:** numa base de dados (Supabase/PostgreSQL) com ligação cifrada, reservada a utilizadores autenticados do Serviço. O código da app não contém dados da equipa.',
                 '**Quem acede:** cada pessoa acede apenas ao que o seu perfil permite, regra aplicada na base de dados (Row-Level Security).',
                 '**Conservação:** enquanto a pessoa integrar o Serviço ou durante o período necessário ao registo formativo.',
@@ -985,6 +1058,7 @@
                 ['Cobertura mínima', 'Número mínimo de presentes por enfermaria e categoria, em cada dia útil.'],
                 ['Colocação', 'Enfermaria em que uma pessoa está num dado período.'],
                 ['Dia útil', 'Dia de semana que não é feriado.'],
+                ['Equipa da Urgência Externa', 'Uma das 16 equipas que asseguram a Urgência Externa numa rotação fixa.'],
                 ['FTE', 'Equivalente a tempo completo; um meio-dia conta 0,5.'],
                 ['IFE / IFG', 'Interno de Formação Específica / Interno de Formação Geral.'],
                 ['Modo Cloud / Local', 'Dados partilhados na base de dados do Serviço / dados apenas neste dispositivo.'],

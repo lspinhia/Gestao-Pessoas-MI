@@ -13,10 +13,17 @@
     return D.parseISO(D.todayISO()).getFullYear();
   }
 
-  function overBadge(vac) {
-    return vac.excessDays > 0
-      ? '<span class="badge badge-over" data-tooltip="As férias aprovadas e pendentes de ' + vac.year + ' excedem os dias disponíveis.">⚠ Excede em ' + num(vac.excessDays) + 'd</span>'
+  // Dias gozados a mais no ano anterior (v2.23.0): só um aviso, não se descontam.
+  function previousBadge(vac) {
+    return vac.previousExcess > 0
+      ? '<span class="badge badge-over" data-tooltip="Em ' + (vac.year - 1) + ' gozou mais dias do que tinha. Não são descontados em ' + vac.year + '.">⚠ ' + num(vac.previousExcess) + 'd a mais em ' + (vac.year - 1) + '</span>'
       : '';
+  }
+
+  function overBadge(vac) {
+    return (vac.excessDays > 0
+      ? '<span class="badge badge-over" data-tooltip="As férias aprovadas e pendentes de ' + vac.year + ' excedem os dias disponíveis.">⚠ Excede em ' + num(vac.excessDays) + 'd</span> '
+      : '') + previousBadge(vac);
   }
 
   function periodText(start, end, period) {
@@ -263,6 +270,7 @@
     decideChange: decideChange,
     changeText: changeText,
     overBadge: overBadge,
+    previousBadge: previousBadge,
     renderPending: renderPending,
     renderYearTable: renderYearTable,
     bind: bind

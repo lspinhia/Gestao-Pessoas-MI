@@ -8,6 +8,7 @@
   var ROUTE_META = {
     calendarios: { title: 'Calendários', subtitle: 'Anual, Mensal, Mensal (Resumo), Semanal, Diário e Lista de Ausências' },
     servico: { title: 'Serviço', subtitle: 'Ausências aprovadas em cada área do Serviço de Medicina Interna' },
+    escalas: { title: 'Escalas', subtitle: 'Urgência Interna e Externa' },
     aprovacoes: { title: 'Aprovações & Pedidos', subtitle: 'Gestão de pedidos pendentes e impacto na cobertura' },
     analises: { title: 'Análises', subtitle: 'Indicadores por Período, Sector, Categoria e Pessoa' },
     internos: { title: 'Internos', subtitle: 'Gestão de internos (IFE/IFG), orientadores, estágios e mapa temporal' },
@@ -481,6 +482,7 @@
       { title: 'Calendários · Diário', subtitle: 'Presentes vs Ausentes do dia', subView: 'diario', route: 'calendarios' },
       { title: 'Calendários · Lista', subtitle: 'Tabela pesquisável e exportações', subView: 'lista', route: 'calendarios' },
       { title: 'Serviço', subtitle: 'Ausências por área do Serviço', route: 'servico', perm: 'service' },
+      { title: 'Escalas', subtitle: 'Urgência Interna e Externa', route: 'escalas', perm: 'duty' },
       { title: 'Aprovações & Auditoria', subtitle: 'Pedidos pendentes e registo de alterações', route: 'aprovacoes', perm: 'approvals' },
       { title: 'Análises', subtitle: 'Indicadores e saldo de férias', route: 'analises', perm: 'analytics' },
       { id: 'internos', title: 'Internos (IFE/IFG)', subtitle: 'Lista, estágios, avaliações e mapa temporal', route: 'internos', perm: 'interns' },
@@ -494,6 +496,7 @@
       if (t.perm === 'interns' && !App.Store.Permissions.canViewInternsTab()) return;
       if (t.perm === 'analytics' && !App.Store.Permissions.canViewAnalyticsTab()) return;
       if (t.perm === 'students' && !App.Store.Permissions.canViewStudentsTab()) return;
+      if (t.perm === 'duty' && !App.Store.Permissions.canViewDuty()) return;
       if (t.perm === 'service' && !App.Store.Permissions.canViewServiceOverview()) return;
       if (qLow && (t.title + ' ' + t.subtitle).toLowerCase().indexOf(qLow) < 0) return;
       items.push({
@@ -664,6 +667,8 @@
         btn.classList.toggle('hidden', !App.Store.Permissions.canViewAnalyticsTab());
       } else if (r === 'alunos') {
         btn.classList.toggle('hidden', !App.Store.Permissions.canViewStudentsTab());
+      } else if (r === 'escalas') {
+        btn.classList.toggle('hidden', !App.Store.Permissions.canViewDuty());
       } else if (r === 'servico') {
         btn.classList.toggle('hidden', !App.Store.Permissions.canViewServiceOverview());
       } else {
@@ -823,6 +828,7 @@
     if (currentRoute === 'alunos' && !App.Store.Permissions.canViewStudentsTab()) {
       currentRoute = 'calendarios';
     }
+    if (currentRoute === 'escalas' && !App.Store.Permissions.canViewDuty()) currentRoute = 'calendarios';
     if (currentRoute === 'servico' && !App.Store.Permissions.canViewServiceOverview()) {
       currentRoute = 'calendarios';
     }
@@ -836,6 +842,7 @@
     else if (currentRoute === 'alunos') viewModule = App.Views.Students;
     else if (currentRoute === 'equipa') viewModule = App.Views.Team;
     else if (currentRoute === 'servico') viewModule = App.Views.Servico;
+    else if (currentRoute === 'escalas') viewModule = App.Views.Escalas;
     else if (currentRoute === 'definicoes') viewModule = App.Views.Settings;
     else if (currentRoute === 'acerca') viewModule = App.Views.About;
 

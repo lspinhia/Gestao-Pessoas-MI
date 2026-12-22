@@ -299,6 +299,7 @@
         for (var vy = Number(sDate.slice(0, 4)); vy <= Number(eDate.slice(0, 4)); vy++) {
           var vac = App.Store.getMemberVacationBalance(mId, vy, { id: existing ? existing.id : 'tmp-preview', memberId: mId, startDate: sDate, endDate: eDate, period: per, reason: reas, status: 'aprovada' });
           vacInfo += '<br><strong>Férias (' + vy + '):</strong> ' + D.formatNumberPT(vac.quota) + ' dias (' + D.formatNumberPT(vac.baseDays) + ' do ano e ' + D.formatNumberPT(vac.carriedDays) + ' de anos anteriores) · Disponíveis com este registo: <strong>' + D.formatNumberPT(vac.remainingDays) + 'd</strong>';
+          if (vac.previousExcess > 0) overHtml += '<div class="banner banner-warning"><div>⚠ Em ' + (vy - 1) + ' foram gozados mais ' + D.formatNumberPT(vac.previousExcess) + ' dia(s) de férias do que os disponíveis. Não são descontados em ' + vy + '.</div></div>';
           if (vac.excessDays > 0) overHtml += '<div class="banner banner-danger"><div><strong>⚠ Excede o saldo de férias de ' + vy + ' em ' + D.formatNumberPT(vac.excessDays) + ' dia(s).</strong> Pode gravar na mesma: o excesso fica assinalado nos calendários, mapas e tabelas.</div></div>';
         }
       }
@@ -323,11 +324,16 @@
       var clash = canEdit ? App.Store.findOverlappingAbsence({ id: existing ? existing.id : 'tmp-preview', memberId: mId, startDate: sDate, endDate: eDate, period: per, reason: reas, status: statusVal }) : null;
       var clashHtml = clash ? '<div class="banner banner-danger"><div>' + App.escapeHtml(App.Store.overlapMessage(clash)) + '</div></div>' : '';
 
+      // Já está escalado para a urgência nesses dias? (v2.23.0; só avisa)
+      var duties = App.Duty.clashesWithAbsence({ memberId: mId, startDate: sDate, endDate: eDate, period: per, reason: reas });
+      var dutyHtml = duties.length ? '<div class="banner banner-warning"><div><strong>⚠ Tem ' + duties.length + ' turno(s) de urgência nestas datas:</strong> ' +
+        duties.slice(0, 4).map(function (e) { return App.escapeHtml(App.Duty.shiftText(e)); }).join('; ') + (duties.length > 4 ? '…' : '') + '</div></div>' : '';
+
       box.innerHTML = clashHtml + (
         '<div class="banner banner-info"><div>' +
         '<strong>Duração calculada:</strong> ' + D.formatNumberPT(calc.workingDays) + ' dia(s) útil(eis) (' + D.formatNumberPT(calc.calendarDays) + ' de calendário, excluindo fins-de-semana e feriados PT).' +
         vacInfo +
-        '</div></div>' + overHtml + alertHtml
+        '</div></div>' + overHtml + dutyHtml + alertHtml
       );
     }
 
@@ -571,6 +577,9 @@
     opts = opts || {};
     var existing = memberId ? App.Store.getMemberById(memberId) : null;
     var isNew = !existing;
+    // Equipas da Urgência Externa na ficha (v2.23.0): pessoas das áreas com escalas, ou que já tenham equipa.
+    var hasDuty = !isNew && existing.teamMember !== false && !App.isStudentCategory(existing.category) &&
+      (App.Store.getDutyAreas().indexOf(App.getSectorArea(existing.sector)) >= 0 || App.Store.getState().dutyTeams.some(function (t) { return t.memberId === existing.id; }));
     var Perm = App.Store.Permissions;
     var me = App.Store.getCurrentUser();
     var editingSelf = !isNew && existing.id === me.id;
@@ -716,6 +725,7 @@
       scopesHtml +
       accountSectionHtml +
       (isNew ? '' : '<div id="mem-assign-section" class="assign-section team-only"></div>') +
+      (isNew || !hasDuty ? '' : '<div id="mem-duty-section" class="assign-section team-only"></div>') +
       schoolDatalist + stuYearDatalist
     );
 
@@ -778,6 +788,7 @@
       return (App.CONFIG.SECTORS.find(function (x) { return !x.areaId; }) || App.CONFIG.SECTORS[0]).id;
     }
     if (!isNew) renderAssignmentSection(root.querySelector('#mem-assign-section'), existing.id);
+    if (!isNew && hasDuty) App.Views.Escalas.renderTeams(root.querySelector('#mem-duty-section'), existing.id);
     var catSel = root.querySelector('#mem-category');
     var mecWrap = root.querySelector('#mem-mecanografico-wrap');
     var omWrap = root.querySelector('#mem-om-wrap');

@@ -15,6 +15,10 @@
     studentEvaluations: [],
     auditLogs: [],
     vacationEntitlements: [],
+    dutyShifts: [],
+    dutySwaps: [],
+    dutyTeams: [],
+    dutyRotation: null,
     assignments: [],
     anonMembers: [],
     anonAbsences: [],
@@ -50,6 +54,10 @@
         auditLogs: (state.auditLogs || []).slice(0, 300),
         assignments: state.assignments || [],
         vacationEntitlements: state.vacationEntitlements || [],
+        dutyShifts: state.dutyShifts,
+        dutySwaps: state.dutySwaps,
+        dutyTeams: state.dutyTeams,
+        dutyRotation: state.dutyRotation,
         coverageRules: state.coverageRules,
         settings: state.settings,
         organization: state.organization || null,
@@ -113,6 +121,7 @@
           state.auditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
           state.assignments = Array.isArray(parsed.assignments) ? parsed.assignments : [];
           state.vacationEntitlements = parsed.vacationEntitlements || [];
+          setDuty(parsed);
           state.coverageRules = parsed.coverageRules || [];
           state.settings = parsed.settings || { customHolidays: [], alertOnlyWorkingDays: true };
           setOrganization(parsed.organization);
@@ -131,6 +140,7 @@
     state.studentEvaluations = empty.studentEvaluations || [];
     state.auditLogs = [];
     state.vacationEntitlements = [];
+    setDuty({});
     state.assignments = [];
     state.anonMembers = [];
     state.anonAbsences = [];
@@ -245,9 +255,17 @@
     state.anonMembers = data.anonMembers || [];
     state.anonAbsences = data.anonAbsences || [];
     state.vacationEntitlements = data.vacationEntitlements || [];
+    setDuty(data);
     state.coverageRules = data.coverageRules;
     state.settings = data.settings;
     notify();
+  }
+
+  function setDuty(data) {
+    state.dutyShifts = data.dutyShifts || [];
+    state.dutySwaps = data.dutySwaps || [];
+    state.dutyTeams = data.dutyTeams || [];
+    state.dutyRotation = data.dutyRotation || null;
   }
 
   // Organização guardada neste dispositivo ou vinda de uma cópia de segurança (v2.20.0).
@@ -553,6 +571,16 @@
       GESTOR_ROLES.indexOf(member.role) >= 0 && userHasSector(user, member.sector));
   }
 
+  function getDutyAreas() {
+    return (state.settings && state.settings.dutyAreas) || ['C'];
+  }
+
+  function inDutyArea(user) {
+    var areas = getDutyAreas();
+    return areas.some(function (a) { return userHasArea(user, a); }) ||
+      App.CONFIG.SECTORS.some(function (s) { return areas.indexOf(s.areaId) >= 0 && userHasSector(user, s.id); });
+  }
+
   // Quem decide os pedidos de uma pessoa nas datas de uma ausência.
   function decidesFor(absence) {
     var user = getCurrentUser();
@@ -826,6 +854,25 @@
     canRequestChange: function (absence) {
       return !!absence && !absence.isAnonymous && absence.memberId === getCurrentUser().id && absence.status === 'aprovada' &&
         absence.reason !== 'Estágio' && !Permissions.canEditAbsence(absence);
+    },
+    // Escalas de urgência (v2.23.0), nas áreas escolhidas pelos Administradores (piloto: Área C).
+    canViewDuty: function () {
+      if (!Permissions.hasAppAccess()) return false;
+      return isAdmin(getCurrentUser()) || inDutyArea(getCurrentUser());
+    },
+    canSeeAllDuty: function () {
+      var user = getCurrentUser();
+      return isAdmin(user) || user.role === 'coordenador' || (user.role === 'gestor_sector' && inDutyArea(user));
+    },
+    canManageDuty: function () {
+      var user = getCurrentUser();
+      return isAdmin(user) || (user.role === 'coordenador' && inDutyArea(user));
+    },
+    // Equipas da Urgência Externa: quem gere a ficha da pessoa.
+    canManageDutyTeams: function (memberId, fromISO, toISO) {
+      var user = getCurrentUser();
+      var m = getMemberById(memberId);
+      return !!m && (isAdmin(user) || coordManages(user, m, fromISO || todayISO(), toISO || FAR_FUTURE) || gestorManages(user, m));
     },
     canManageVacationDays: function (memberId, year) {
       var user = getCurrentUser();
@@ -1477,6 +1524,10 @@
     });
     state.absences = state.absences.filter(function (a) { return a.memberId !== id; });
     state.vacationEntitlements = (state.vacationEntitlements || []).filter(function (v) { return v.memberId !== id; });
+    state.dutyShifts = state.dutyShifts.filter(function (x) { return x.memberId !== id; });
+    state.dutyTeams = state.dutyTeams.filter(function (x) { return x.memberId !== id; });
+    state.dutySwaps = state.dutySwaps.filter(function (x) { return x.outMemberId !== id; });
+    state.dutySwaps.forEach(function (x) { if (x.inMemberId === id) x.inMemberId = null; });
     state.internRotations = state.internRotations.filter(function (r) { return r.memberId !== id; });
     state.internEvaluations = state.internEvaluations.filter(function (e) { return e.memberId !== id; });
     state.studentEvaluations = state.studentEvaluations.filter(function (e) { return e.memberId !== id; });
@@ -2242,6 +2293,7 @@
     state.studentEvaluations = empty.studentEvaluations || [];
     state.auditLogs = [];
     state.vacationEntitlements = [];
+    setDuty({});
     state.assignments = [];
     state.anonMembers = [];
     state.anonAbsences = [];
@@ -2265,6 +2317,10 @@
       assignments: state.assignments || [],
       absences: state.absences,
       vacationEntitlements: state.vacationEntitlements || [],
+      dutyShifts: state.dutyShifts,
+      dutySwaps: state.dutySwaps,
+      dutyTeams: state.dutyTeams,
+      dutyRotation: state.dutyRotation,
       internRotations: state.internRotations,
       internEvaluations: state.internEvaluations,
       studentEvaluations: state.studentEvaluations,
@@ -2306,6 +2362,7 @@
         ['Ausências', state.absences.length, b.absences.length],
         ['Estágios', state.internRotations.length, (b.internRotations || []).length],
         ['Avaliações', evals(state), evals(b)],
+        ['Turnos de urgência importados ou extra', state.dutyShifts.length, b.dutyShifts ? b.dutyShifts.length : state.dutyShifts.length],
         ['Regras de cobertura', state.coverageRules.length, (b.coverageRules || []).length]
       ]
     };
@@ -2332,6 +2389,7 @@
     state.assignments = Array.isArray(parsed.assignments) ? parsed.assignments : [];
     state.absences = parsed.absences;
     state.vacationEntitlements = parsed.vacationEntitlements || [];
+    setDuty(parsed);
     state.internRotations = parsed.internRotations || [];
     state.internEvaluations = parsed.internEvaluations || [];
     state.studentEvaluations = parsed.studentEvaluations || [];
@@ -2716,7 +2774,7 @@
     var limitIso = limit ? year + '-' + limit : null;
     var carryLeft = carried;
     var baseLeft = base;
-    var r = { auto: auto, base: base, isDefault: isDefault, carried: carried, used: 0, pending: 0, excess: 0, excessDays: {}, entitlement: ent };
+    var r = { auto: auto, base: base, isDefault: isDefault, carried: carried, used: 0, pending: 0, excess: 0, excessUsed: 0, excessDays: {}, entitlement: ent };
     var usedCarry = 0;
     var usedBase = 0;
     (byYear[year] || []).forEach(function (d) {
@@ -2732,6 +2790,7 @@
       } else r.pending += d.days;
       if (over > 0) {
         r.excess += over;
+        if (d.approved) r.excessUsed += over;
         r.excessDays[d.iso] = true;
       }
     });
@@ -2743,7 +2802,8 @@
 
   function getMemberVacationBalance(memberId, year, extra) {
     var member = getMemberById(memberId) || { id: memberId };
-    var r = computeVacationYear(member, year, vacationDaysByYear(memberId, extra));
+    var byYear = vacationDaysByYear(memberId, extra);
+    var r = computeVacationYear(member, year, byYear);
     var total = r.base + r.carried - r.expired;
     var ent = r.entitlement;
     return {
@@ -2758,6 +2818,8 @@
       remainingDays: Math.max(0, total - r.used),
       projectedRemaining: total - r.used - r.pending,
       excessDays: r.excess,
+      // Dias gozados a mais no ano anterior: não se descontam neste, mas ficam à vista (v2.23.0).
+      previousExcess: computeVacationYear(member, year - 1, byYear).excessUsed,
       proposal: ent && ent.proposedDays !== null && ent.proposedDays !== undefined
         ? { days: ent.proposedDays, carried: ent.proposedCarried !== undefined ? ent.proposedCarried : null, note: ent.proposedNote || '' } : null
     };
@@ -2789,6 +2851,103 @@
     var start = from && from > absence.startDate ? from : absence.startDate;
     var end = to && to < absence.endDate ? to : absence.endDate;
     return Object.keys(days).some(function (d) { return d >= start && d <= end; });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Escalas de urgência (v2.23.0)
+  // ---------------------------------------------------------------------------
+  function dutyLabel(x) {
+    return App.Duty.SERVICES[x.service] + ', ' + D.formatDatePT(x.date) + ' (' + x.shift + ')';
+  }
+
+  // Tipos de registo: turnos extra, trocas e equipas. Em modo Cloud, a base de dados aplica as mesmas regras.
+  var DUTY_KINDS = {
+    shift: {
+      key: 'dutyShifts', entity: 'escala',
+      can: function () { return Permissions.canManageDuty(); },
+      check: function (x) {
+        if (!x.memberId) throw new Error('Escolha a pessoa.');
+        if (!x.date) throw new Error('Indique a data.');
+        if (x.shift === 'dia' && App.Duty.isWorkday(x.date)) throw new Error('Nos dias úteis, a Urgência Externa só tem turno da noite.');
+        if (App.Duty.list(x.date, x.date).some(function (e) { return e.service === 'externa' && e.shift === x.shift && e.memberId === x.memberId && e.shiftId !== x.id; })) {
+          throw new Error('Esta pessoa já está escalada nesse turno.');
+        }
+      },
+      text: function (x) { return 'Turno extra: ' + dutyLabel(x); }
+    },
+    swap: {
+      key: 'dutySwaps', entity: 'troca',
+      can: function () { return Permissions.canManageDuty(); },
+      check: function (x) {
+        if (!x.date) throw new Error('Indique a data.');
+        if (!x.outMemberId && !x.outName) throw new Error('Indique quem sai.');
+        if (x.inMemberId && x.inMemberId === x.outMemberId) throw new Error('Quem entra tem de ser diferente de quem sai.');
+        if (state.dutySwaps.some(function (w) {
+          return w.id !== x.id && w.service === x.service && w.date === x.date && w.shift === x.shift && (w.outMemberId || w.outName) === (x.outMemberId || x.outName);
+        })) throw new Error('Já há uma troca desta pessoa nesse turno: altere a existente.');
+      },
+      text: function (x) { return 'Troca: ' + dutyLabel(x); }
+    },
+    team: {
+      key: 'dutyTeams', entity: 'equipa_urgencia',
+      can: function (x) { return Permissions.canManageDutyTeams(x.memberId, x.startDate, x.endDate); },
+      check: function (x) {
+        if (!x.memberId) throw new Error('Escolha a pessoa.');
+        if (!(x.team >= 1 && x.team <= 99 && Math.round(x.team) === x.team)) throw new Error('Indique o número da equipa.');
+        if (!x.startDate) throw new Error('Indique a data de início.');
+        if (x.endDate && x.endDate < x.startDate) throw new Error('O fim não pode ser anterior ao início.');
+        if (state.dutyTeams.some(function (t) {
+          return t.id !== x.id && t.memberId === x.memberId && t.team === x.team && (!t.endDate || t.endDate >= x.startDate) && (!x.endDate || x.endDate >= t.startDate);
+        })) throw new Error('Já está nessa equipa nessas datas.');
+      },
+      text: function (x) { return 'Equipa ' + x.team + ' da Urgência Externa'; }
+    }
+  };
+
+  async function saveDuty(kind, payload) {
+    var k = DUTY_KINDS[kind];
+    var existing = state[k.key].find(function (x) { return x.id === payload.id; });
+    var record = Object.assign({ createdAt: new Date().toISOString() }, existing, payload);
+    record.id = record.id || App.uuid();
+    record.revision = revisionOf(payload, existing);
+    if (!k.can(record) || (existing && !k.can(existing))) throw new Error('Sem permissão para alterar as escalas.');
+    k.check(record);
+    if (state.mode === 'cloud') record = await App.Cloud.upsertDuty(kind, record);
+    state[k.key] = state[k.key].filter(function (x) { return x.id !== record.id; }).concat([record]);
+    return afterDuty(existing ? 'editar' : 'criar', k, record);
+  }
+
+  async function deleteDuty(kind, id) {
+    var k = DUTY_KINDS[kind];
+    var existing = state[k.key].find(function (x) { return x.id === id; });
+    if (!existing) return null;
+    if (!k.can(existing)) throw new Error('Sem permissão para alterar as escalas.');
+    if (state.mode === 'cloud') await App.Cloud.deleteDuty(kind, id);
+    state[k.key] = state[k.key].filter(function (x) { return x.id !== id; });
+    return afterDuty('eliminar', k, existing);
+  }
+
+  function afterDuty(action, k, record) {
+    var m = getMemberById(record.memberId || record.outMemberId);
+    recordAudit(action, k.entity, record.id, m ? m.sector : '', k.text(record) + (m ? ' · ' + App.formatMemberName(m) : ''));
+    saveLocal();
+    notify();
+    return record;
+  }
+
+  // Substitui a escala da Urgência Interna de um mês («AAAA-MM») pela importada; sem linhas, apaga-a. As trocas mantêm-se.
+  async function importDutyMonth(month, rows) {
+    if (!Permissions.canManageDuty()) throw new Error('Sem permissão para importar escalas.');
+    if (state.mode === 'cloud') {
+      await App.Cloud.importDutyMonth(month, rows);
+      await refreshFromCloud(['duty_shifts', 'audit_logs']);
+      return;
+    }
+    state.dutyShifts = state.dutyShifts.filter(function (x) { return x.service !== 'interna' || x.date.slice(0, 7) !== month; })
+      .concat(rows.map(function (x) { return Object.assign({ id: App.uuid(), revision: 0, service: 'interna', memberId: null, notes: '' }, x); }));
+    recordAudit(rows.length ? 'importar' : 'eliminar', 'escala', month, '', 'Escala da Urgência Interna de ' + month.slice(5) + '/' + month.slice(0, 4) + ': ' + rows.length + ' turnos');
+    saveLocal();
+    notify();
   }
 
   function parseDays(value, max, label) {
@@ -2831,7 +2990,9 @@
       decidedAt: new Date().toISOString()
     };
     if (state.mode === 'cloud') record = await App.Cloud.upsertVacationDays(record);
-    return putVacationEntitlement(record, existing ? 'editar' : 'criar', 'Dias de férias');
+    record = putVacationEntitlement(record, existing ? 'editar' : 'criar', 'Dias de férias');
+    if (existing && existing.proposedDays !== null && existing.proposedDays !== undefined) maybeNotifyAbsence(record.id, 'decisao_dias');
+    return record;
   }
 
   // A própria pessoa preenche os seus dias (ou, sem «days», retira o que preencheu). Ficam a aguardar validação.
@@ -2849,7 +3010,9 @@
     });
     if (days !== null) record.decisionNote = '';
     if (state.mode === 'cloud') record = await App.Cloud.proposeVacationDays({ year: payload.year, days: days, carried: carried, note: payload.note });
-    return putVacationEntitlement(record, 'editar', 'Dias de férias preenchidos pelo próprio:');
+    record = putVacationEntitlement(record, 'editar', 'Dias de férias preenchidos pelo próprio:');
+    if (days !== null) maybeNotifyAbsence(record.id, 'dias');
+    return record;
   }
 
   async function decideVacationDays(id, accept, note) {
@@ -2864,7 +3027,9 @@
       decidedAt: new Date().toISOString()
     });
     if (state.mode === 'cloud') record = await App.Cloud.upsertVacationDays(record);
-    return putVacationEntitlement(record, accept ? 'aprovar' : 'rejeitar', 'Dias de férias');
+    record = putVacationEntitlement(record, accept ? 'aprovar' : 'rejeitar', 'Dias de férias');
+    maybeNotifyAbsence(record.id, 'decisao_dias');
+    return record;
   }
 
   // Pedir para cancelar ou alterar uma ausência própria já aprovada; sem «change», retira o pedido.
@@ -2879,10 +3044,12 @@
     var updated;
     if (state.mode === 'cloud') updated = await App.Cloud.requestAbsenceChange(id, change);
     else {
-      updated = Object.assign({}, a, { change: change ? Object.assign({}, change, { note: (change.note || '').trim(), at: new Date().toISOString() }) : null });
+      updated = Object.assign({}, a, { changeResult: null, change: change ? Object.assign({}, change, { note: (change.note || '').trim(), at: new Date().toISOString() }) : null });
       if (updated.change && change.type === 'cancelar') Object.assign(updated.change, { start: null, end: null, period: null });
     }
-    return putAbsence(updated, 'editar', change ? (change.type === 'cancelar' ? 'Pedido de cancelamento' : 'Pedido de alteração') : 'Retirado o pedido');
+    updated = putAbsence(updated, 'editar', change ? (change.type === 'cancelar' ? 'Pedido de cancelamento' : 'Pedido de alteração') : 'Retirado o pedido');
+    if (change) maybeNotifyAbsence(id, 'pedido');
+    return updated;
   }
 
   async function decideAbsenceChange(id, accept, note) {
@@ -2890,15 +3057,17 @@
     if (!a || !a.change) throw new Error('Este pedido já foi decidido ou retirado.');
     if (!Permissions.canDecideChange(a)) throw new Error('Sem permissão para decidir este pedido.');
     var c = a.change;
-    var updated = Object.assign({}, a, { change: null, decisionNote: (note || '').trim() || a.decisionNote, decidedAt: new Date().toISOString() });
+    var updated = Object.assign({}, a, { change: null, changeResult: c.type + (accept ? '_aceite' : '_recusado'), decisionNote: (note || '').trim() || a.decisionNote, decidedAt: new Date().toISOString() });
     if (accept && c.type === 'cancelar') Object.assign(updated, { status: 'rejeitada', cancelledAt: updated.decidedAt });
     if (accept && c.type === 'alterar') {
       Object.assign(updated, { startDate: c.start, endDate: c.end, period: c.period || 'full' });
       assertNoOverlap(updated, a);
     }
     if (state.mode === 'cloud') updated = await App.Cloud.upsertAbsence(updated);
-    return putAbsence(updated, accept && c.type === 'cancelar' ? 'cancelar' : 'editar',
+    updated = putAbsence(updated, accept && c.type === 'cancelar' ? 'cancelar' : 'editar',
       (accept ? 'Aceite o pedido de ' : 'Recusado o pedido de ') + (c.type === 'cancelar' ? 'cancelamento' : 'alteração'));
+    maybeNotifyAbsence(id, 'decisao_pedido');
+    return updated;
   }
 
   function putAbsence(record, action, text) {
@@ -3452,6 +3621,10 @@
     proposeVacationDays: proposeVacationDays,
     decideVacationDays: decideVacationDays,
     getPendingVacationWork: getPendingVacationWork,
+    getDutyAreas: getDutyAreas,
+    saveDuty: saveDuty,
+    deleteDuty: deleteDuty,
+    importDutyMonth: importDutyMonth,
     isOverBalance: isOverBalance,
     deleteAbsence: deleteAbsence,
     saveMember: saveMember,

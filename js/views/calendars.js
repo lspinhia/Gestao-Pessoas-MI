@@ -1403,6 +1403,7 @@
       renderActiveFiltersChipsOnly() +
       banners.join('') +
       '<div class="grid-5">' + kpiCards + '</div>' +
+      App.Views.Escalas.dayCard(ui.anchorDate) +
       dayGroupBar +
       '<div class="grid-2">' +
       '  <div class="card"><div class="card-header"><h3 class="card-title" style="color:var(--success);">Presentes</h3><span class="badge" style="background:var(--success-soft);color:var(--banner-success-text);" data-tooltip="FTE (Full-Time Equivalent): dia completo = 1,0; meio-dia (Manhã/Tarde) = 0,5.">' + D.formatNumberPT(snap.totals.presentFTE) + ' FTE (' + snap.totals.presenceRate + '%)</span></div><div class="day-list-card">' + presentBlocks + '</div></div>' +
@@ -1545,12 +1546,15 @@
     var alerts = App.Store.getUpcomingAlerts({ evalDaysAhead: 30, covDaysAhead: 14 });
     var vacWork = App.Store.getPendingVacationWork();
     var nVac = vacWork.changes.length + vacWork.proposals.length;
-    var totalCount = nVac + alerts.pendingApprovals.length + alerts.upcomingEvaluations.length + alerts.upcomingCoverageAlerts.length;
+    // Avisos das escalas de urgência nos próximos 14 dias (v2.23.0).
+    var nDuty = App.Store.Permissions.canViewDuty() ? App.Duty.warnings(D.todayISO(), D.addDaysISO(D.todayISO(), 14)).length : 0;
+    var totalCount = nVac + nDuty + alerts.pendingApprovals.length + alerts.upcomingEvaluations.length + alerts.upcomingCoverageAlerts.length;
     if (totalCount === 0) return '';
 
     var summaryParts = [];
     if (alerts.pendingApprovals.length > 0) summaryParts.push(alerts.pendingApprovals.length + ' pedido(s) pendente(s)');
     if (nVac > 0) summaryParts.push(nVac + ' alteração(ões) ou dias de férias por decidir');
+    if (nDuty > 0) summaryParts.push(nDuty + ' aviso(s) nas escalas (14d)');
     if (alerts.upcomingCoverageAlerts.length > 0) summaryParts.push(alerts.upcomingCoverageAlerts.length + ' alerta(s) cobertura (14d)');
     if (alerts.upcomingEvaluations.length > 0) summaryParts.push(alerts.upcomingEvaluations.length + ' avaliação(ões) (30d)');
 
@@ -1565,6 +1569,7 @@
         );
       }
       if (nVac > 0) pills.push('<button type="button" class="alert-pill-btn warn" data-jump-route="aprovacoes">⏳ <strong>' + nVac + '</strong> alteração(ões) ou dias de férias por decidir</button>');
+      if (nDuty > 0) pills.push('<button type="button" class="alert-pill-btn danger" data-jump-route="escalas">⚠ <strong>' + nDuty + '</strong> aviso(s) nas escalas de urgência</button>');
       alerts.upcomingCoverageAlerts.slice(0, 6).forEach(function (al) {
         var catLbl = al.category === 'TOTAL' ? 'Total' : (App.getCategoryMeta(al.category).short || al.category);
         pills.push(

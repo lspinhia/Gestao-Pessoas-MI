@@ -67,6 +67,27 @@ async function main() {
     });
     await page.waitForTimeout(150);
   }
+  // Ficheiro de exemplo, com a disposição usada no Serviço.
+  async function dutyWorkbook(month, people) {
+    const ExcelJS = require('../../vendor/exceljs.min.js');
+    const [y, m] = month.split('-').map(Number);
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Escala');
+    ws.getCell('B1').value = 'Escala Urgência Interna';
+    ws.getCell('D4').value = 'Dia'; ws.mergeCells('D4:F4');
+    ws.getCell('G4').value = 'Noite'; ws.mergeCells('G4:I4');
+    ws.getCell('K4').value = 'Ano'; ws.getCell('L4').value = y;
+    ws.getCell('K5').value = 'Mês'; ws.getCell('L5').value = m;
+    [1, 2, 3, 1, 2, 3].forEach((n, i) => { ws.getCell(5, 4 + i).value = n; });
+    const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    for (let d = 1; d <= days; d++) {
+      ws.getCell(5 + d, 2).value = d;
+      for (let k = 0; k < 6; k++) ws.getCell(5 + d, 4 + k).value = people[(d * 6 + k) % people.length].name;
+    }
+    ws.getCell('E6').value = 'Pessoa de Fora';
+    return Buffer.from(await wb.xlsx.writeBuffer());
+  }
+
   async function shot(name, opts) {
     opts = opts || {};
     if (!opts.keep) await clean();
@@ -165,6 +186,28 @@ async function main() {
   await shot('equipa', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
   await go('definicoes', () => clickText('.segmented-btn', 'Regras de Cobertura'));
   await shot('definicoes-cobertura', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+
+  // Escalas de urgência (v2.23.0), com nomes e rotação fictícios
+  const people = await page.evaluate(() => {
+    const st = App.Store.getState();
+    st.mode = 'local';
+    st.dutyRotation = { startDate: '2027-01-04', pairs: [[3, 4], [7, 8], [1, 2], [5, 6], [2, 1], [6, 5], [4, 3], [8, 7]] };
+    return st.members.filter((m) => App.getSectorArea(m.sector) === 'C' && m.category !== 'Aluno').map((m) => ({ id: m.id, name: m.name }));
+  });
+  const month = await page.evaluate(() => App.Dates.todayISO().slice(0, 7));
+  await page.evaluate(async (list) => {
+    for (let i = 0; i < 14; i++) await App.Store.saveDuty('team', { memberId: list[i % list.length].id, team: 1 + (i % 8), startDate: App.Dates.todayISO().slice(0, 7) + '-01', endDate: null });
+  }, people);
+  await go('escalas');
+  await page.setInputFiles('#duty-file', { name: 'escala.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: await dutyWorkbook(month, people) });
+  await page.waitForSelector('[data-imp]');
+  await page.waitForTimeout(300);
+  await shot('escalas-importar', { selector: '#modal-root .modal-card' });
+  await page.locator('#duty-save').click();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { App.Store.getState().mode = 'cloud'; App.Router.refresh(); });
+  await page.waitForTimeout(300);
+  await shot('escalas', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
 
   // Ficha de pessoa
   await go('equipa');
