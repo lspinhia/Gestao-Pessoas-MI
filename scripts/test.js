@@ -2782,6 +2782,26 @@ async function testUnassignedInterns229() {
   assert.strictEqual(db.sectors.filter(function (x) { return x.id === App.UNASSIGNED.sectorId; }).length, 1);
 }
 
+function testStickyHeads230() {
+  const read = (p) => fs.readFileSync(path.join(rootDir, p), 'utf8');
+  const code = read('js/sticky-head.js');
+  assert.ok(read('sw.js').includes("'./js/sticky-head.js'") && read('index.html').includes('js/sticky-head.js'));
+  assert.ok(read('index.html').indexOf('js/sticky-head.js') < read('index.html').indexOf('js/app.js'), 'Loaded before app.js');
+  // Todas as caixas de tabelas usadas nos ecrãs têm de estar abrangidas.
+  const wraps = new Set();
+  fs.readdirSync(path.join(rootDir, 'js/views')).map((f) => 'js/views/' + f).concat(['js/gantt-map.js', 'js/vacations.js', 'js/modals.js'])
+    .forEach((f) => { for (const m of read(f).matchAll(/<div class="([\w-]+)[^>]*><table/g)) wraps.add(m[1]); });
+  assert.ok(wraps.size >= 4);
+  wraps.forEach((w) => assert.ok(code.includes("'." + w + "'"), 'Table box without fixed titles: ' + w));
+
+  const { sandbox } = createAppSandbox();
+  vm.runInContext(code, sandbox);
+  assert.strictEqual(typeof sandbox.App.StickyHead.layout, 'function');
+  const app = read('js/app.js');
+  assert.ok(app.indexOf('StickyHead.capture(main)') < app.indexOf('main.innerHTML = viewModule.render()') &&
+    app.indexOf('main.innerHTML = viewModule.render()') < app.indexOf('StickyHead.restore(main'), 'Table position kept on redraw');
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -2816,7 +2836,8 @@ const tests = [
   ['Rota editing, import by link and names on the home page (2.25.0)', testRotaEditing225],
   ['Three internal emergency rotas: UI-1, UI-2 and UI-3 (2.27.0)', testDutyUnits227],
   ['Rotas kept up to date from Google sheets (2.28.0)', testDutySheets228],
-  ['Interns imported without a ward, placed later (2.29.0)', testUnassignedInterns229]
+  ['Interns imported without a ward, placed later (2.29.0)', testUnassignedInterns229],
+  ['Column titles stay visible in long tables (2.30.0)', testStickyHeads230]
 ];
 
 (async function runAll() {

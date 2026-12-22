@@ -3373,7 +3373,7 @@ mark.mn-hit { background: #fde68a; color: #111827; border-radius: 3px; padding: 
 .duty-month .input-select { width: auto; font-weight: 700; }
 .duty-tools { justify-content: space-between; }
 .duty-bar .inner-tabs { margin-bottom: 0; }
-.duty-sticky { overflow: auto; max-height: calc(100vh - var(--duty-top, 0px) - 24px); max-height: calc(100dvh - var(--duty-top, 0px) - 24px); }
+.duty-sticky { overflow: auto; max-height: calc(100vh - var(--duty-head, 0px) - 24px); max-height: calc(100dvh - var(--duty-head, 0px) - 24px); }
 .duty-sticky.fits { overflow: visible; max-height: none; }
 .duty-sticky .data-table { border-collapse: separate; border-spacing: 0; }
 .duty-sticky thead th { position: sticky; top: 0; z-index: 3; }
@@ -3440,4 +3440,26 @@ button.duty-chip:hover, button.duty-chip:focus-visible { border-color: var(--bor
 @media (max-width: 860px) {
   .home-grid { columns: 1; }
   .home-actions .btn { min-height: 42px; }
+}
+
+/* Títulos das colunas sempre visíveis nas tabelas longas (v2.30.0; js/sticky-head.js) */
+.th-page { overflow: visible; }
+.th-box { overflow: auto; max-height: max(240px, calc(100vh - var(--th-top, 0px) - 24px)); max-height: max(240px, calc(100dvh - var(--th-top, 0px) - 24px)); }
+.th-sticky > table { border-collapse: separate; border-spacing: 0; }
+.th-sticky > table > thead > tr > th { position: sticky; top: var(--th-row, 0px); z-index: 5; }
+.th-page > table > thead > tr > th { top: calc(var(--th-top, 0px) + var(--th-row, 0px)); }
+.th-sticky > table > thead > tr > th.col-person,
+.th-sticky > table > thead > tr > th.col-member,
+.th-sticky > table > thead > tr > th.col-cat { z-index: 6; }
+/* No modo escuro a cor dos feriados é transparente: precisa de fundo para não deixar ver as linhas que passam por baixo. */
+.th-sticky > table > thead > tr > th.holiday { background: linear-gradient(var(--holiday-bg), var(--holiday-bg)), var(--surface-alt); }
+.th-sticky > .month-person-table th,
+.th-sticky > .month-person-table td { border-width: 0 1px 1px 0; }
+/* Calendário mensal: os dias da semana acompanham o scroll da página («clip» corta os cantos sem prender o scroll). */
+.month-grid-wrap { overflow: clip; }
+.month-weekdays { position: sticky; top: var(--th-top, 0px); z-index: 5; }
+@media print {
+  .month-weekdays { position: static; }
+  .th-sticky { overflow: visible !important; max-height: none !important; }
+  .th-sticky > table > thead > tr > th { position: static; }
 }
