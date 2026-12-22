@@ -209,6 +209,25 @@ async function main() {
   await page.waitForTimeout(300);
   await shot('escalas', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
 
+  // Página inicial (v2.24.0), vista por um Coordenador e por um membro
+  for (const [name, role] of [['inicio', 'coordenador'], ['inicio-membro', 'membro']]) {
+    await page.evaluate((r) => {
+      const st = App.Store.getRawState();
+      const busy = (m) => st.dutyTeams.some((t) => t.memberId === m.id) && st.absences.some((a) => a.memberId === m.id && a.endDate >= App.Dates.todayISO());
+      const list = st.members.filter((m) => m.role === r && App.getSectorArea(m.sector) === 'C');
+      st.members.forEach((m) => { if (m.userId === 'demo-user') { m.userId = null; m.wasAdmin = true; } });
+      (list.find(busy) || list[0]).userId = 'demo-user';
+      App.Router.navigate('inicio');
+    }, role);
+    await page.waitForTimeout(400);
+    await shot(name, { clip: { x: 256, y: 0, width: 1184, height: name === 'inicio' ? 900 : 560 } });
+  }
+  await page.evaluate(() => {
+    const st = App.Store.getRawState();
+    st.members.forEach((m) => { if (m.userId === 'demo-user') m.userId = null; });
+    st.members.find((m) => m.wasAdmin && m.role === 'administrador').userId = 'demo-user';
+  });
+
   // Ficha de pessoa
   await go('equipa');
   const editBtn = page.locator('[data-edit-member]').first();

@@ -79,6 +79,7 @@ function createAppSandbox(initialStorage) {
   load('js/views/calendars.js');
   load('js/views/management.js');
   load('js/views/escalas.js');
+  load('js/views/home.js');
   load('js/manual-content.js');
   load('js/manual.js');
 
@@ -2438,6 +2439,45 @@ async function testDutyRotas223() {
   ['pedido', 'decisao_pedido', 'dias', 'decisao_dias'].forEach((ev) => assert.ok(notif.includes("'" + ev + "'") && migration.includes("'" + ev + "'")));
 }
 
+// ---------------------------------------------------------------------------
+// v2.24.0: página inicial por perfil
+// ---------------------------------------------------------------------------
+async function testHomePage224() {
+  const { sandbox } = createAppSandbox();
+  const App = sandbox.App;
+  const st = App.Store.getState();
+  const today = App.Dates.todayISO();
+  const plus = (n) => App.Dates.addDaysISO(today, n);
+  const person = (id, name, sector, role) => ({ id, title: '', name, email: id + '@x.pt', sector, category: 'Especialista', role, vacationQuota: 22, active: true, teamMember: true });
+  st.members = [person('adm', 'Adm', 'Direção', 'administrador'), person('coo', 'Coo C', 'Coord. C', 'coordenador'), person('ges', 'Ges D', 'Med. 1-D', 'gestor_sector'),
+    person('ana', 'Ana Um', 'Med. 1-D', 'membro'), person('rui', 'Rui Dois', 'Med. 2-A', 'membro'), person('ze', 'Zé Três', 'Med. 3-B', 'membro'), person('cons', 'Consulta', 'Med. 1-D', 'consulta')];
+  const abs = (id, memberId, from, to, status, reason) => ({ id, memberId, startDate: from, endDate: to, period: 'full', reason: reason || 'Férias', status });
+  st.absences = [abs('a1', 'ana', today, today, 'aprovada', 'Baixa/Atestado'), abs('a2', 'rui', today, today, 'aprovada'), abs('a3', 'ze', today, today, 'aprovada'),
+    abs('p1', 'ana', plus(40), plus(44), 'pendente'), abs('p2', 'ze', plus(40), plus(44), 'pendente'), abs('old', 'ana', plus(-60), plus(-59), 'aprovada', 'Folgas')];
+  st.dutyShifts = [{ id: 's1', service: 'interna', date: today, shift: 'noite', slot: 1, memberId: 'ana', personName: 'Ana Um' }, { id: 's2', service: 'interna', date: plus(3), shift: 'noite', slot: 1, memberId: 'rui', personName: 'Rui Dois' }];
+  const page = (id) => { st.demoUserId = id; return App.Views.Home.render(); };
+  const has = (html, ids) => ['areas', 'decidir', 'alertas', 'hoje', 'copia', 'turnos', 'ausencias', 'ferias'].filter((x) => html.includes('id="home-' + x + '"')).join() === ids;
+
+  const ana = page('ana');
+  assert.ok(has(ana, 'turnos,ausencias,ferias'), 'Members only see their own cards');
+  assert.ok(ana.includes('Hoje</strong>') && ana.includes('Pendente') && !ana.includes('Rui Dois') && !ana.includes('Folgas'));
+  const ges = page('ges');
+  assert.ok(has(ges, 'decidir,alertas,hoje,turnos,ausencias,ferias'));
+  assert.ok(ges.includes('Ana Um') && !ges.includes('Zé Três'));
+  assert.ok(/<strong>Ana Um<\/strong><span><span class="over-mark">⚠<\/span> Urgência Interna, noite/.test(ges), 'Rota warnings are listed');
+  st.absences.push(abs('a4', 'rui', plus(3), plus(3), 'aprovada'));
+  assert.ok(!page('ges').includes('Rui Dois'), 'Only warnings about their own ward');
+  const coo = page('coo');
+  assert.ok(coo.includes('Rui Dois') && !coo.includes('Zé Três'), 'Coordinators see today for their own area');
+  const adm = page('adm');
+  assert.ok(has(adm, 'areas,decidir,alertas,copia,ausencias,ferias') && adm.includes('Zé Três'));
+  assert.ok(has(page('cons'), 'alertas,hoje'));
+  st.members.find((m) => m.id === 'ze').name = '<b>x</b>';
+  assert.ok(!page('adm').includes('<b>x</b>'), 'Names are escaped');
+  const src = fs.readFileSync(path.join(rootDir, 'js/app.js'), 'utf8');
+  assert.ok(src.includes("var currentRoute = 'inicio';"), 'The app opens on the home page');
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -2467,7 +2507,8 @@ const tests = [
   ['Complete reads and backups, overlaps, kept decisions and hidden reasons (2.20.0)', testFixes220],
   ['Simultaneous edits, partial reads, restore and passwords (2.21.0)', testServerRules221],
   ['Vacation days by year, carry-over, excess and change requests (2.22.0)', testVacationYears222],
-  ['Emergency rotas: import, teams, swaps, extra shifts and warnings (2.23.0)', testDutyRotas223]
+  ['Emergency rotas: import, teams, swaps, extra shifts and warnings (2.23.0)', testDutyRotas223],
+  ['Home page by profile (2.24.0)', testHomePage224]
 ];
 
 (async function runAll() {

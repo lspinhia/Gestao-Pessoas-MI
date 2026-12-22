@@ -164,6 +164,13 @@
             ]
           },
           {
+            id: 'r-inicio', title: 'A página inicial',
+            blocks: [
+              { t: 'p', x: 'A app abre em [[Início]], com o essencial: os seus próximos turnos de urgência (nas áreas com escalas), as suas ausências e pedidos e os dias de férias por gozar. Quem gere pessoas vê primeiro o que há por decidir, quem está ausente hoje e os alertas dos próximos 14 dias.' },
+              { t: 'fig', src: 'inicio-membro.jpg', cap: 'Página inicial de um membro da equipa.' }
+            ]
+          },
+          {
             id: 'r-filtros', title: 'Filtros por área',
             blocks: [
               { t: 'p', x: 'Na maioria das vistas há uma fila de botões [[Todas]], [[Área A]] a [[Área D]] e [[Coordenação/Direção]]. Escolha uma área para ver só essa área; [[Por enfermaria]] desdobra-a nas suas enfermarias.' },
@@ -451,10 +458,25 @@
             blocks: [
               { t: 'fig', src: 'ecra-principal.jpg', cap: 'Ecrã principal, na vista Calendários › Mensal (dados fictícios).' },
               { t: 'list', items: [
-                '**Barra lateral:** [[Calendários]], [[Serviço]], [[Aprovações]], [[Análises]], [[Internos]], [[Alunos]], [[Equipa]], [[Definições & Cloud]] e [[Acerca]]. Cada pessoa vê apenas os separadores do seu perfil. Em baixo, o cartão **Modo de dados** indica se está ligado à Cloud e com que e-mail.',
+                '**Barra lateral:** [[Início]], [[Calendários]], [[Serviço]], [[Escalas]], [[Aprovações]], [[Análises]], [[Internos]], [[Alunos]], [[Equipa]], [[Definições & Cloud]] e [[Acerca]]. Cada pessoa vê apenas os separadores do seu perfil. Em baixo, o cartão **Modo de dados** indica se está ligado à Cloud e com que e-mail.',
                 '**Cabeçalho:** título da vista, [[Pesquisar]], botão de modo claro/escuro, o seu nome e perfil (menu de conta) e [[Nova Ausência]].',
                 '**Área de trabalho:** sub-vistas, filtros e conteúdo.'
               ] }
+            ]
+          },
+          {
+            id: 'd-inicio', title: 'Página inicial',
+            blocks: [
+              { t: 'fig', src: 'inicio.jpg', cap: 'Início, para um Coordenador de Área.' },
+              { t: 'p', x: 'A app abre em [[Início]]. O conteúdo depende do perfil e resume o que está nos outros separadores; os botões de cada quadro abrem o separador respetivo.' },
+              { t: 'table', head: ['Perfil', 'O que aparece'], rows: [
+                ['Membro Plus e Membro Clássico', 'Os próximos turnos de urgência (60 dias), as ausências e os pedidos, com o seu estado, e os dias de férias por gozar deste ano e do próximo.'],
+                ['Gestor de Sector', 'O mesmo e ainda: o que há por decidir, quem está ausente hoje na enfermaria e os alertas de cobertura e das escalas dos próximos 14 dias.'],
+                ['Coordenador de Área', 'O mesmo que o Gestor, para toda a área, com os dias de férias por validar.'],
+                ['Administrador', 'Os presentes de hoje em cada área, o que há por decidir, os alertas e a data da última cópia de segurança, além dos quadros pessoais.'],
+                ['Consulta', 'Os alertas e os ausentes de hoje na sua enfermaria.']
+              ] },
+              { t: 'note', x: 'O quadro dos turnos só existe nas áreas com escalas. Os pedidos recusados ou cancelados ficam visíveis durante 30 dias.' }
             ]
           },
           {

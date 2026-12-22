@@ -3,9 +3,10 @@
 
   var App = global.App = global.App || {};
 
-  var currentRoute = 'calendarios';
+  var currentRoute = 'inicio';
 
   var ROUTE_META = {
+    inicio: { title: 'Início', subtitle: 'O essencial de hoje e dos próximos dias' },
     calendarios: { title: 'Calendários', subtitle: 'Anual, Mensal, Mensal (Resumo), Semanal, Diário e Lista de Ausências' },
     servico: { title: 'Serviço', subtitle: 'Ausências aprovadas em cada área do Serviço de Medicina Interna' },
     escalas: { title: 'Escalas', subtitle: 'Urgência Interna e Externa' },
@@ -475,6 +476,7 @@
 
     // 3. Separadores e sub-vistas
     var navTargets = [
+      { title: 'Início', subtitle: 'O essencial de hoje e dos próximos dias', route: 'inicio' },
       { title: 'Calendários · Anual', subtitle: 'Mapa de calor e linha temporal', subView: 'anual', route: 'calendarios' },
       { title: 'Calendários · Mensal', subtitle: 'Grelha mensal clássica', subView: 'mensal', route: 'calendarios' },
       { title: 'Calendários · Mensal (Resumo)', subtitle: 'Matriz por pessoa e resumo FTE', subView: 'mensal_resumo', route: 'calendarios' },
@@ -836,7 +838,8 @@
     updateChrome();
 
     var viewModule = App.Views.Calendars;
-    if (currentRoute === 'aprovacoes') viewModule = App.Views.Approvals;
+    if (currentRoute === 'inicio') viewModule = App.Views.Home;
+    else if (currentRoute === 'aprovacoes') viewModule = App.Views.Approvals;
     else if (currentRoute === 'analises') viewModule = App.Views.Analytics;
     else if (currentRoute === 'internos') viewModule = App.Views.Interns;
     else if (currentRoute === 'alunos') viewModule = App.Views.Students;
