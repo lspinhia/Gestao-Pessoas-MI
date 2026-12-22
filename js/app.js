@@ -849,9 +849,11 @@
     else if (currentRoute === 'definicoes') viewModule = App.Views.Settings;
     else if (currentRoute === 'acerca') viewModule = App.Views.About;
 
+    var tableScroll = App.StickyHead.capture(main);
     main.innerHTML = viewModule.render();
     viewModule.bind(main, renderMain);
     enhanceDateInputs(main);
+    App.StickyHead.restore(main, tableScroll);
   }
 
   App.Router = {
