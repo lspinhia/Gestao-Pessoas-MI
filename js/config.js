@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '3.0.3',
+    APP_VERSION: '3.1.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-23',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -255,7 +255,7 @@
         color: '#0369a1',
         bg: '#e0f2fe',
         badgeClass: 'badge-role-membro_plus',
-        description: 'Vê os nomes das pessoas do seu sector (sem os detalhes), os estágios dos internos e as respetivas ausências, com o motivo mas sem as notas, exceto as dos coordenadores e administradores; submete pedidos de ausência próprios.'
+        description: 'Vê os nomes das pessoas do seu sector (sem os detalhes), os estágios dos internos e as respetivas ausências nos períodos em que lá estiveram, com o motivo mas sem as notas, exceto as dos coordenadores e administradores; submete pedidos de ausência próprios.'
       },
       membro: {
         id: 'membro',
@@ -271,7 +271,7 @@
         color: '#b45309',
         bg: '#fef3c7',
         badgeClass: 'badge-role-consulta',
-        description: 'Acesso apenas de leitura a calendários, presenças e análises do seu sector (exceto coordenadores).'
+        description: 'Acesso apenas de leitura a calendários, ausências (com o motivo, sem as notas) e análises do seu sector (exceto coordenadores).'
       },
       sem_acesso: {
         id: 'sem_acesso',
@@ -562,8 +562,11 @@
 
   // «Ausência»: motivo oculto (vista Serviço, totais do Membro Clássico).
   var MASKED_REASON = { id: 'Ausência', label: 'Ausência', color: '#64748b', bg: '#f1f5f9', text: '#334155', consumesQuota: false };
+  // Quem saiu de uma noite de urgência não conta como presente no dia útil seguinte (v3.1.0). Não é um motivo que se possa registar.
+  var NIGHT_REST = { id: 'Descanso após a noite', label: 'Descanso após a noite', color: '#475569', bg: '#e2e8f0', text: '#1e293b', consumesQuota: false };
   App.getReasonMeta = function (reasonId) {
     if (reasonId === 'Ausência') return MASKED_REASON;
+    if (reasonId === NIGHT_REST.id) return NIGHT_REST;
     return App.CONFIG.ABSENCE_REASONS.find(function (r) { return r.id === reasonId; }) ||
       App.CONFIG.ABSENCE_REASONS[App.CONFIG.ABSENCE_REASONS.length - 1];
   };

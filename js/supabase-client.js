@@ -6,6 +6,7 @@
   var client = null;
   var activeConfig = null;
   var realtimeChannel = null;
+  var signalChannel = null;
   var recoveryHandler = null;
   var recoveryPending = false;
   var recoveryKind = 'recovery'; // 'recovery' (repor palavra-passe) ou 'invite' (convite de um Administrador)
@@ -915,7 +916,10 @@
     } catch (e) { /* perfil sem acesso ou base de dados antiga */ }
     return {
       members: data && Array.isArray(data.members) ? data.members : [],
-      absences: data && Array.isArray(data.absences) ? data.absences : []
+      // Perfil Consulta (v3.1.0): as linhas chegam no formato das tabelas, já sem as notas.
+      absences: (data && Array.isArray(data.absences) ? data.absences : []).concat(((data && data.absenceRows) || []).map(mapAbsenceFromDb)),
+      vacations: ((data && data.vacationRows) || []).map(mapVacationFromDb),
+      nights: (data && data.nights) || []
     };
   }
 
@@ -949,11 +953,13 @@
       if (res.error) throw res.error;
       return mapSettingsFromDb(res.data);
     },
+    // As entradas mais recentes; as restantes pedem-se com fetchAuditLogs (v3.1.0).
     audit_logs: async function () {
       try {
-        var res = await getClient().from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200);
-        return !res.error && Array.isArray(res.data) ? res.data.map(mapAuditFromDb) : [];
-      } catch (e) { return []; }
+        var res = await getClient().from('audit_logs').select('*', { count: 'exact' }).order('created_at', { ascending: false }).order('id').limit(200);
+        if (res.error || !Array.isArray(res.data)) return { rows: [], total: 0 };
+        return { rows: res.data.map(mapAuditFromDb), total: typeof res.count === 'number' ? res.count : res.data.length };
+      } catch (e) { return { rows: [], total: 0 }; }
     },
     anonymous: function () { return readPeopleRpc('get_anonymous_aggregates'); },
     directory: function () { return readPeopleRpc('get_sector_directory'); }
@@ -962,10 +968,10 @@
   // mudam o que cada perfil pode ver e obrigam a reler tudo.
   var PARTIAL = {
     absences: ['absences', 'anonymous', 'directory'],
-    vacation_entitlements: ['vacation_entitlements'],
-    duty_shifts: ['duty_shifts', 'duty_links', 'duty_sheet_changes'],
-    duty_swaps: ['duty_swaps'],
-    duty_teams: ['duty_teams'],
+    vacation_entitlements: ['vacation_entitlements', 'directory'],
+    duty_shifts: ['duty_shifts', 'duty_links', 'duty_sheet_changes', 'anonymous', 'directory'],
+    duty_swaps: ['duty_swaps', 'anonymous', 'directory'],
+    duty_teams: ['duty_teams', 'anonymous', 'directory'],
     duty_rotation: ['duty_rotation'],
     coverage_rules: ['coverage_rules'],
     app_settings: ['app_settings'],
@@ -1003,12 +1009,14 @@
       internRotations: d.intern_rotations,
       internEvaluations: d.intern_evaluations,
       studentEvaluations: d.student_evaluations,
-      auditLogs: d.audit_logs,
+      auditLogs: d.audit_logs.rows,
+      auditTotal: d.audit_logs.total,
       directoryMembers: d.directory.members,
       directoryAbsences: d.directory.absences,
       anonMembers: d.anonymous.members,
       anonAbsences: d.anonymous.absences,
-      vacationEntitlements: d.vacation_entitlements,
+      vacationEntitlements: d.vacation_entitlements.concat(d.directory.vacations),
+      wardNights: d.directory.nights.concat(d.anonymous.nights),
       dutyShifts: d.duty_shifts,
       dutyLinks: d.duty_links,
       dutySheetChanges: d.duty_sheet_changes,
@@ -1018,6 +1026,17 @@
       coverageRules: d.coverage_rules,
       settings: d.app_settings
     };
+  }
+
+  // Todo o registo de auditoria que o utilizador pode consultar (v3.1.0).
+  async function fetchAuditLogs() {
+    return (await fetchAllRows('audit_logs', 'created_at', false)).map(mapAuditFromDb);
+  }
+
+  // Retira às férias os dias de uma baixa (v3.1.0). A base de dados faz tudo numa só operação.
+  async function correctSickVacation(vacationId, sickId) {
+    var res = await getClient().rpc('correct_sick_vacation', { p_vacation: vacationId, p_sick: sickId });
+    if (res.error) throw saveError(res.error);
   }
 
   // Esquece os dados lidos (ao terminar a sessão ou mudar de conta).
@@ -1227,15 +1246,35 @@
     await saveSettings(Object.assign({}, localState.settings || { customHolidays: [], alertOnlyWorkingDays: true }, { revision: 0 }));
   }
 
-  function subscribeRealtime(onChange) {
+  // «limited» (v3.1.0): Membros Clássicos, Membros Plus, Consulta e Gestores não recebem os avisos das linhas que não lêem
+  // diretamente. Ouvem também os sinais de alteração, que só dizem que tabela mudou. O canal é à parte para que uma falha
+  // de um não silencie o outro.
+  function subscribeRealtime(onChange, limited) {
     var sb = getClient();
     if (!sb) return;
     unsubscribeRealtime();
+    // Depois de uma quebra do canal perderam-se avisos: quando volta a ligar, relê-se tudo.
+    var watch = function (channel) {
+      var dropped = false;
+      channel.subscribe(function (status) {
+        if (status === 'SUBSCRIBED') {
+          if (dropped) onChange();
+          dropped = false;
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') dropped = true;
+      });
+    };
     realtimeChannel = sb.channel('servico-mi-realtime');
     ['members', 'member_assignments', 'areas', 'sectors'].concat(Object.keys(PARTIAL)).forEach(function (table) {
       realtimeChannel.on('postgres_changes', { event: '*', schema: 'public', table: table }, function () { onChange(table); });
     });
-    realtimeChannel.subscribe();
+    watch(realtimeChannel);
+    if (limited) {
+      signalChannel = sb.channel('servico-mi-sinais');
+      signalChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'change_signals' }, function (p) {
+        onChange(p && p.new && p.new.table_name);
+      });
+      watch(signalChannel);
+    }
   }
 
   function unsubscribeRealtime() {
@@ -1243,6 +1282,10 @@
     if (sb && realtimeChannel) {
       sb.removeChannel(realtimeChannel);
       realtimeChannel = null;
+    }
+    if (sb && signalChannel) {
+      sb.removeChannel(signalChannel);
+      signalChannel = null;
     }
   }
 
@@ -1265,6 +1308,8 @@
     signOut: signOut,
     claimProfile: claimProfile,
     fetchAllData: fetchAllData,
+    fetchAuditLogs: fetchAuditLogs,
+    correctSickVacation: correctSickVacation,
     upsertMember: upsertMember,
     upsertMembers: upsertMembers,
     fetchMember: fetchMember,

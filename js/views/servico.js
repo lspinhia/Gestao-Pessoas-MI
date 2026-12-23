@@ -3,7 +3,8 @@
 
   // Vista «Serviço»: quem está ausente em cada área do Serviço de Medicina Interna.
   // Disponível para Administradores e Coordenadores de Área. Usa a função get_service_overview
-  // (apenas nome, categoria, enfermaria e ausências aprovadas; motivos de saúde surgem como «Ausência»).
+  // (nome, categoria, enfermaria e ausências aprovadas, com o motivo; v3.1.0). Quem saiu de uma noite de urgência
+  // conta como ausente no dia útil seguinte (Store.getNightRestOnDay).
   var App = global.App = global.App || {};
   var D = App.Dates;
 
@@ -30,6 +31,10 @@
     return member.sector;
   }
 
+  function fullDayOn(data, memberId, iso) {
+    return data.absences.some(function (a) { return a.memberId === memberId && a.startDate <= iso && a.endDate >= iso && (a.period || 'full') === 'full'; });
+  }
+
   function buildSummary(data) {
     var today = ui.start;
     var membersById = {};
@@ -48,7 +53,8 @@
     });
 
     var countedToday = {};
-    data.absences.forEach(function (a) {
+    var rest = App.Store.getNightRestOnDay(today).filter(function (r) { return !fullDayOn(data, r.memberId, today); });
+    data.absences.concat(rest).forEach(function (a) {
       var m = membersById[a.memberId];
       if (!m) return;
       var refDay = a.startDate > ui.start ? a.startDate : ui.start;
@@ -92,6 +98,11 @@
     });
     var absByMember = {};
     data.absences.forEach(function (a) { (absByMember[a.memberId] = absByMember[a.memberId] || []).push(a); });
+    days.forEach(function (iso) {
+      App.Store.getNightRestOnDay(iso).forEach(function (r) {
+        if (!fullDayOn(data, r.memberId, iso)) (absByMember[r.memberId] = absByMember[r.memberId] || []).push(r);
+      });
+    });
     var wards = (App.CONFIG.SECTORS || []).filter(function (s) { return s.areaId && !s.isCoordination; });
     function emptyRow() { return days.map(function () { return { present: 0, total: 0, p: [], a: [] }; }); }
     var cells = {};
@@ -242,7 +253,7 @@
       '<label class="cov-toggle"><input type="checkbox" id="sv-cov-cat"' + (ui.covByCat ? ' checked' : '') + '> Por categoria</label>' +
       '<label class="cov-toggle"><input type="checkbox" id="sv-cov-ward"' + (ui.covByWard ? ' checked' : '') + '> Por enfermaria</label>' +
       '</div></div>' +
-      '<p style="margin:0 0 10px;color:var(--text-muted);font-size:13px;">Cada célula mostra os presentes (meio dia de ausência conta 0,5) sobre o total de pessoas colocadas, sem alunos; com «Por categoria», cada área e enfermaria tem também as linhas de Especialistas, IFE e IFG. A vermelho: abaixo do mínimo definido nas Regras de Cobertura (por categoria ou total); nas linhas de área, alguma enfermaria nessa situação.' +
+      '<p style="margin:0 0 10px;color:var(--text-muted);font-size:13px;">Cada célula mostra os presentes (meio dia de ausência conta 0,5) sobre o total de pessoas colocadas, sem alunos; quem fez a noite na véspera não conta como presente; com «Por categoria», cada área e enfermaria tem também as linhas de Especialistas, IFE e IFG. A vermelho: abaixo do mínimo definido nas Regras de Cobertura (por categoria ou total); nas linhas de área, alguma enfermaria nessa situação.' +
       ' Passe o cursor sobre um número para ver quem está presente (verde) e ausente (vermelho).' +
       (cov.truncated ? ' Mostram-se apenas os primeiros ' + MAX_COVERAGE_DAYS + ' dias úteis do período.' : '') + '</p>' +
       '<div class="table-wrap"><table class="data-table cov-table"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
@@ -321,7 +332,7 @@
         '<small>' + App.escapeHtml((App.CONFIG.SECTORS || []).filter(function (s) { return App.getSectorGroupKey(s.id) === x.meta.id; }).map(function (s) { return s.label; }).join(' · ')) + '</small></div>' +
         '<div class="servico-kpis"><span><strong>' + x.total + '</strong> pessoas</span><span><strong>' + x.absentToday + '</strong> ausentes em ' + D.formatDatePT(ui.start) + '</span></div>' +
         '</div>' +
-        '<div class="table-wrap"><table class="data-table sv-abs-table"><thead><tr><th>Pessoa</th><th>Enfermaria</th><th>Cat.</th><th>Motivo</th><th>Datas</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        '<div class="table-wrap"><table class="data-table sv-abs-table cards"><thead><tr><th>Pessoa</th><th>Enfermaria</th><th>Cat.</th><th>Motivo</th><th>Datas</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
         moreBtn +
         '</div>';
     }).join('') + '</div>';
@@ -332,7 +343,7 @@
     return (
       '<div class="card">' +
       '  <div class="card-header"><h3 class="card-title">Serviço de Medicina Interna — ausências por área</h3></div>' +
-      '  <p style="margin:0 0 10px;color:var(--text-muted);font-size:13px;">Mostra apenas ausências aprovadas. Por privacidade, baixas e licenças surgem nesta vista sempre como «Ausência». O detalhe de cada ausência está nos Calendários.</p>' +
+      '  <p style="margin:0 0 10px;color:var(--text-muted);font-size:13px;">Mostra as ausências aprovadas, com o motivo, e quem está em descanso após uma noite de urgência na data inicial. O detalhe de cada ausência está nos Calendários.</p>' +
       '  <div class="toolbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">' +
       '    <div class="form-field"><label for="sv-start">De</label><input type="date" id="sv-start" class="input" value="' + ui.start + '"></div>' +
       '    <div class="form-field"><label for="sv-end">Até</label><input type="date" id="sv-end" class="input" value="' + ui.end + '"></div>' +

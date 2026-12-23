@@ -221,6 +221,10 @@
 
   function absenceTip(id) {
     var st = App.Store.getState();
+    if (id.indexOf('descanso:') === 0) {
+      var who = App.Store.getMemberById(id.split(':')[1]);
+      return '<div class="rt-title">Descanso após a noite</div><div>' + (who ? esc(App.formatMemberName(who)) + ': ' : '') + 'fez a noite de ' + D.formatDatePT(D.addDaysISO(id.slice(-10), -1)) + ' na urgência.</div>';
+    }
     var a = (st.absences || []).find(function (x) { return x.id === id; });
     if (!a) return '';
     var m = App.Store.getMemberById(a.memberId);
@@ -241,6 +245,7 @@
       ['Estado', sMeta.label]
     ];
     if (App.Store.isOverBalance(a)) rows.push(['Saldo', '⚠ Excede os dias de férias disponíveis']);
+    if (App.Store.getSickVacations(a.memberId).some(function (x) { return x.vacation.id === a.id; })) rows.push(['Férias', '⚠ Por corrigir: há uma baixa nestes dias']);
     if (a.change) rows.push(['Pedido', App.Vacations.changeText(a)]);
     if (showNotes) rows.push(['Nota', a.notes.length > 160 ? a.notes.slice(0, 157) + '…' : a.notes]);
     return '<div class="rt-title"><span class="dot" style="background:' + esc(rMeta.color) + ';"></span>' + esc(rMeta.label) +

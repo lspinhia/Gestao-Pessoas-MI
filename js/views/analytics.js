@@ -377,19 +377,6 @@
     );
   }
 
-  function frequentSickPeople(data) {
-    var sick = App.CONFIG.SICKNESS_REASONS || [];
-    var byM = {};
-    data.episodes.forEach(function (ep) {
-      if (ep.isAnonymous || sick.indexOf(ep.reason) < 0) return;
-      var x = byM[ep.memberId] || (byM[ep.memberId] = { memberId: ep.memberId, count: 0, days: 0 });
-      x.count += 1;
-      x.days += ep.workingDays;
-    });
-    return Object.keys(byM).map(function (k) { return byM[k]; }).filter(function (x) { return x.count >= 3; })
-      .sort(function (a, b) { return b.count - a.count || b.days - a.days; });
-  }
-
   function renderAbsentismo(data) {
     var reasonRows = data.byReason.filter(function (r) { return r.count > 0; }).map(function (r) {
       var meta = App.getReasonMeta(r.reason);
@@ -407,13 +394,6 @@
       return '<tr><td>' + App.escapeHtml(b.label) + '</td><td class="num">' + b.count + '</td><td class="num">' + D.formatNumberPT(b.workingDays) + '</td>' +
         '<td class="num">' + Math.round((b.count / Math.max(1, data.episodesCount)) * 100) + '%</td></tr>';
     }).join('');
-    var freq = frequentSickPeople(data);
-    var freqRows = freq.map(function (x) {
-      var m = App.Store.getMemberById(x.memberId);
-      if (!m) return '';
-      return '<tr><td>' + App.renderMemberLink(m) + '<br><small style="color:var(--text-light);">' + App.escapeHtml(m.sector) + ' · ' + App.escapeHtml(App.getCategoryMeta(m.category).short) + '</small></td>' +
-        '<td class="num"><strong>' + x.count + '</strong></td><td class="num">' + D.formatNumberPT(x.days) + '</td></tr>';
-    }).join('');
     return (
       '<div class="stack-md">' +
       '<div class="grid-4">' +
@@ -427,8 +407,6 @@
       card('Episódios e Duração por Razão',
         table('<th>Razão</th><th class="num">Episódios</th><th class="num">Dias úteis</th><th class="num">' + tip('Duração média', 'Dias úteis por episódio.') + '</th><th class="num">% dias</th><th class="num">' + tip('% capacidade', 'Dias úteis da razão ÷ capacidade do período.') + '</th>', reasonRows, 6)) +
       '</div>' +
-      card(tip('Pessoas com 3 ou mais episódios de baixa no período', 'Lista de apoio à gestão (por exemplo, para uma conversa de acompanhamento). Só inclui pessoas cujos registos pode consultar.'),
-        table('<th>Pessoa</th><th class="num">Episódios</th><th class="num">Dias úteis</th>', freqRows, 3, 'Nenhuma pessoa com 3 ou mais episódios de baixa no período.')) +
       '</div>'
     );
   }

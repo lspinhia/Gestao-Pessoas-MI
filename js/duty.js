@@ -24,7 +24,11 @@
     'Férias': 'de férias',
     'Baixa/Atestado': 'de baixa',
     'Licença': 'de licença',
-    'Comissão Gratuita - Formação': 'em comissão gratuita para formação'
+    'Comissão Gratuita - Formação': 'em comissão gratuita para formação',
+    // v3.1.0
+    'Folgas': 'de folga',
+    'Descanso compensatório': 'em descanso compensatório',
+    'Estágio': 'em estágio externo'
   };
   var AWAY = Object.keys(AWAY_TEXT);
 
@@ -92,7 +96,8 @@
 
   // Turnos de um intervalo: [{ iso, shift, service, unit, slot, team, kind, memberId, name, swap, outName, outside }].
   // «staleSwaps» recebe as trocas que não correspondem a ninguém escalado (por exemplo, depois de uma nova importação).
-  function list(from, to, staleSwaps) {
+  // Com «everyone», não aplica as permissões de quem está a ver: serve só para contas (nightWorkers).
+  function list(from, to, staleSwaps, everyone) {
     var s = st();
     var out = [];
     var inRange = function (x) { return x.date >= from && x.date <= to; };
@@ -134,7 +139,7 @@
         }
         // Quem só vê os seus turnos não vê o de quem saiu: mostra-se o turno em que entrou.
         var me = App.Store.getCurrentUser().id;
-        if (w.inMemberId === me && !App.Store.Permissions.canSeeAllDuty()) {
+        if (!everyone && w.inMemberId === me && !App.Store.Permissions.canSeeAllDuty()) {
           out.push({ iso: w.date, shift: w.shift, service: w.service, unit: w.unit || null, slot: null, kind: 'troca', memberId: me, name: nameOf(me), swap: w,
             outName: nameOf(w.outMemberId, w.outName), notes: w.notes || '' });
         } else loose.push(w);
@@ -152,7 +157,7 @@
       if (absorbed.some(function (x) { return x.date === w.date && x.shift === w.shift && x.service === w.service && (x.unit || null) === (w.unit || null) && x.outMemberId && x.outMemberId === w.inMemberId; })) absorbed.push(w);
       else if (staleSwaps) staleSwaps.push(w);
     });
-    return out.filter(function (e) { return canSee(e.memberId) || (e.swap && canSee(e.swap.outMemberId)); }).sort(function (a, b) {
+    return out.filter(function (e) { return everyone || canSee(e.memberId) || (e.swap && canSee(e.swap.outMemberId)); }).sort(function (a, b) {
       return a.iso.localeCompare(b.iso) || (a.service === b.service ? 0 : a.service === 'interna' ? -1 : 1) ||
         a.shift.localeCompare(b.shift) || String(a.unit || '').localeCompare(String(b.unit || '')) || (a.slot || 0) - (b.slot || 0) || a.name.localeCompare(b.name, 'pt');
     });
@@ -171,6 +176,12 @@
     return a.period === 'afternoon' || !isWorkday(e.iso);
   }
 
+  // A noite termina às 8h do primeiro dia destas férias? (v3.1.0)
+  function nightBeforeVacation(a, e) {
+    return e.shift === 'noite' && a.reason === 'Férias' && a.memberId === e.memberId && a.status !== 'rejeitada' && !a.isAnonymous && !a.isMasked &&
+      a.period !== 'afternoon' && a.startDate === D.addDaysISO(e.iso, 1);
+  }
+
   // Avisos de um conjunto de turnos (nunca impedem nada): [{ type, iso, memberId, name, text, keys }].
   function warningsFor(entries, absences) {
     var out = [];
@@ -186,6 +197,10 @@
       var name = nameOf(id, mine[0].name);
       mine.forEach(function (e) {
         away.forEach(function (a) {
+          if (nightBeforeVacation(a, e)) {
+            out.push({ type: 'vespera', iso: e.iso, memberId: id, name: name, keys: [key(e)],
+              text: shiftText(e) + ': termina às 8h do primeiro dia de férias (' + D.formatDatePT(a.startDate) + (a.status === 'pendente' ? ', pedido por aprovar' : '') + ')' });
+          }
           if (!clashes(a, e)) return;
           out.push({ type: 'ausencia', iso: e.iso, memberId: id, name: name, keys: [key(e)],
             text: shiftText(e) + ': está ' + AWAY_TEXT[a.reason] + ' (' + D.formatDatePT(a.startDate) + ' a ' + D.formatDatePT(a.endDate) +
@@ -201,6 +216,13 @@
       });
       var nights = {};
       mine.forEach(function (e) { if (e.shift === 'noite') nights[e.iso] = (nights[e.iso] ? nights[e.iso] + ' e ' : '') + shortLabel(e); });
+      // Sai da noite às 8h e volta a entrar no turno de dia dessa data (v3.1.0).
+      mine.forEach(function (e) {
+        var before = D.addDaysISO(e.iso, -1);
+        if (e.shift !== 'dia' || !nights[before] || mine.some(function (x) { return x !== e && x.iso === e.iso && x.shift === 'dia' && mine.indexOf(x) < mine.indexOf(e); })) return;
+        out.push({ type: 'noite-dia', iso: e.iso, memberId: id, name: name, keys: [id + '|' + before + '|noite', key(e)],
+          text: 'Noite seguida de turno de dia: noite de ' + D.formatDatePT(before).slice(0, 5) + ' (' + nights[before] + ') e dia de ' + D.formatDatePT(e.iso).slice(0, 5) + ' (' + shortLabel(e) + ', ' + hours(e.iso, 'dia') + ')' });
+      });
       Object.keys(nights).sort().forEach(function (iso) {
         if (nights[D.addDaysISO(iso, -1)] || !nights[D.addDaysISO(iso, 1)]) return;
         var run = [];
@@ -210,6 +232,17 @@
       });
     });
     return out.sort(function (a, b) { return a.iso.localeCompare(b.iso) || a.name.localeCompare(b.name, 'pt'); });
+  }
+
+  // Quem fez a noite em cada data de [from, to], depois das trocas: { 'AAAA-MM-DD': [ids] } (v3.1.0).
+  function nightWorkers(from, to) {
+    var out = {};
+    list(from, to, null, true).forEach(function (e) {
+      if (e.shift !== 'noite' || !e.memberId) return;
+      var day = out[e.iso] = out[e.iso] || [];
+      if (day.indexOf(e.memberId) < 0) day.push(e.memberId);
+    });
+    return out;
   }
 
   // Avisos com efeito em [from, to]. Lê-se uma semana de cada lado para apanhar noites seguidas na passagem de mês.
@@ -222,8 +255,9 @@
   // Turnos de uma pessoa durante uma ausência (para avisar quem a regista ou aprova).
   function clashesWithAbsence(absence) {
     if (!absence.memberId || !App.Store.Permissions.canViewDuty() || AWAY.indexOf(absence.reason) < 0) return [];
-    return list(absence.startDate, absence.endDate).filter(function (e) {
-      return clashes(Object.assign({}, absence, { status: 'aprovada' }), e);
+    var a = Object.assign({}, absence, { status: 'aprovada' });
+    return list(D.addDaysISO(absence.startDate, -1), absence.endDate).filter(function (e) {
+      return clashes(a, e) || nightBeforeVacation(a, e);
     });
   }
 
@@ -413,6 +447,7 @@
     teamsOn: teamsOn,
     teamsOf: teamsOf,
     list: list,
+    nightWorkers: nightWorkers,
     shiftText: shiftText,
     warnings: warnings,
     warningsFor: warningsFor,

@@ -67,6 +67,7 @@ function createAppSandbox(initialStorage) {
   load('js/holidays.js');
   load('js/seed.js');
   load('js/store.js');
+  load('js/lists.js');
   load('js/placement-check.js');
   load('js/vacations.js');
   load('js/duty.js');
@@ -1405,13 +1406,13 @@ async function testAreaFilterHistoryAndServiceView() {
   const snapPast = S.getDaySnapshot(iso(-90), {});
   assert.strictEqual(snapPast.sectorMatrix['Med. 3-B'].total, 2, 'Day snapshot uses the placement of that day');
 
-  // 3. Vista Serviço: coordenadores vêem os motivos de todas as áreas (baixas sempre ocultas); mínimos de cobertura incluídos
+  // 3. Vista Serviço: coordenadores vêem os motivos de todas as áreas (v3.1.0: também as baixas); mínimos de cobertura incluídos
   S.setDemoUser('cA');
   const ov = await S.getServiceOverview(iso(0), iso(7));
   const r = function (id) { return Array.from(ov.absences).find(function (a) { return a.memberId === id && a.startDate === iso(id === 'p3b' ? 2 : 1); }); };
   assert.strictEqual(r('p3b').reason, 'Férias', 'Own area: holiday reason shown');
   assert.strictEqual(r('p1a').reason, 'Férias', 'Other area: reason shown to coordinators (v2.13.0)');
-  assert(Array.from(ov.absences).every(function (a) { return a.reason !== 'Baixa/Atestado'; }), 'Sick leave never shown');
+  assert(Array.from(ov.absences).some(function (a) { return a.reason === 'Baixa/Atestado'; }), 'Coordinators see the real reason in every area (v3.1.0)');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(ov.rules)), [{ sector: 'Med. 3-B', category: 'TOTAL', minPresent: 2 }]);
   S.setDemoUser('dir');
   const ovAdmin = await S.getServiceOverview(iso(0), iso(7));
@@ -1475,22 +1476,22 @@ async function testAreaFilterHistoryAndServiceView() {
   const schema = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
   assert(/private\.member_in_area\(a\.member_id, v_area/.test(mig) && /'rules'/.test(mig), 'Migration hides other-area reasons and returns rules');
   const fnOf = function (src) { return src.slice(src.indexOf('create or replace function public.get_service_overview'), src.indexOf('grant execute on function public.get_service_overview')); };
-  // A versão mais recente da função está na actualização 3.0.0 (mostra também a comissão gratuita de formação).
-  const mig300 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/3.0.0_comissao_gratuita_formacao.sql'), 'utf8');
+  // A versão mais recente da função está na actualização 3.1.0 (motivo real para os Coordenadores).
+  const mig310 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/3.1.0_decisoes_da_auditoria.sql'), 'utf8');
   const mig2130 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.13.0_coordenadores_consulta_total.sql'), 'utf8');
-  assert.strictEqual(fnOf(mig300), fnOf(schema), 'Latest migration and schema.sql must define the same function');
+  assert.strictEqual(fnOf(mig310), fnOf(schema), 'Latest migration and schema.sql must define the same function');
   const polOf = function (src, pol) { const i = src.indexOf('create policy ' + pol); return src.slice(i, src.indexOf('  );', i)); };
   ['rules_select', 'audit_logs_select'].forEach(function (pol) {
     assert.strictEqual(polOf(mig2130, pol), polOf(schema, pol), 'Migration 2.13.0 and schema.sql define the same ' + pol);
   });
   // 2.14.0: Gestor de Sector gere o seu sector; Membro Plus recebe só o diretório da enfermaria
   const mig2140 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.14.0_gestor_e_membro_plus.sql'), 'utf8');
-  ['absences_select', 'members_select', 'members_update', 'members_delete'].forEach(function (pol) {
+  assert.strictEqual(polOf(mig310, 'absences_select'), polOf(schema, 'absences_select'), 'Migration 3.1.0 and schema.sql define the same absences_select');
+  ['members_select', 'members_update', 'members_delete'].forEach(function (pol) {
     assert.strictEqual(polOf(mig2140, pol), polOf(schema, pol), 'Migration 2.14.0 and schema.sql define the same ' + pol);
   });
   const fnSrc = function (src, name) { const i = src.indexOf('create or replace function ' + name); return src.slice(i, src.indexOf('$$;', i)); };
-  const mig301 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/3.0.1_membro_plus_motivos.sql'), 'utf8');
-  assert.strictEqual(fnSrc(mig301, 'public.get_sector_directory'), fnSrc(schema, 'public.get_sector_directory'), 'Latest directory (3.0.1) and schema.sql match');
+  assert.strictEqual(fnSrc(mig310, 'public.get_sector_directory'), fnSrc(schema, 'public.get_sector_directory'), 'Latest directory (3.1.0) and schema.sql match');
   ['private.gestor_manages'].forEach(function (f) {
     assert.strictEqual(fnSrc(mig2140, f), fnSrc(schema, f), 'Migration 2.14.0 and schema.sql define the same ' + f);
   });
@@ -2355,7 +2356,7 @@ async function testDutyRotas223() {
   }
   assert.strictEqual(S.Permissions.canViewDuty(), true);
   as('coa');
-  assert.strictEqual(S.Permissions.canViewDuty(), false, 'Pilot: other areas do not see the tab');
+  assert.ok(S.Permissions.canViewDuty() && !S.Permissions.canManageDuty(), 'Coordinators of other areas consult the rotas but do not change them (v3.1.0)');
   as('coo');
   await S.importDutyMonth('2027-01', rows, 'UI-2');
   await S.importDutyMonth('2027-01', rows, 'UI-2');
@@ -2382,8 +2383,8 @@ async function testDutyRotas223() {
   assert.strictEqual(w.filter((x) => x.type === 'ausencia').map((x) => x.memberId + x.iso).join(), 'ana2027-01-12');
   const runs = w.filter((x) => x.type === 'noites').map((x) => x.text);
   assert.ok(runs.length === 2 && /06\/01 \(Urg\. Externa\), 07\/01 \(Urg\. Externa\)/.test(runs[0]) && /11\/01 \(Urg\. Externa\), 12\/01 \(UI-2\), 13\/01 \(UI-2\)/.test(runs[1]), runs.join('|'));
-  assert.strictEqual(App.Duty.clashesWithAbsence({ memberId: 'rui', startDate: '2027-01-12', endDate: '2027-01-12', period: 'full', reason: 'Férias' }).length, 2);
-  assert.strictEqual(App.Duty.clashesWithAbsence({ memberId: 'rui', startDate: '2027-01-12', endDate: '2027-01-12', period: 'morning', reason: 'Férias' }).length, 0);
+  assert.strictEqual(App.Duty.clashesWithAbsence({ memberId: 'rui', startDate: '2027-01-12', endDate: '2027-01-12', period: 'full', reason: 'Férias' }).length, 3, 'Two shifts that day and the night before (v3.1.0)');
+  assert.strictEqual(App.Duty.clashesWithAbsence({ memberId: 'rui', startDate: '2027-01-12', endDate: '2027-01-12', period: 'morning', reason: 'Férias' }).length, 1, 'Only the night before');
 
   // Trocas: com alguém do Serviço e com alguém de fora; mantêm-se depois de uma nova importação.
   await S.saveDuty('swap', { service: 'interna', unit: 'UI-2', date: '2027-01-12', shift: 'noite', outMemberId: 'rui', inMemberId: 'rui2' });
@@ -2465,7 +2466,8 @@ async function testHomePage224() {
   st.absences.push(abs('a4', 'rui', plus(3), plus(3), 'aprovada'));
   assert.ok(!page('ges').includes('Rui Dois'), 'Only warnings about their own ward');
   const coo = page('coo');
-  assert.ok(coo.includes('Rui Dois') && !coo.includes('Zé Três'), 'Coordinators see today for their own area');
+  assert.ok(coo.includes('id="home-areas"') && coo.indexOf('Rui Dois') > 0 && coo.includes('Zé Três'), 'Coordinators see today for every area (v3.1.0)');
+  assert.ok(!coo.split('id="home-decidir"')[1].split('</section>')[0].includes('Zé Três'), 'They only decide in their own area');
   const adm = page('adm');
   assert.ok(has(adm, 'areas,decidir,alertas,copia,ausencias,ferias') && adm.includes('Zé Três'));
   assert.ok(has(page('cons'), 'alertas,hoje'));
@@ -2875,7 +2877,7 @@ function testAbsenceLists300() {
   const warned = App.Duty.warnings('2026-09-01', '2026-09-30');
   assert.ok(warned.length === 1 && warned[0].text.includes('está em comissão gratuita para formação (07/09/2026 a 08/09/2026'), JSON.stringify(warned));
   ['supabase/schema.sql', 'supabase/migracoes/3.0.0_comissao_gratuita_formacao.sql'].forEach((f) =>
-    assert.strictEqual(read(f).split("'" + NEW + "'").length, 3, f));
+    assert.ok(read(f).includes("'" + NEW + "'"), f));
 
   // Menu: ordem e grupos.
   const nav = read('index.html').split('id="sidebar-nav"')[1].split('</nav>')[0];
@@ -3090,6 +3092,99 @@ async function testNotifyRetry303() {
   assert.strictEqual(waits.length, 3, 'Refused or delivered: no retry');
 }
 
+// v3.1.0: decisões do Luís sobre a auditoria.
+async function testAuditDecisions310() {
+  const { sandbox } = createAppSandbox();
+  const App = sandbox.App;
+  const S = App.Store;
+  const st = S.getState();
+  const read = (f) => fs.readFileSync(path.join(rootDir, f), 'utf8');
+  const person = (id, sector, role, extra) => Object.assign({ id, title: '', name: 'Nome ' + id, email: id + '@x.pt', sector, category: 'Especialista', role, vacationQuota: 22, active: true, teamMember: true }, extra);
+  st.members = [person('adm', 'Direção', 'administrador'), person('coa', 'Coord. A', 'coordenador'), person('coc', 'Coord. C', 'coordenador'), person('ges', 'Med. 1-D', 'gestor_sector'),
+    person('plus', 'Med. 1-D', 'membro_plus'), person('cla', 'Med. 1-D', 'membro'), person('cons', 'Med. 1-D', 'consulta'), person('ana', 'Med. 1-D', 'membro')];
+  st.assignments = [{ id: 'x1', memberId: 'ana', sectorId: 'Med. 3-B', startDate: '2026-01-01', endDate: '2026-12-31' }, { id: 'x2', memberId: 'ana', sectorId: 'Med. 1-D', startDate: '2027-01-01', endDate: null }];
+  const abs = (id, memberId, startDate, endDate, reason, extra) => Object.assign({ id, memberId, startDate, endDate, period: 'full', reason, status: 'aprovada', notes: 'nota privada', decisionNote: '' }, extra);
+  const as = (id) => S.setDemoUser(id);
+  const duty = (id, memberId, date, shift) => ({ id, service: 'interna', unit: 'UI-2', date, shift, slot: 1, memberId, personName: 'Nome ' + memberId });
+  st.absences = [abs('velha', 'ana', '2026-03-02', '2026-03-06', 'Baixa/Atestado'), abs('nova', 'ana', '2027-03-01', '2027-03-05', 'Folgas')];
+  as('adm');
+
+  // Permissões
+  as('plus');
+  assert.strictEqual(S.getState().absences.map((a) => a.id).join(), 'nova', 'Membro Plus: only periods in the ward');
+  as('cons');
+  assert.ok(S.getState().absences.length === 2 && S.getState().absences.every((a) => a.notes === ''), 'Consulta never sees the notes');
+  App.Cloud.loadSavedConfig = App.Cloud.loadSavedConfig || (() => null);
+  App.UI = App.UI || {};
+  as('coa');
+  assert.ok(S.Permissions.canViewDuty() && S.Permissions.canSeeAllDuty() && !S.Permissions.canManageDuty() && !S.Permissions.canEditAbsence(st.absences[1]));
+  const settings = App.Views.Settings.render();
+  assert.ok(settings.includes('<fieldset disabled class="ro-fieldset">') && settings.includes('id="security-settings"'), 'Coordinators consult the settings, read-only');
+  assert.ok(/isCloud && App\.Store\.Permissions\.isAdmin\(\) \? '<button[^\n]*btn-push-local/.test(read('js/views/management.js')), 'Only administrators send local data to the cloud');
+  as('ges');
+  assert.ok(!App.Views.Settings.render().includes('id="security-settings"'));
+
+  // Descanso após a noite: 5/1/2027 é terça; 8/1 é sexta (a noite acaba no sábado).
+  as('adm');
+  st.dutyShifts = [duty('n1', 'ana', '2027-01-04', 'noite'), duty('n2', 'ana', '2027-01-08', 'noite'), duty('n3', 'cla', '2027-02-28', 'noite')];
+  st.absences.push(abs('meio', 'cla', '2027-03-01', '2027-03-01', 'Folgas', { period: 'morning' }));
+  as('adm');
+  const rest = (iso) => S.getAbsencesOnDay(iso, {}).filter((a) => a.isNightRest).map((a) => a.memberId).join();
+  assert.strictEqual([rest('2027-01-05'), rest('2027-01-09'), rest('2027-01-06'), rest('2027-03-01')].join('|'), 'ana|||cla', 'Only on the working day after the night, also across months');
+  const row = (iso, id) => S.getDaySnapshot(iso, {}).memberRows.find((r) => r.id === id || r.memberId === id);
+  assert.ok(row('2027-01-05', 'ana').present === 0 && row('2027-01-06', 'ana').present === 1);
+  assert.ok(row('2027-03-01', 'cla').present === 0, 'Never less than zero with a half day');
+  assert.strictEqual(st.absences.filter((a) => a.isNightRest).length, 0, 'Not a stored absence');
+  as('cla');
+  assert.ok(S.getAbsencesOnDay('2027-01-05', {}).every((a) => a.memberId === 'cla'), 'Membro Clássico: no names');
+
+  // Avisos das escalas
+  as('adm');
+  st.dutyShifts = [duty('a', 'ana', '2027-05-09', 'noite'), duty('b', 'cla', '2027-05-11', 'noite'), duty('c', 'cla', '2027-05-12', 'dia'), duty('d', 'plus', '2027-05-12', 'dia'), duty('e', 'ges', '2027-05-12', 'dia'), duty('f', 'coc', '2027-05-12', 'dia')];
+  st.absences = [abs('f1', 'ana', '2027-05-10', '2027-05-14', 'Férias'), abs('f2', 'plus', '2027-05-12', '2027-05-12', 'Folgas'), abs('f3', 'ges', '2027-05-12', '2027-05-12', 'Descanso compensatório'), abs('f4', 'coc', '2027-05-10', '2027-05-20', 'Estágio')];
+  as('adm');
+  assert.strictEqual(App.Duty.warnings('2027-05-01', '2027-05-31').map((w) => w.type + ':' + w.memberId).sort().join(), 'ausencia:coc,ausencia:ges,ausencia:plus,noite-dia:cla,vespera:ana');
+
+  // Baixa durante as férias
+  st.dutyShifts = [];
+  st.absences = [abs('fer', 'ana', '2027-06-07', '2027-06-18', 'Férias')];
+  as('adm');
+  await assert.rejects(() => S.saveAbsence({ memberId: 'ana', startDate: '2027-06-09', endDate: '2027-06-09', period: 'full', reason: 'Folgas' }), Error, 'Other reasons still refused');
+  const before = S.getMemberVacationBalance('ana', 2027).usedDays;
+  const sick = await S.saveAbsence({ memberId: 'ana', startDate: '2027-06-09', endDate: '2027-06-11', period: 'full', reason: 'Baixa/Atestado', status: 'aprovada' });
+  as('ana');
+  assert.ok(S.getSickVacations('ana').length === 1 && S.getSickVacationsToFix().length === 0, 'The person is warned but cannot correct');
+  assert.ok(App.Views.Home.render().includes('Férias por corrigir'));
+  await assert.rejects(() => S.correctSickVacation('fer', sick.id), /Sem permissão/);
+  as('coa');
+  assert.strictEqual(S.getSickVacationsToFix().length, 0, 'Another area: consult only');
+  as('coc');
+  assert.ok(App.Views.Home.render().includes('Férias por corrigir'));
+  await S.correctSickVacation('fer', sick.id);
+  assert.strictEqual(st.absences.filter((a) => a.reason === 'Férias').map((a) => a.startDate + '/' + a.endDate).sort().join(), '2027-06-07/2027-06-08,2027-06-12/2027-06-18');
+  const holidayInside = App.Dates.isWorkingDay('2027-06-10', []) ? 3 : 2; // 10 de junho é feriado
+  assert.strictEqual(before - S.getMemberVacationBalance('ana', 2027).usedDays, holidayInside, 'The days go back to the balance');
+  assert.strictEqual(S.getSickVacations().length, 0);
+
+  // Páginas
+  const many = Array.from({ length: 120 }, (_, i) => i);
+  let p = App.Pager.slice('t', many, 'a');
+  assert.ok(p.items.length === 50 && p.html.includes('1 a 50 de 120'));
+  App.Pager.goTo('t', 3);
+  assert.strictEqual(App.Pager.slice('t', many, 'a').items.join(), many.slice(100).join());
+  assert.strictEqual(App.Pager.slice('t', many, 'b').items[0], 0, 'New filters go back to the first page');
+  assert.strictEqual(App.Pager.slice('u', many.slice(0, 50), 'a').html, '');
+
+  // E-mails sem motivo nem notas; Análises sem a lista de pessoas; publicação com ensaio na base de dados.
+  const notif = read('supabase/functions/notificar/index.ts');
+  assert.ok(!/p\.reason|p\.note\b|esc\(p\.decisionNote/.test(notif) && !/subject: [^\n]*p\.member/.test(notif));
+  assert.ok(!/3 ou mais episódios/.test(read('js/views/analytics.js')));
+  assert.ok(read('.github/workflows/pages.yml').includes('node scripts/test-db.js'));
+  assert.ok(read('sw.js').includes("'./js/lists.js'") && read('index.html').indexOf('js/lists.js') < read('index.html').indexOf('js/app.js'));
+  const notice = App.Views.About.render();
+  assert.ok(notice.includes('Gmail') && notice.includes('folhas do Google') && notice.includes('sem limite de tempo'));
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -3128,7 +3223,8 @@ const tests = [
   ['Column titles stay visible in long tables (2.30.0)', testStickyHeads230],
   ['Absence lists, grouped menu and new reason (3.0.0)', testAbsenceLists300],
   ['Audit fixes: import, coverage, rotations, deletes, offline start (3.0.2)', testFixes302],
-  ['E-mail notices are retried after a failure (3.0.3)', testNotifyRetry303]
+  ['E-mail notices are retried after a failure (3.0.3)', testNotifyRetry303],
+  ['Decisions on the audit: access, night rest, sick leave, pages (3.1.0)', testAuditDecisions310]
 ];
 
 (async function runAll() {

@@ -35,6 +35,7 @@
   function notify() {
     invalidateAssignmentIndex();
     excessCache = null;
+    nightCache = null;
     for (var i = 0; i < listeners.length; i++) {
       try {
         listeners[i](state);
@@ -44,6 +45,7 @@
     }
   }
 
+  var LOCAL_AUDIT_MAX = 2000; // o espaço do navegador é limitado; na Cloud não há limite
   function saveLocal() {
     if (state.mode !== 'local') return;
     try {
@@ -53,7 +55,7 @@
         internRotations: state.internRotations,
         internEvaluations: state.internEvaluations,
         studentEvaluations: state.studentEvaluations,
-        auditLogs: (state.auditLogs || []).slice(0, 300),
+        auditLogs: (state.auditLogs || []).slice(0, LOCAL_AUDIT_MAX),
         assignments: state.assignments || [],
         vacationEntitlements: state.vacationEntitlements || [],
         dutyShifts: state.dutyShifts,
@@ -230,6 +232,8 @@
   async function activateCloudSession(user) {
     state.mfaPendingUser = null;
     App.Cloud.forgetData();
+    lastDataText = null;
+    state.auditFull = null;
     state.mode = 'cloud';
     state.cloudUser = user;
     try {
@@ -248,7 +252,7 @@
     state.cloudProfileLinked = state.members.some(function (m) {
       return m.userId === user.id && m.active !== false && m.role !== 'sem_acesso';
     });
-    App.Cloud.subscribeRealtime(queueRefresh);
+    App.Cloud.subscribeRealtime(queueRefresh, !App.isLeadershipRole(getCurrentUser().role));
     lastSheetCheck = 0;
     autoRefreshDutySheets();
     if (App.Backup && typeof App.Backup.maybeRunWeekly === 'function') {
@@ -292,10 +296,18 @@
     if (refreshQueue && !refreshTimer) refreshTimer = setTimeout(runQueuedRefresh, retry ? 15000 : 500);
   }
 
+  // Impressão digital dos últimos dados lidos: se nada mudou, não se redesenha o ecrã (v3.1.0).
+  var lastDataText = null;
+  var syncListeners = [];
+
   async function refreshFromCloud(tables) {
     if (state.mode !== 'cloud') return;
     var data = await App.Cloud.fetchAllData(tables);
     if (state.mode !== 'cloud') return; // a sessão terminou durante a leitura
+    var text = JSON.stringify(data);
+    var unchanged = text === lastDataText && !state.disconnected;
+    lastDataText = text;
+    state.lastSyncAt = Date.now();
     state.disconnected = false;
     clearTimeout(retryTimer);
     // (v2.14.0) Membro Plus: as pessoas da enfermaria chegam só com o nome (diretório) e as ausências sem as notas.
@@ -312,6 +324,14 @@
     state.internEvaluations = data.internEvaluations || [];
     state.studentEvaluations = data.studentEvaluations || [];
     state.auditLogs = Array.isArray(data.auditLogs) ? data.auditLogs : [];
+    state.auditTotal = data.auditTotal || state.auditLogs.length;
+    if (state.auditFull) {
+      // O registo completo já foi pedido: juntam-se-lhe as entradas novas.
+      var knownLogs = {};
+      state.auditFull.forEach(function (x) { knownLogs[x.id] = true; });
+      state.auditFull = state.auditLogs.filter(function (x) { return !knownLogs[x.id]; }).concat(state.auditFull);
+    }
+    state.wardNights = data.wardNights || [];
     state.assignments = Array.isArray(data.assignments) ? data.assignments : [];
     if (Array.isArray(data.areas) && data.areas.length) {
       state.organization = { areas: data.areas.slice(), sectors: (data.sectors || []).slice() };
@@ -323,6 +343,37 @@
     setDuty(data);
     state.coverageRules = data.coverageRules;
     state.settings = data.settings;
+    if (!unchanged) notify();
+    syncListeners.forEach(function (fn) { fn(state.lastSyncAt); });
+  }
+
+  // A app volta a ser usada (v3.1.0): a janela reaparece, o computador acorda ou o separador do browser é reaberto.
+  // Relê-se tudo, porque entretanto os avisos em tempo real podem ter-se perdido.
+  var lastResume = 0;
+  function resume() {
+    if (state.mode !== 'cloud' || !state.cloudUser || Date.now() - lastResume < 3000) return;
+    lastResume = Date.now();
+    if (state.disconnected) reconnect().catch(function () {});
+    else queueRefresh();
+  }
+  if (global.document && global.document.addEventListener && global.addEventListener) {
+    global.document.addEventListener('visibilitychange', function () { if (!global.document.hidden) resume(); });
+    global.addEventListener('focus', resume);
+    global.addEventListener('pageshow', function (e) { if (e && e.persisted) resume(); });
+    // Um computador que adormece com a app à vista não dispara nenhum dos eventos acima, mas o relógio dá um salto.
+    var lastTick = Date.now();
+    global.setInterval(function () {
+      var slept = Date.now() - lastTick > 90000;
+      lastTick = Date.now();
+      if (slept) resume();
+    }, 30000);
+  }
+
+  // Lê todo o registo de auditoria que o utilizador pode consultar (v3.1.0).
+  async function loadFullAudit() {
+    if (state.mode !== 'cloud' || state.auditFull) return;
+    state.auditFull = await App.Cloud.fetchAuditLogs();
+    state.auditTotal = state.auditFull.length;
     notify();
   }
 
@@ -368,6 +419,10 @@
     state.cloudProfileLinked = null;
     state.anonMembers = [];
     state.anonAbsences = [];
+    state.wardNights = [];
+    state.auditFull = null;
+    state.auditTotal = 0;
+    lastDataText = null;
     loadLocal();
     notify();
   }
@@ -427,9 +482,7 @@
     if (state.mode === 'cloud') return entry;
     state.auditLogs = state.auditLogs || [];
     state.auditLogs.unshift(entry);
-    if (state.auditLogs.length > 300) {
-      state.auditLogs = state.auditLogs.slice(0, 300);
-    }
+    if (state.auditLogs.length > LOCAL_AUDIT_MAX) state.auditLogs = state.auditLogs.slice(0, LOCAL_AUDIT_MAX);
     return entry;
   }
 
@@ -710,7 +763,15 @@
   function absencesForViewer() {
     var user = getCurrentUser();
     if (state.mode !== 'cloud' && user && user.role === 'membro_plus') {
-      return state.absences.map(function (a) { return a.memberId === user.id ? a : limitedAbsence(a); });
+      // (v3.1.0) De cada colega, só as ausências dos períodos em que esteve na enfermaria.
+      return state.absences.filter(function (a) {
+        return a.memberId === user.id || getMemberSectorsInRange(getMemberById(a.memberId), a.startDate, a.endDate).some(function (s) { return userHasSector(user, s); });
+      }).map(function (a) { return a.memberId === user.id ? a : limitedAbsence(a); });
+    }
+    if (state.mode !== 'cloud' && user && user.role === 'consulta') {
+      return state.absences.map(function (a) {
+        return a.memberId === user.id ? a : Object.assign({}, a, { notes: '', decisionNote: '', change: a.change ? Object.assign({}, a.change, { note: '' }) : null });
+      });
     }
     return state.absences;
   }
@@ -729,10 +790,17 @@
     var user = getCurrentUser();
     return user && user.role === 'membro_plus' && m.id !== user.id ? limitedMember(m) : m;
   }
-  // Estado tal como o utilizador o pode ver (para as vistas). Só difere do estado interno para o Membro Plus em Modo Local.
+  // Estado tal como o utilizador o pode ver (para as vistas). Só difere do estado interno para o Membro Plus e o perfil Consulta em Modo Local.
   function getViewState() {
     var user = getCurrentUser();
-    if (state.mode === 'cloud' || !user || user.role !== 'membro_plus') return state;
+    if (state.mode === 'cloud' || !user) return state;
+    if (user.role === 'consulta') {
+      return Object.assign({}, state, {
+        absences: absencesForViewer(),
+        vacationEntitlements: state.vacationEntitlements.map(function (v) { return v.memberId === user.id ? v : Object.assign({}, v, { proposedNote: '', decisionNote: '' }); })
+      });
+    }
+    if (user.role !== 'membro_plus') return state;
     return Object.assign({}, state, {
       members: state.members.map(function (m) { return m.id === user.id ? m : limitedMember(m); }),
       absences: absencesForViewer(),
@@ -938,7 +1006,8 @@
     // Escalas de urgência (v2.23.0), nas áreas escolhidas pelos Administradores (piloto: Área C).
     canViewDuty: function () {
       if (!Permissions.hasAppAccess()) return false;
-      return isAdmin(getCurrentUser()) || inDutyArea(getCurrentUser());
+      // (v3.1.0) Os Coordenadores de todas as áreas consultam as escalas; só alteram as da sua área (canManageDuty).
+      return App.isLeadershipRole(getCurrentUser().role) || inDutyArea(getCurrentUser());
     },
     canSeeAllDuty: function () {
       var user = getCurrentUser();
@@ -1026,8 +1095,110 @@
       return a.id !== rec.id && a.memberId === rec.memberId && a.status !== 'rejeitada' &&
         a.startDate <= rec.endDate && a.endDate >= rec.startDate &&
         (period === 'full' || aPeriod === 'full' || period === aPeriod) &&
-        (a.reason === 'Estágio') === (rec.reason === 'Estágio');
+        (a.reason === 'Estágio') === (rec.reason === 'Estágio') &&
+        !(isSickness(rec.reason) && a.reason === 'Férias');
     }) || null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Baixa durante as férias (v3.1.0)
+  // ---------------------------------------------------------------------------
+  // A baixa regista-se por cima das férias e a app pede a correção: encurtar ou dividir as férias, para devolver os dias.
+  function isSickness(reason) { return (App.CONFIG.SICKNESS_REASONS || []).indexOf(reason) >= 0; }
+
+  // Férias com dias de baixa: [{ vacation, sick, canFix }]. «canFix»: o utilizador pode corrigi-las já.
+  function getSickVacations(memberId) {
+    var user = getCurrentUser();
+    if (!Permissions.hasAppAccess() || user.role === 'membro_plus' && memberId !== user.id) return [];
+    var sick = {};
+    state.absences.forEach(function (a) {
+      if (isSickness(a.reason) && a.status !== 'rejeitada' && !a.isMasked && (!memberId || a.memberId === memberId)) (sick[a.memberId] = sick[a.memberId] || []).push(a);
+    });
+    var out = [];
+    state.absences.forEach(function (v) {
+      if (v.reason !== 'Férias' || v.status === 'rejeitada' || !sick[v.memberId]) return;
+      sick[v.memberId].forEach(function (b) {
+        var samePeriod = (v.period || 'full') === 'full' || (b.period || 'full') === 'full' || v.period === b.period;
+        if (!samePeriod || v.startDate > b.endDate || v.endDate < b.startDate || !Permissions.canViewAbsence(v)) return;
+        out.push({ vacation: v, sick: b, canFix: v.status === 'aprovada' && b.status === 'aprovada' && (b.period || 'full') === 'full' && Permissions.canEditAbsence(v) });
+      });
+    });
+    return out.sort(function (x, y) { return x.vacation.startDate.localeCompare(y.vacation.startDate); });
+  }
+
+  // Férias por corrigir pelo utilizador (a baixa já está aprovada).
+  function getSickVacationsToFix() {
+    return getSickVacations().filter(function (x) { return x.sick.status === 'aprovada' && Permissions.canEditAbsence(x.vacation); });
+  }
+
+  // Como ficam as férias sem os dias da baixa: [{ start, end }] (vazio = nada sobra).
+  function vacationWithoutSick(v, b) {
+    var out = [];
+    if (v.startDate < b.startDate) out.push({ start: v.startDate, end: addDaysISO(b.startDate, -1) });
+    if (v.endDate > b.endDate) out.push({ start: addDaysISO(b.endDate, 1), end: v.endDate });
+    return out;
+  }
+
+  async function correctSickVacation(vacationId, sickId) {
+    var hit = getSickVacations().find(function (x) { return x.vacation.id === vacationId && x.sick.id === sickId; });
+    if (!hit) throw new Error('Estas férias já não precisam desta correção.');
+    if (!hit.canFix) throw new Error('Sem permissão para corrigir estas férias, ou a baixa ainda não está aprovada.');
+    if (state.mode === 'cloud') {
+      await App.Cloud.correctSickVacation(vacationId, sickId);
+      await refreshFromCloud(['absences']);
+      return;
+    }
+    var v = hit.vacation;
+    var parts = vacationWithoutSick(v, hit.sick);
+    if (!parts.length) {
+      Object.assign(v, { status: 'rejeitada', cancelledAt: new Date().toISOString(), decidedAt: new Date().toISOString(), change: null,
+        decisionNote: 'Canceladas: os dias foram substituídos por outra ausência.' });
+    } else {
+      if (parts[1]) state.absences.unshift(Object.assign({}, v, { id: App.uuid(), startDate: parts[1].start, endDate: parts[1].end, change: null }));
+      Object.assign(v, { startDate: parts[0].start, endDate: parts[0].end });
+    }
+    var m = getMemberById(v.memberId);
+    recordAudit('editar', 'ausencia', v.id, m ? m.sector : '', 'Férias corrigidas por causa de uma baixa: ' + (m ? App.formatMemberName(m) : v.memberId));
+    saveLocal();
+    notify();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Descanso após a noite de urgência (v3.1.0)
+  // ---------------------------------------------------------------------------
+  // Quem saiu de uma noite não conta como presente nesse dia, se for útil. Não é uma ausência registada: não gasta dias,
+  // não aparece nas listas de ausências nem entra nas taxas de absentismo.
+  var NIGHT_REST = 'Descanso após a noite';
+  var nightCache = null;
+
+  // Quem fez a noite de «iso». Quem não vê a escala completa recebe da base de dados só as noites da sua enfermaria.
+  function nightWorkersOn(iso) {
+    var month = iso.slice(0, 7);
+    nightCache = nightCache || {};
+    if (!nightCache[month]) {
+      if (state.mode === 'cloud' && !Permissions.canSeeAllDuty()) {
+        nightCache[month] = {};
+        (state.wardNights || []).forEach(function (n) {
+          if (n.date.slice(0, 7) !== month) return;
+          var day = nightCache[month][n.date] = nightCache[month][n.date] || [];
+          if (day.indexOf(n.memberId) < 0) day.push(n.memberId);
+        });
+      } else {
+        nightCache[month] = App.Duty.nightWorkers(month + '-01', D.addDaysISO(D.addDaysISO(month + '-01', 32).slice(0, 7) + '-01', -1));
+      }
+    }
+    return nightCache[month][iso] || [];
+  }
+
+  // Descansos de um dia útil, no formato de uma ausência.
+  function getNightRestOnDay(iso) {
+    if (!D.isWorkingDay(iso, state.settings.customHolidays || [])) return [];
+    var user = getCurrentUser();
+    return nightWorkersOn(D.addDaysISO(iso, -1)).map(function (id) {
+      var anon = user.role === 'membro' && id !== user.id;
+      return { id: 'descanso:' + id + ':' + iso, memberId: id, startDate: iso, endDate: iso, period: 'full', reason: anon ? 'Ausência' : NIGHT_REST,
+        status: 'aprovada', notes: '', isNightRest: true, isAnonymous: anon };
+    });
   }
 
   function overlapMessage(a) {
@@ -2592,6 +2763,13 @@
       if (reasonFilter && !App.Flt.match(reasonFilter, a.reason)) continue;
       list.push(a);
     }
+    getNightRestOnDay(isoDate).forEach(function (r) {
+      if (r.isAnonymous ? !includeAnonymous || (anonAllowedIds && !anonAllowedIds[r.memberId]) : !Permissions.canViewMember(getMemberById(r.memberId))) return;
+      if (reasonFilter && !App.Flt.match(reasonFilter, r.reason)) return;
+      // Já ausente o dia todo: conta a ausência registada.
+      if (list.some(function (a) { return a.memberId === r.memberId && (a.period || 'full') === 'full'; })) return;
+      list.push(r);
+    });
     return list;
   }
 
@@ -3386,7 +3564,8 @@
 
     // Cada dia de cada pessoa conta uma só vez (v2.20.0). Quando há sobreposição, prevalece o registo aprovado e,
     // entre um estágio e outro motivo (férias durante um estágio externo), prevalece o outro motivo.
-    var overlapRank = function (a) { return (a.status === 'aprovada' ? 0 : 2) + (a.reason === 'Estágio' ? 1 : 0); };
+    // Entre uma baixa e as férias ainda por corrigir, prevalece a baixa (v3.1.0).
+    var overlapRank = function (a) { return (a.status === 'aprovada' ? 0 : 10) + (a.reason === 'Estágio' ? 2 : a.reason === 'Férias' ? 1 : 0); };
     var takenDays = {};
     var allAnalyticsAbsences = getAggregateAbsencePool().slice().sort(function (a, b) { return overlapRank(a) - overlapRank(b); });
     for (var i = 0; i < allAnalyticsAbsences.length; i++) {
@@ -3628,12 +3807,13 @@
   function getVisibleAuditLogs() {
     var user = getCurrentUser();
     if (!user) return [];
+    var logs = (state.mode === 'cloud' && state.auditFull) || state.auditLogs || [];
     // v2.13.0: os coordenadores consultam o registo de todas as áreas, como os administradores.
     if (user.role === 'administrador' || user.role === 'coordenador') {
-      return (state.auditLogs || []).slice();
+      return logs.slice();
     }
     if (user.role === 'gestor_sector') {
-      return (state.auditLogs || []).filter(function (entry) {
+      return logs.filter(function (entry) {
         return entry && userHasSector(user, entry.sector) && !App.isLeadershipRole(entry.actorRole);
       });
     }
@@ -3745,8 +3925,7 @@
     if (state.mode === 'cloud') {
       return App.Cloud.getServiceOverview(fromISO, toISO);
     }
-    // Motivos mostrados a administradores e coordenadores (todas as áreas, v2.13.0); baixas e licenças surgem como «Ausência».
-    var shownReasons = ['Férias', 'Folgas', 'Estágio', 'Descanso compensatório', 'Comissão Gratuita - Formação'];
+    // Administradores e coordenadores vêem o motivo real em todas as áreas (v3.1.0).
     var user = getCurrentUser();
     var admin = isAdmin(user);
     return {
@@ -3762,7 +3941,7 @@
       }).map(function (a) {
         var own = admin || user.role === 'coordenador';
         return { memberId: a.memberId, startDate: a.startDate, endDate: a.endDate, period: a.period,
-          reason: own && shownReasons.indexOf(a.reason) >= 0 ? a.reason : 'Ausência' };
+          reason: own ? a.reason : 'Ausência' };
       }),
       rules: (state.coverageRules || []).filter(function (r) {
         return r.minPresent > 0 && !App.isStudentCategory(r.category) &&
@@ -3775,6 +3954,13 @@
   App.Store = {
     init: init,
     getAbsenceRotation: getAbsenceRotation,
+    getSickVacations: getSickVacations,
+    getSickVacationsToFix: getSickVacationsToFix,
+    vacationWithoutSick: vacationWithoutSick,
+    correctSickVacation: correctSickVacation,
+    getNightRestOnDay: getNightRestOnDay,
+    loadFullAudit: loadFullAudit,
+    onSync: function (fn) { syncListeners.push(fn); },
     reconnect: reconnect,
     subscribe: subscribe,
     getState: getViewState,

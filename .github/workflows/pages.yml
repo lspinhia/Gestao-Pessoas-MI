@@ -33,6 +33,17 @@ jobs:
       - name: Run tests
         run: node scripts/test.js
 
+      # v3.1.0: as regras de acesso são ensaiadas numa base de dados verdadeira (o PostgreSQL já vem com o ubuntu-latest).
+      - name: Run database tests
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: ensaio
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -qc "alter user postgres password 'ensaio'"
+          node scripts/test-db.js
+
       - name: Stage static web assets
         run: |
           mkdir -p _site

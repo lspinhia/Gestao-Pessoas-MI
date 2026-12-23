@@ -224,7 +224,8 @@
     var effSector = getEffectiveSectorFilter(ui.filters.sector);
     var interns = getFilteredInterns(Object.assign({}, ui.filters, { sector: effSector }));
     var allRotations = getVisibleRotations();
-    var rows = interns.map(function (m) {
+    var page = App.Pager.slice('internos', interns, JSON.stringify([ui.filters, effSector, ui.listSort]));
+    var rows = page.items.map(function (m) {
       var sMeta = App.getSectorMeta(m.sector);
       var cMeta = App.getCategoryMeta(m.category);
       var myRots = allRotations.filter(function (r) { return r.memberId === m.id; });
@@ -238,9 +239,9 @@
     }).join('');
     return '<div class="card"><div class="card-header"><h3 class="card-title">Internos da Enfermaria (' + interns.length + ')</h3></div>' +
       '<div class="banner banner-info" style="margin-bottom:10px;"><div><strong>Perfil Membro Plus:</strong> vê os nomes, a identificação e os estágios dos internos da sua enfermaria; as avaliações e os restantes dados não estão disponíveis.</div></div>' +
-      '<div class="table-wrap"><table class="data-table"><thead><tr><th>Interno</th><th>Tipologia</th><th>Enfermaria</th><th>Identificação</th><th>Estágios</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="data-table cards"><thead><tr><th>Interno</th><th>Tipologia</th><th>Enfermaria</th><th>Identificação</th><th>Estágios</th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="5" class="empty-state">Sem internos na sua enfermaria.</td></tr>') +
-      '</tbody></table></div></div>';
+      '</tbody></table></div>' + page.html + '</div>';
   }
 
   function renderInternsListTab() {
@@ -280,7 +281,8 @@
       '<option value="ALL"' + App.msSel(ui.filters.status, 'ALL') + '>Todos</option>' +
       '<option value="inactive"' + App.msSel(ui.filters.status, 'inactive') + '>Inativos</option>';
 
-    var rows = interns.map(function (m) {
+    var page = App.Pager.slice('internos', interns, JSON.stringify([ui.filters, effSector, ui.listSort]));
+    var rows = page.items.map(function (m) {
       var sMeta = App.getSectorMeta(m.sector);
       var cMeta = App.getCategoryMeta(m.category);
       var vac = App.Store.getMemberVacationBalance(m.id, year);
@@ -369,7 +371,7 @@
       '    <select class="input-select" multiple data-ms="" id="int-flt-status" aria-label="Filtrar por estado">' + statusOpts + '</select>' +
       '    <button type="button" class="btn btn-ghost btn-sm" id="int-flt-reset">Limpar</button>' +
       '  </div>' +
-      '  <div class="table-wrap"><table class="data-table"><thead><tr>' +
+      '  <div class="table-wrap"><table class="data-table cards"><thead><tr>' +
       renderSortTh('name', 'Interno / Email') +
       renderSortTh('category', 'Tipologia / Início Internato') +
       renderSortTh('sector', 'Sector / Permanência') +
@@ -377,7 +379,7 @@
       renderSortTh('tutor', 'Orientador') +
       '<th>Estágios / Avaliações</th><th class="num">Férias (' + year + ')</th><th>Ações</th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="8" class="empty-state">Sem internos para os critérios selecionados.</td></tr>') +
-      '  </tbody></table></div>' +
+      '  </tbody></table></div>' + page.html +
       '</div>'
     );
   }
@@ -404,7 +406,8 @@
       yearOpts += '<option value="' + y + '"' + App.msSel(ui.rotFilters.year, String(y)) + '>' + y + '</option>';
     }
 
-    var rows = rotations.map(function (r) {
+    var page = App.Pager.slice('estagios', rotations, JSON.stringify(ui.rotFilters));
+    var rows = page.items.map(function (r) {
       var m = App.Store.getMemberById(r.memberId);
       if (!m) return '';
       var rtMeta = App.CONFIG.ROTATION_TYPES[r.rotationType] || App.CONFIG.ROTATION_TYPES.externo;
@@ -443,9 +446,9 @@
       '    <select class="input-select" multiple data-ms="" id="rot-flt-type" aria-label="Filtrar por tipo">' + typeOpts + '</select>' +
       '    <select class="input-select" multiple data-ms="" id="rot-flt-year" aria-label="Filtrar por ano">' + yearOpts + '</select>' +
       '  </div>' +
-      '  <div class="table-wrap"><table class="data-table"><thead><tr><th>Interno</th><th>Sector</th><th>Estágio / Rotação</th><th>Local / Serviço</th><th>Datas</th><th class="num">Dias Úteis</th><th>Tipo / Calendários</th><th>Ações</th></tr></thead><tbody>' +
+      '  <div class="table-wrap"><table class="data-table cards"><thead><tr><th>Interno</th><th>Sector</th><th>Estágio / Rotação</th><th>Local / Serviço</th><th>Datas</th><th class="num">Dias Úteis</th><th>Tipo / Calendários</th><th>Ações</th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="8" class="empty-state">Sem estágios registados para estes filtros.</td></tr>') +
-      '  </tbody></table></div>' +
+      '  </tbody></table></div>' + page.html +
       '</div>'
     );
   }
@@ -522,6 +525,7 @@
     var groupEvalBySector = App.Flt.isAll(effEvalSector) && App.Store.Permissions.getVisibleSectors().length > 1 && evals.length > 0;
     var rows = '';
     var toggleAllEvalBtn = '';
+    var page = { html: '' };
     if (groupEvalBySector) {
       var evalGroups = groupByConfiguredSector(evals, function (ev) {
         var m = App.Store.getMemberById(ev.memberId);
@@ -559,7 +563,8 @@
         return hdr + (isCollapsed ? '' : g.items.map(renderEvalRow).join(''));
       }).join('');
     } else {
-      rows = evals.map(renderEvalRow).join('');
+      page = App.Pager.slice('avaliacoes-internos', evals, JSON.stringify(ui.evalFilters));
+      rows = page.items.map(renderEvalRow).join('');
     }
 
     return (
@@ -580,9 +585,9 @@
       '    <select class="input-select" multiple data-ms="" id="ev-flt-status" aria-label="Filtrar avaliações por estado">' + evStatusOpts + '</select>' +
       toggleAllEvalBtn +
       '  </div>' +
-      '  <div class="table-wrap"><table class="data-table"><thead><tr><th>Interno</th><th>Tipo / Designação</th><th>Ano Internato</th><th>Data</th><th>Júri (até 3)</th><th class="num">Classificação</th><th>Ações</th></tr></thead><tbody>' +
+      '  <div class="table-wrap"><table class="data-table cards"><thead><tr><th>Interno</th><th>Tipo / Designação</th><th>Ano Internato</th><th>Data</th><th>Júri (até 3)</th><th class="num">Classificação</th><th>Ações</th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="7" class="empty-state">Sem avaliações registadas para estes filtros.</td></tr>') +
-      '  </tbody></table></div>' +
+      '  </tbody></table></div>' + page.html +
       '</div>'
     );
   }
@@ -813,25 +818,8 @@
 
     container.querySelectorAll('[data-delete-intern]').forEach(function (btn) {
       btn.addEventListener('click', async function () {
-        var id = btn.getAttribute('data-delete-intern');
-        var member = App.Store.getMemberById(id);
-        if (!member) return;
-        var rotsCount = getVisibleRotations().filter(function (r) { return r.memberId === id; }).length;
-        var msg = 'Tem a certeza que pretende remover "' + App.formatMemberName(member) + '" da equipa e da lista de Internos?' +
-          (rotsCount > 0 ? '\n\nSerão também eliminados ' + rotsCount + ' estágio(s) e ausências associadas.' : '');
-        var confirmed = await App.Modals.openConfirmModal({
-          title: 'Remover interno',
-          message: msg,
-          confirmLabel: 'Remover',
-          danger: true
-        });
-        if (!confirmed) return;
-        try {
-          await App.Store.deleteMember(id);
-          App.UI.toast('Interno removido.', 'info');
-        } catch (err) {
-          App.UI.toast(err.message, 'error');
-        }
+        var member = App.Store.getMemberById(btn.getAttribute('data-delete-intern'));
+        if (member) await App.Modals.removeMember(member);
       });
     });
 

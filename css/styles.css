@@ -3514,3 +3514,33 @@ button.duty-chip:hover, button.duty-chip:focus-visible { border-color: var(--bor
   .th-sticky { overflow: visible !important; max-height: none !important; }
   .th-sticky > table > thead > tr > th { position: static; }
 }
+
+/* Páginas das listas e cartões no telemóvel (v3.1.0; js/lists.js) */
+.pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; padding-top: 12px; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.pager > span:first-child { margin-right: auto; }
+.cards-sort { display: none; }
+.ro-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.mode-info #mode-sync:empty { display: none; }
+.mode-info #mode-sync { display: block; }
+@media screen and (max-width: 640px) {
+  .cards-sort { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; }
+  .cards-sort label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; white-space: nowrap; }
+  .cards-sort select { flex: 1; min-width: 0; }
+  .table-wrap:has(> table.cards) { overflow: visible !important; max-height: none !important; border: 0; background: none; }
+  table.cards, table.cards > tbody { display: block; min-width: 0 !important; }
+  table.cards > thead { display: none; }
+  table.cards > tbody > tr { display: block; margin-bottom: 10px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+  table.cards > tbody > tr > td { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 14px; padding: 6px 0; border-bottom: 1px solid var(--border); text-align: right; white-space: normal !important; overflow-wrap: anywhere; }
+  table.cards > tbody > tr > td:last-child { border-bottom: 0; }
+  table.cards > tbody > tr > td[data-label]::before { content: attr(data-label); flex: 0 0 38%; text-align: left; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+  table.cards > tbody > tr > td[data-label=""]::before { content: none; }
+  table.cards > tbody > tr > td:has(br), table.cards > tbody > tr > td:has(button + button), table.cards > tbody > tr > td:has(ul), table.cards > tbody > tr > td:has(div) { display: block; }
+  table.cards > tbody > tr > td:has(br)::before, table.cards > tbody > tr > td:has(button + button)::before, table.cards > tbody > tr > td:has(ul)::before, table.cards > tbody > tr > td:has(div)::before { display: block; margin-bottom: 2px; }
+  table.cards > tbody > tr > td:has(br), table.cards > tbody > tr > td:has(ul), table.cards > tbody > tr > td:has(div), table.cards > tbody > tr > td:has(button + button) { text-align: left !important; }
+  table.cards > tbody > tr > td .btn { min-height: 36px; }
+  table.cards > tbody > tr > td[colspan] { display: block; text-align: left; }
+  .pager .btn { min-height: 40px; }
+}
+
+/* Campos só de consulta (v3.1.0) */
+.input:disabled, input[type="number"]:disabled, input[type="date"]:disabled, .ro-fieldset select, .ro-fieldset .input { background: rgba(127, 127, 127, .12); color: var(--text-muted); cursor: not-allowed; }

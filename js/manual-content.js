@@ -52,9 +52,9 @@
     head: ['Perfil', 'O que vê', 'O que pode fazer'],
     rows: [
       ['**Administrador**', 'Todo o Serviço.', 'Tudo: pessoas, ausências, aprovações, regras, áreas, enfermarias, feriados, perfis e convites.'],
-      ['**Coordenador de Área**', 'Todo o Serviço: a sua área e, só para consulta, a informação integral das outras áreas.', 'Gere pessoas, colocações, ausências, aprovações, estágios, avaliações e regras de cobertura da sua área; nas outras áreas, apenas consulta.'],
+      ['**Coordenador de Área**', 'Todo o Serviço, em todos os separadores: a sua área e, só para consulta, a informação integral das outras áreas, incluindo as escalas, os pedidos e as definições.', 'Gere pessoas, colocações, ausências, aprovações, estágios, avaliações e regras de cobertura da sua área; nas outras áreas, apenas consulta.'],
       ['**Gestor de Sector**', 'A sua enfermaria (exceto coordenadores).', 'Acrescenta, altera e remove pessoas da enfermaria (perfis Membro Plus, Membro Clássico, Consulta ou Sem Acesso); aprova e gere ausências, estágios e avaliações. Não cria Gestores nem Coordenadores nem transfere pessoas para outra enfermaria; os seus próprios pedidos são decididos pelo Coordenador.'],
-      ['**Membro Plus**', 'Os nomes das pessoas da sua enfermaria (sem detalhes), a identificação e os estágios dos internos e alunos (sem avaliações) e os calendários, com as ausências dos outros e o respetivo motivo, mas sem as observações (exceto as dos Coordenadores e Administradores).', 'Submete os seus pedidos e edita-os enquanto estão pendentes. Não vê o separador Análises.'],
+      ['**Membro Plus**', 'Os nomes das pessoas da sua enfermaria (sem detalhes), a identificação e os estágios dos internos e alunos (sem avaliações) e os calendários, com as ausências dos outros nos períodos em que lá estiveram e o respetivo motivo, mas sem as observações (exceto as dos Coordenadores e Administradores).', 'Submete os seus pedidos e edita-os enquanto estão pendentes. Não vê o separador Análises.'],
       ['**Membro Clássico**', 'Os seus próprios dados e, nos calendários, apenas os números de presenças e ausências da enfermaria, sem nomes.', 'Submete os seus pedidos (perfil por omissão dos novos Internos). Não vê o separador Análises.'],
       ['**Consulta**', 'Calendários, presenças, internos, alunos e análises da sua enfermaria.', 'Apenas leitura.'],
       ['**Sem Acesso**', 'Nada.', 'Não entra na app (perfil por omissão dos Alunos).']
@@ -477,7 +477,7 @@
               { t: 'table', head: ['Perfil', 'O que aparece'], rows: [
                 ['Membro Plus e Membro Clássico', 'Os próximos turnos de urgência (60 dias), as ausências e os pedidos, com o seu estado, e os dias de férias por gozar deste ano e do próximo.'],
                 ['Gestor de Sector', 'O mesmo e ainda: o que há por decidir, quem está ausente hoje na enfermaria e os alertas de cobertura e das escalas dos próximos 14 dias.'],
-                ['Coordenador de Área', 'O mesmo que o Gestor, para toda a área, com os dias de férias por validar.'],
+                ['Coordenador de Área', 'Os presentes e os ausentes de hoje em cada área, os alertas e os ausentes de todo o Serviço e, da sua área, o que há por decidir, com os dias de férias por validar.'],
                 ['Administrador', 'Os presentes e os ausentes de hoje em cada área (passe o cursor ou toque no número para ver os nomes), o que há por decidir, os alertas e a data da última cópia de segurança, além dos quadros pessoais.'],
                 ['Consulta', 'Os alertas e os ausentes de hoje na sua enfermaria.']
               ] },
@@ -495,6 +495,9 @@
             blocks: [
               { t: 'list', items: [
                 '**Botões de área:** [[Todas]], [[Área A]] a [[Área D]] e [[Coordenação/Direção]] filtram Calendários, Ausências, Equipa, Internos, Alunos, Aprovações e Análises. [[Por enfermaria]] desdobra a área escolhida nas suas enfermarias.',
+                '**Listas longas:** as listas de ausências, pessoas, estágios e avaliações dividem-se em páginas de 50; as exportações incluem sempre todas as linhas. No telemóvel, cada linha aparece como um cartão e a ordem escolhe-se em [[Ordenar por]].',
+                '**Hora da atualização:** no fundo da barra lateral vê a hora a que os dados foram lidos pela última vez. A app relê-os a cada alteração feita por outra pessoa e sempre que volta a abri-la ou o computador acorda.',
+                '**Janelas com dados por gravar:** se clicar fora da janela, no ✕ ou em Escape, a app pergunta antes de perder o que escreveu.',
                 '**Filtros de seleção múltipla:** nas listas de categorias, pessoas, razões, sectores e estados pode escolher uma ou várias opções.',
                 '**Limpar:** [[Remover filtros]] repõe tudo; cada filtro ativo aparece como etiqueta que se retira individualmente.',
                 '**Memória:** a vista, o agrupamento, os grupos recolhidos e os filtros de área ficam memorizados neste dispositivo.',
@@ -536,10 +539,10 @@
               { t: 'table', head: ['Razão', 'Desconta nas férias?', 'Notas'], rows: [
                 ['Férias', 'Sim', 'Gasta os dias de férias do ano e os que transitaram de anos anteriores.'],
                 ['Folgas', 'Não', ''],
-                ['Baixa/Atestado', 'Não', 'Entra no indicador de absentismo; na vista Serviço surge apenas como «Ausência».'],
+                ['Baixa/Atestado', 'Não', 'Entra no indicador de absentismo. Pode registar-se por cima de férias já marcadas.'],
                 ['Descanso compensatório', 'Não', ''],
                 ['Estágio', 'Não', 'Criado automaticamente pelos estágios externos dos Internos.'],
-                ['Licença', 'Não', 'Na vista Serviço surge apenas como «Ausência».'],
+                ['Licença', 'Não', 'Não desconta nos dias de férias.'],
                 ['Comissão Gratuita - Formação', 'Não', 'Para formação em comissão gratuita de serviço. Precisa de aprovação como as outras e avisa se coincidir com um turno das escalas de urgência.'],
                 ['Outro', 'Não', 'Use as Observações para precisar.']
               ] },
@@ -557,7 +560,8 @@
               ] },
               { t: 'list', items: [
                 '**Editar e cancelar:** os membros editam ou cancelam os seus pedidos enquanto estão pendentes, em [[Aprovações]] › [[Os Meus Pedidos de Ausência]]. Se um membro alterar um pedido, este volta a Pendente. Quando um Gestor ou Coordenador corrige uma ausência já decidida, a decisão mantém-se.',
-                '**Ausências sobrepostas:** a app não aceita duas ausências da mesma pessoa nos mesmos dias (ou no mesmo meio dia). A exceção são os estágios, que podem coincidir com outra ausência, como férias gozadas durante um estágio externo; cada dia conta sempre uma só vez.',
+                '**Ausências sobrepostas:** a app não aceita duas ausências da mesma pessoa nos mesmos dias (ou no mesmo meio dia). A exceção são os estágios, que podem coincidir com outra ausência, como férias gozadas durante um estágio externo, e a baixa durante as férias; cada dia conta sempre uma só vez.',
+                '**Baixa durante as férias:** registe a baixa nas datas certas. A app assinala as férias com «Férias por corrigir», no Início, nas listas e em [[Aprovações]], até serem corrigidas. Quem aprova carrega em [[Corrigir férias]]: a app encurta, divide ou cancela as férias e devolve os dias ao saldo. Até lá, nesses dias conta a baixa.',
                 '**Saldo de férias:** em [[Os Meus Pedidos de Ausência]] vê os dias do ano, os gozados e os disponíveis. Ver [[Férias por ano]], no capítulo das Aprovações.',
                 '**Permanência temporária:** quem tem datas de permanência só conta nos mapas e na cobertura durante esse período.'
               ] },
@@ -638,7 +642,7 @@
                 ['[[Ausências Gerais]]', 'Todos os registos, exceto os estágios.'],
                 ['[[Estágios]]', 'Só os estágios externos, que contam como ausência, com o nome do estágio e o local. Os estágios internos ficam em [[Pessoas]] › [[Internos]] › [[Estágios & Rotações]], onde ambos se criam e alteram.']
               ] },
-              { t: 'note', x: 'Cada perfil vê as ausências que já podia consultar. O Membro Clássico vê apenas as suas. O Membro Plus vê também as dos colegas da sua enfermaria, exceto Coordenadores e Administradores, com o motivo mas sem as observações.' }
+              { t: 'note', x: 'Cada perfil vê as ausências que já podia consultar. O Membro Clássico vê apenas as suas. O Membro Plus vê também as dos colegas da sua enfermaria, exceto Coordenadores e Administradores, só dos períodos em que estiveram na enfermaria, com o motivo mas sem as observações. O perfil Consulta também não vê as observações.' }
             ]
           },
           {
@@ -665,7 +669,8 @@
             blocks: [
               { t: 'fig', src: 'servico.jpg', cap: 'Serviço › Visão Geral: um cartão por área.' },
               { t: 'p', x: 'Escolha o intervalo (De/Até, ou [[Hoje]], [[Próximos 7 dias]], [[Próximos 30 dias]]). Cada cartão mostra a área, o número de pessoas, os ausentes no primeiro dia e a tabela das ausências aprovadas (as primeiras cinco; [[Mostrar todas]] abre as restantes). O cartão **Direção e Coordenações** surge primeiro, para quem lhe tem acesso.' },
-              { t: 'note', x: '**Privacidade:** a vista mostra apenas ausências aprovadas. Baixas e licenças surgem sempre como «Ausência»; o detalhe de cada ausência está nos Calendários.' }
+              { t: 'note', x: '**Privacidade:** a vista mostra apenas ausências aprovadas. O motivo é o verdadeiro, incluindo baixas e licenças; as observações não aparecem.' },
+              { t: 'p', x: '**Descanso após a noite:** quem fez uma noite de urgência não conta como presente no dia seguinte, se for dia útil. Surge como «Descanso após a noite» nos calendários, no Serviço e na cobertura. Não é uma ausência registada: não gasta dias de férias nem entra no absentismo.' }
             ]
           },
           {
@@ -694,7 +699,7 @@
               ] },
               { t: 'p', x: '**Alterações e Dias de Férias por Decidir** junta os pedidos para cancelar ou alterar ausências já aprovadas ([[Aceitar]] ou [[Recusar]]) e os dias de férias preenchidos pelas próprias pessoas ([[Validar]] ou [[Recusar]]). Os Gestores de Sector decidem as alterações da sua enfermaria; os dias de férias só são validados por Administradores e pelo Coordenador da área.' },
               { t: 'p', x: '**Decisões Recentes** lista o que foi decidido, por quem e quando.' },
-              { t: 'p', x: '**Avisos por e-mail:** se os Administradores ligarem as notificações, quem pode aprovar (Administradores, Coordenador da área e Gestor da enfermaria) recebe um e-mail a cada pedido novo, e quem pediu recebe outro quando o pedido é aprovado ou recusado. O mesmo se passa com os pedidos de cancelamento ou alteração de ausências aprovadas e com os dias de férias por validar (estes só vão para Administradores e Coordenadores). Tudo aparece também na app, no número da barra lateral e nos Avisos Próximos.' }
+              { t: 'p', x: '**Avisos por e-mail:** se os Administradores ligarem as notificações, quem pode aprovar (Administradores, Coordenador da área e Gestor da enfermaria) recebe um e-mail a cada pedido novo, e quem pediu recebe outro quando o pedido é aprovado ou recusado. O mesmo se passa com os pedidos de cancelamento ou alteração de ausências aprovadas e com os dias de férias por validar (estes só vão para Administradores e Coordenadores). Os e-mails indicam apenas a pessoa e as datas: o motivo e as notas consultam-se na app. Tudo aparece também na app, no número da barra lateral e nos Avisos Próximos.' }
             ]
           },
           {
@@ -720,7 +725,7 @@
           {
             id: 'd-ap-auditoria', title: 'Registo de auditoria', aud: 'gestao',
             blocks: [
-              { t: 'p', x: 'Todas as criações, edições, remoções e decisões ficam no **Registo de Auditoria**, com data, autor, descrição e, em cada campo alterado, o valor anterior e o novo. O registo é escrito pela própria base de dados e ninguém o pode alterar a partir da app. Os Coordenadores consultam o registo de todas as áreas, incluindo as alterações feitas pelos Administradores. Exportável para CSV. Os Administradores podem apagar as entradas com mais de 24 meses em [[Definições & Cloud]] › [[Cloud e Cópias de Segurança]] (a própria limpeza fica registada).' }
+              { t: 'p', x: 'Todas as criações, edições, remoções e decisões ficam no **Registo de Auditoria**, com data, autor, descrição e, em cada campo alterado, o valor anterior e o novo. O registo é escrito pela própria base de dados e ninguém o pode alterar a partir da app. Os Coordenadores consultam o registo de todas as áreas, incluindo as alterações feitas pelos Administradores. A app mostra as 200 entradas mais recentes, em páginas de 30; [[Mostrar todas]] lê o registo completo e o CSV inclui sempre tudo. Os Administradores podem apagar as entradas com mais de 24 meses em [[Definições & Cloud]] › [[Cloud e Cópias de Segurança]] (a própria limpeza fica registada).' }
             ]
           }
         ]
@@ -826,7 +831,9 @@
             blocks: [
               { t: 'p', x: 'Os avisos nunca impedem de gravar. Surgem a vermelho, com ⚠, na escala, na lista do topo, na importação, nas trocas, ao registar uma ausência e nos **Avisos Próximos** dos Calendários.' },
               { t: 'list', items: [
-                '**Ausência:** pessoa escalada num dia em que está de férias, de baixa ou de licença.',
+                '**Ausência:** pessoa escalada num dia em que está de férias, de baixa, de licença, de folga, em descanso compensatório, em comissão gratuita ou em estágio externo.',
+                '**Noite na véspera de férias:** a noite termina às 8h do primeiro dia de férias.',
+                '**Noite seguida de turno de dia:** a pessoa sai às 8h e volta a entrar no mesmo dia.',
                 '**Noites em dias seguidos,** juntando a Urgência Interna e a Externa.',
                 '**Dois turnos ao mesmo tempo:** em duas escalas da Urgência Interna, ou numa delas e na Externa.'
               ] },
@@ -865,7 +872,7 @@
                 '**Acesso:** perfil e plafond anual de férias (em dias úteis). São os dias habituais; os de cada ano definem-se em [[Aprovações]] › [[Férias por Ano]].',
                 '**Permanência:** datas de início e fim, só para colocações temporárias.',
                 '**Equipas da Urgência Externa** (áreas com escalas): uma ou mais equipas, com data de início e de fim (ver [[Escalas]]).',
-                '**Estado:** Membro ativo ou inativo (os inativos deixam de contar, mas o histórico mantém-se).'
+                '**Estado:** Membro ativo ou inativo (os inativos deixam de contar, mas o histórico mantém-se). Ao carregar em [[Remover]], na Equipa, nos Internos ou nos Alunos, a app propõe desativar em vez de eliminar.'
               ] },
               { t: 'note', x: 'Os Coordenadores só colocam pessoas em enfermarias da sua área e não atribuem o perfil de Administrador. Ninguém altera o seu próprio perfil.' }
             ]
@@ -1017,7 +1024,7 @@
       // ---------------------------------------------------------------- 12
       {
         id: 'd-definicoes', n: '12', part: 'Gestão', title: 'Definições & Cloud', aud: 'gestao',
-        lead: 'Cinco sub-separadores, e um sexto só para Administradores (Verificação de Colocações). Os Administradores configuram as regras gerais; cada Coordenador, as regras de cobertura da sua área.',
+        lead: 'Seis sub-separadores para Administradores e Coordenadores. Os Administradores configuram as regras gerais, que os Coordenadores só consultam; cada Coordenador altera as regras de cobertura da sua área.',
         sections: [
           {
             id: 'd-def-cobertura', title: 'Regras de Cobertura',
@@ -1084,13 +1091,14 @@
             blocks: [
               { t: 'list', items: [
                 '**Administradores:** inicialmente o Diretor do Serviço e o responsável pela app; só um Administrador atribui o perfil de Administrador.',
-                '**Direção e Coordenações:** a informação destes grupos só é visível a quem lhes pertence (para consulta). Cada Coordenador edita apenas a sua área, salvo se for também Administrador.',
-                '**Outras áreas:** os Coordenadores consultam a informação integral de todas as áreas (fichas, colocações, ausências com o motivo, estágios, avaliações, regras de cobertura e auditoria), mas só alteram a sua.',
+                '**Direção e Coordenações:** a informação destes grupos só é visível a quem lhes pertence e aos Coordenadores (para consulta). Cada Coordenador edita apenas a sua área, salvo se for também Administrador.',
+                '**Outras áreas:** os Coordenadores consultam a informação integral de todas as áreas (fichas, colocações, ausências com o motivo e as observações, pedidos, estágios, avaliações, escalas de urgência, definições e auditoria), mas só alteram a sua.',
                 '**Gestor de Sector:** acrescenta, altera e remove as pessoas da sua enfermaria (membros, internos e alunos) com os perfis Membro Plus, Membro Clássico, Consulta ou Sem Acesso. Não cria Gestores nem Coordenadores e só coloca pessoas na sua enfermaria; as transferências para outras enfermarias continuam a cargo do Coordenador.',
-                '**Membro Plus:** vê apenas os nomes das pessoas da sua enfermaria; nos Internos e Alunos vê também a identificação e os estágios, mas não as avaliações. Nos calendários e nas listas de ausências, as dos outros aparecem com o motivo, mas sem as observações; as dos Coordenadores e Administradores não aparecem.',
+                '**Membro Plus:** vê apenas os nomes das pessoas da sua enfermaria; nos Internos e Alunos vê também a identificação e os estágios, mas não as avaliações. Nos calendários e nas listas de ausências, as dos outros aparecem com o motivo, mas sem as observações, e só dos períodos em que cada pessoa esteve na enfermaria; as dos Coordenadores e Administradores não aparecem.',
+                '**Consulta:** vê, sem alterar, as pessoas e as ausências da sua enfermaria, com o motivo mas sem as observações.',
                 '**Membro Clássico:** vê apenas os seus próprios dados; nos calendários, das outras pessoas vê só os números de presenças e ausências, sem nomes.',
                 '**Separador Análises:** não está disponível para os perfis Membro Plus e Membro Clássico.',
-                '**Escalas (áreas com escalas):** os Administradores e os Coordenadores importam e alteram a Urgência Interna e registam trocas e turnos extra; os Gestores de Sector veem a escala completa e definem as equipas da Urgência Externa das pessoas da sua enfermaria; as restantes pessoas veem os seus próprios turnos; o perfil Consulta vê os da sua enfermaria.',
+                '**Escalas (áreas com escalas):** todos os Coordenadores veem a escala completa; os Administradores e os Coordenadores das áreas com escalas importam e alteram a Urgência Interna e registam trocas e turnos extra; os Gestores de Sector veem a escala completa e definem as equipas da Urgência Externa das pessoas da sua enfermaria; as restantes pessoas veem os seus próprios turnos; o perfil Consulta vê os da sua enfermaria.',
                 '**Âmbitos adicionais:** atribuídos por um Administrador (ver capítulo 10).'
               ] }
             ]
@@ -1108,8 +1116,9 @@
               { t: 'list', items: [
                 '**Dados tratados:** identificação e contacto profissional, enquadramento (área, enfermaria, histórico de colocações, categoria, especialidade, perfil, permanência), ausências e férias, estágios, avaliações formativas, escalas de urgência (turnos, trocas e equipas) e registo de alterações.',
                 '**Onde ficam:** numa base de dados (Supabase/PostgreSQL) com ligação cifrada, reservada a utilizadores autenticados do Serviço. O código da app não contém dados da equipa.',
+                '**Serviços da Google:** os e-mails da app são enviados por uma conta Gmail, com o nome e as datas, nunca com o motivo nem as notas. As escalas da Urgência Interna podem ser lidas de folhas do Google partilhadas por ligação; quem tiver a ligação pode abrir a folha.',
                 '**Quem acede:** cada pessoa acede apenas ao que o seu perfil permite, regra aplicada na base de dados (Row-Level Security).',
-                '**Conservação:** enquanto a pessoa integrar o Serviço ou durante o período necessário ao registo formativo.',
+                '**Conservação:** sem limite de tempo, para manter o histórico do Serviço. Nada é apagado automaticamente; os Administradores e o Coordenador da área podem eliminar registos a pedido do titular.',
                 '**Direitos:** acesso, retificação ou eliminação, a pedir ao Coordenador da área ou à Direção do Serviço; para questões de proteção de dados, o Encarregado de Proteção de Dados (EPD/DPO) da ULS Santa Maria.'
               ] },
               { t: 'tip', x: 'O texto completo da informação de privacidade está em [[Acerca]] › [[Resumo & Sobre]].' }

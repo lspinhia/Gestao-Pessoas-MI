@@ -194,7 +194,7 @@
         '  </div>' +
         '  <div class="card">' +
         '    <div class="card-header"><h3 class="card-title">Os Meus Pedidos de Ausência</h3><button type="button" class="btn btn-primary btn-sm" id="btn-member-new-abs">Novo Pedido</button></div>' +
-        '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Datas</th><th>Razão</th><th>Período</th><th class="num">Dias Úteis</th><th>Estado</th><th>Notas / Decisão</th><th>Ação</th></tr></thead><tbody>' +
+        '    <div class="table-wrap"><table class="data-table cards"><thead><tr><th>Datas</th><th>Razão</th><th>Período</th><th class="num">Dias Úteis</th><th>Estado</th><th>Notas / Decisão</th><th>Ação</th></tr></thead><tbody>' +
         (rows || '<tr><td colspan="7" class="empty-state">Ainda não submeteu pedidos de ausência.</td></tr>') +
         '    </tbody></table></div>' +
         '  </div>' +
@@ -275,12 +275,28 @@
       );
     }).join('');
 
+    // (v3.1.0) O Coordenador vê também os pedidos das outras áreas; quem os decide são os respetivos responsáveis.
+    var othersRows = user.role !== 'coordenador' ? '' : state.absences.filter(function (a) {
+      return (a.status === 'pendente' || a.change) && App.Store.Permissions.canViewAbsence(a) && !App.Store.Permissions.canApproveAbsence(a) &&
+        !App.Store.Permissions.canDecideChange(a) && approvalMemberAllowed(a.memberId);
+    }).sort(function (a, b) { return a.startDate.localeCompare(b.startDate); }).map(function (a) {
+      var m = App.Store.getMemberById(a.memberId);
+      return m ? '<tr><td>' + App.renderMemberLink(m) + '</td><td>' + App.escapeHtml(m.sector) + '</td><td>' + D.formatDatePT(a.startDate) + ' a ' + D.formatDatePT(a.endDate) + '</td><td>' + App.escapeHtml(a.reason) + '</td><td>' +
+        App.escapeHtml(a.change ? App.Vacations.changeText(a) : 'Por aprovar') + '</td><td><button type="button" class="btn btn-secondary btn-xs" data-open-absence="' + App.escapeHtml(a.id) + '">Ver</button></td></tr>' : '';
+    }).join('');
+    var othersHtml = othersRows ? '<div class="card"><div class="card-header"><h3 class="card-title">Pedidos de Outras Áreas (só consulta)</h3></div><div class="table-wrap"><table class="data-table cards"><thead><tr><th>Pessoa</th><th>Sector</th><th>Datas</th><th>Razão</th><th>Pedido</th><th>Ação</th></tr></thead><tbody>' + othersRows + '</tbody></table></div></div>' : '';
+
     var auditSectionHtml = '';
     if (user.role === 'administrador' || user.role === 'coordenador' || user.role === 'gestor_sector') {
-      var auditLogs = (App.Store.getVisibleAuditLogs ? App.Store.getVisibleAuditLogs() : []).filter(function (entry) {
+      var auditAll = App.Store.getVisibleAuditLogs().filter(function (entry) {
         return !App.AreaFilter.isActive(approvalsAreaFilter) || App.AreaFilter.allows(approvalsAreaFilter, entry.sector);
-      }).slice(0, 30);
-      var auditRows = auditLogs.map(function (entry) {
+      });
+      // Na Cloud começa-se pelas 200 entradas mais recentes; as restantes lêem-se a pedido (v3.1.0).
+      var loaded = App.Store.getVisibleAuditLogs().length;
+      var auditMissing = state.mode === 'cloud' && !state.auditFull && state.auditTotal > loaded;
+      var auditPage = App.Pager.slice('auditoria', auditAll, JSON.stringify(approvalsAreaFilter), 30, auditMissing
+        ? { total: auditAll.length + ' já lidas', button: '<button type="button" class="btn btn-secondary btn-sm" id="audit-load-all">Mostrar todas (' + state.auditTotal + ')</button>' } : null);
+      var auditRows = auditPage.items.map(function (entry) {
         var dt = auditTime(entry);
         var actionLabels = { criar: 'Criar', editar: 'Editar', eliminar: 'Eliminar', aprovar: 'Aprovar', rejeitar: 'Rejeitar', repor: 'Repor cópia', cancelar: 'Cancelar', importar: 'Importar', 'delete': 'Limpar' };
         var actionCls = entry.action === 'aprovar'
@@ -302,10 +318,10 @@
         '      <h3 class="card-title">Registo de Auditoria (Últimas Alterações &amp; Decisões)</h3>' +
         '      <button type="button" class="btn btn-secondary btn-sm no-print" id="audit-export-csv">Exportar CSV</button>' +
         '    </div>' +
-        '    <p class="help-text" style="margin:0 0 10px;">Mostram-se as 30 alterações mais recentes. O CSV inclui todas as que a app carregou (' + (state.mode === 'cloud' ? 'na Cloud, as últimas 200 do seu âmbito' : 'neste dispositivo, até 300') + ').</p>' +
-        '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Data / Hora</th><th>Utilizador</th><th>Ação</th><th>Sector</th><th>Detalhe</th></tr></thead><tbody>' +
+        '    <p class="help-text" style="margin:0 0 10px;">Da mais recente para a mais antiga. O CSV inclui todas as entradas que pode consultar.</p>' +
+        '    <div class="table-wrap"><table class="data-table cards"><thead><tr><th>Data / Hora</th><th>Utilizador</th><th>Ação</th><th>Sector</th><th>Detalhe</th></tr></thead><tbody>' +
         (auditRows || '<tr><td colspan="5" class="empty-state">Sem alterações registadas até ao momento.</td></tr>') +
-        '    </tbody></table></div>' +
+        '    </tbody></table></div>' + auditPage.html +
         '  </div>'
       );
     }
@@ -317,9 +333,10 @@
       '  <div class="card-header" style="margin-bottom:0;"><h3 class="card-title">Pedidos Pendentes para Aprovação (' + pending.length + ')</h3></div>' +
       (pendingCards || '<div class="banner banner-success"><div>Não existem pedidos pendentes no seu âmbito de aprovação.</div></div>') +
       App.Vacations.renderPending(approvalMemberAllowed) +
+      othersHtml +
       App.Vacations.renderYearTable(approvalMemberAllowed) +
       '  <div class="card"><div class="card-header"><h3 class="card-title">Decisões Recentes</h3></div>' +
-      '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Pessoa</th><th>Sector</th><th>Datas</th><th>Razão</th><th>Estado</th><th>Nota</th></tr></thead><tbody>' +
+      '    <div class="table-wrap"><table class="data-table cards"><thead><tr><th>Pessoa</th><th>Sector</th><th>Datas</th><th>Razão</th><th>Estado</th><th>Nota</th></tr></thead><tbody>' +
       (recentDecided || '<tr><td colspan="6" class="empty-state">Sem histórico recente.</td></tr>') +
       '    </tbody></table></div>' +
       '  </div>' +
@@ -331,7 +348,8 @@
   // (v2.14.0) Membro Plus: só os nomes das pessoas do seu sector (sem contactos, identificação, perfil nem férias).
   function renderLimitedTeam(user) {
     var members = sortTeamMembers(getFilteredTeamMembers(Object.assign({}, teamFilters, { kind: 'team', category: 'ALL', role: 'ALL', specialty: 'ALL' })));
-    var rows = members.map(function (m) {
+    var page = App.Pager.slice('equipa', members, JSON.stringify([teamFilters, teamSort]));
+    var rows = page.items.map(function (m) {
       var sMeta = App.getSectorMeta(m.sector);
       var cMeta = App.getCategoryMeta(m.category);
       var self = m.id === user.id;
@@ -349,9 +367,9 @@
       '    <div class="filters-row no-print" style="margin-bottom:12px;">' +
       '      <input type="search" class="input" id="team-search" placeholder="Pesquisar nome" aria-label="Pesquisar pessoa" value="' + App.escapeHtml(teamFilters.search || '') + '" style="min-width:260px;">' +
       '    </div>' +
-      '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Nome</th><th>Enfermaria</th><th>Categoria</th></tr></thead><tbody>' +
+      '    <div class="table-wrap"><table class="data-table cards"><thead><tr><th>Nome</th><th>Enfermaria</th><th>Categoria</th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="3" class="empty-state">Sem pessoas para mostrar.</td></tr>') +
-      '    </tbody></table></div>' +
+      '    </tbody></table></div>' + page.html +
       '  </div>' +
       '</div>'
     );
@@ -438,7 +456,8 @@
       '<option value="active"' + App.msSel(teamFilters.status, 'active') + '>Ativos</option>' +
       '<option value="inactive"' + App.msSel(teamFilters.status, 'inactive') + '>Inativos</option>';
 
-    var rows = members.map(function (m) {
+    var page = App.Pager.slice('equipa', members, JSON.stringify([teamFilters, teamSort]));
+    var rows = page.items.map(function (m) {
       var vac = App.Store.getMemberVacationBalance(m.id, year);
       var roleMeta = App.CONFIG.ROLES[m.role] || App.CONFIG.ROLES.membro;
       var roleCls = roleMeta.badgeClass || 'badge-role';
@@ -519,7 +538,7 @@
       '      <select class="input-select" multiple data-ms="" id="team-status-flt" aria-label="Filtrar por estado">' + statusOpts + '</select>' +
       '      <button type="button" class="btn btn-ghost btn-sm" id="team-flt-reset">Limpar</button>' +
       '    </div>' +
-      '    <div class="table-wrap"><table class="data-table"><thead><tr>' +
+      '    <div class="table-wrap"><table class="data-table cards"><thead><tr>' +
       teamTh('name', 'Nome / Email', '') +
       teamTh('sector', 'Enfermaria', 'Enfermaria actual (e respectiva área). O histórico de colocações está na ficha de cada pessoa.') +
       teamTh('category', 'Categoria', 'Categoria profissional utilizada nos mapas de cobertura mínima.') +
@@ -532,16 +551,22 @@
       (canManage ? '<th>Ações</th>' : '') +
       '</tr></thead><tbody>' +
       (rows || '<tr><td colspan="' + (canManage ? 10 : 9) + '" class="empty-state">Sem membros para os filtros selecionados.</td></tr>') +
-      '    </tbody></table></div>' +
+      '    </tbody></table></div>' + page.html +
       '  </div>' +
       '</div>'
     );
   }
 
-  // Cartão «Áreas e Enfermarias» (Administradores com sessão na Cloud)
+  // (v3.1.0) Os Coordenadores consultam as definições do Serviço; só os Administradores as alteram.
+  function readOnly(html) {
+    return App.Store.Permissions.isAdmin() || !html ? html
+      : '<div class="banner banner-info"><div>Só para consulta: estas definições são alteradas pelos Administradores.</div></div><fieldset disabled class="ro-fieldset">' + html + '</fieldset>';
+  }
+
+  // Cartão «Áreas e Enfermarias» (sessão na Cloud; Coordenadores só consultam)
   function orgCardHtml() {
     var state = App.Store.getState();
-    if (!App.Store.Permissions.canManageSettings()) return '';
+    if (!App.Store.Permissions.canViewServiceOverview()) return '';
     if (state.mode !== 'cloud') {
       return '  <div class="card"><div class="card-header"><h3 class="card-title">Áreas e Enfermarias</h3></div>' +
         '<p style="margin:0;color:var(--text-muted);font-size:13px;">Para criar ou alterar áreas e enfermarias, inicie sessão na Cloud com um perfil de Administrador.</p></div>';
@@ -889,7 +914,7 @@
       );
     }).join('');
 
-    var orgHtml = orgCardHtml();
+    var orgHtml = readOnly(orgCardHtml());
     var checkHtml = placementCheckHtml();
     var tabs = [
       { id: 'aparencia', label: 'Aparência' },
@@ -941,7 +966,7 @@
       dirRuleHtml +
       '  </div>' +
       '</section>' +
-      (orgHtml ? pane('organizacao') + orgHtml + dutySettingsHtml() + '</section>' : '') +
+      (orgHtml ? pane('organizacao') + orgHtml + readOnly(dutySettingsHtml()) + '</section>' : '') +
       (checkHtml ? pane('verificacao') + checkHtml + '</section>' : '') +
 
       pane('dados') +
@@ -955,7 +980,7 @@
       '    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">' +
       '      <button type="button" class="btn btn-primary btn-sm" id="btn-save-cloud">Guardar Configuração Supabase</button>' +
       (App.Cloud.isConfigured() && !isCloud ? '<button type="button" class="btn btn-secondary btn-sm" id="btn-open-login">Entrar / Criar Conta</button>' : '') +
-      (isCloud ? '<button type="button" class="btn btn-secondary btn-sm" id="btn-push-local" data-tooltip="Copia membros, ausências e regras guardados localmente neste dispositivo para a base de dados Cloud.">Enviar Dados Locais para Cloud</button>' : '') +
+      (isCloud && App.Store.Permissions.isAdmin() ? '<button type="button" class="btn btn-secondary btn-sm" id="btn-push-local" data-tooltip="Copia membros, ausências e regras guardados localmente neste dispositivo para a base de dados Cloud.">Enviar Dados Locais para Cloud</button>' : '') +
       (isCloud ? '<button type="button" class="btn btn-danger btn-sm" id="btn-cloud-logout">Terminar Sessão Cloud</button>' : '') +
       '    </div>' +
       '  </div>' +
@@ -975,7 +1000,7 @@
       otherYearsHtml +
       '      <div class="table-wrap" style="max-height:280px;overflow-y:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Feriado</th><th>Tipo</th><th>Ação</th></tr></thead><tbody>' + holidayRowsHtml + '</tbody></table></div>' +
       '    </div>' +
-      vacationSettingsHtml() +
+      readOnly(vacationSettingsHtml()) +
       '</section>' +
       pane('dados') +
       '    <div class="card">' +
@@ -989,7 +1014,7 @@
       (!isCloud ? '<button type="button" class="btn btn-danger btn-sm" id="btn-clear-local" data-tooltip="Apaga todos os dados locais guardados neste dispositivo, reiniciando a aplicação vazia.">Limpar Dados Locais</button>' : '') +
       '      </div>' +
       '    </div>' +
-      securitySettingsHtml(canEdit) +
+      readOnly(securitySettingsHtml(canEdit)) +
       '</section>' +
       '</div>'
     );
@@ -1018,11 +1043,11 @@
     App.UI.toast('Cópia reposta: ' + res.members + ' pessoas e ' + res.absences + ' ausências.', 'success', 9000);
   }
 
-  // Verificação de colocações (só Administradores): incoerências entre o histórico e a enfermaria actual.
+  // Verificação de colocações (Administradores; os Coordenadores vêem todas e corrigem as da sua área): incoerências entre o histórico e a enfermaria actual.
   var lastCheckCount = 0;
   function placementCheckHtml() {
     lastCheckCount = 0;
-    if (!App.PlacementCheck || !App.Store.Permissions.isAdmin()) return '';
+    if (!App.PlacementCheck || !App.Store.Permissions.canViewServiceOverview()) return '';
     var issues = App.PlacementCheck.run();
     lastCheckCount = issues.length;
     var T = App.PlacementCheck.TYPES;
@@ -1040,7 +1065,8 @@
         var m = it.member;
         var ids = 'data-pc-a="' + App.escapeHtml(it.assignmentId || '') + '" data-pc-p="' + App.escapeHtml(it.prevId || '') + '"';
         var actions = '';
-        if (it.fix === 'confirmar') {
+        if (!App.Store.Permissions.canManageAssignments(m)) actions = '';
+        else if (it.fix === 'confirmar') {
           actions += '<button type="button" class="btn btn-secondary btn-xs" data-pc-fix="confirmar" ' + ids + ' data-tooltip="Foi uma mudança real: fica registada como confirmada.">Foi mudança</button>' +
             '<button type="button" class="btn btn-secondary btn-xs" data-pc-fix="corrigir" ' + ids + ' data-tooltip="A pessoa esteve sempre na nova enfermaria: o período anterior passa para a nova enfermaria.">Foi correção</button>';
         } else if (it.fix === 'fechar-intervalo') {
@@ -1054,7 +1080,7 @@
       }).join('');
       return '<h4 class="rules-subtitle"><span class="badge ' + (meta.level === 'error' ? 'badge-status-rejeitada' : 'badge-status-pendente') + '">' + groups[type].length + '</span> ' +
         App.escapeHtml(meta.label) + '</h4><p style="margin:0 0 6px;color:var(--text-muted);font-size:12.5px;">' + App.escapeHtml(meta.help) + '</p>' +
-        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Pessoa</th><th>Situação</th><th>Ação</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+        '<div class="table-wrap"><table class="data-table cards"><thead><tr><th>Pessoa</th><th>Situação</th><th>Ação</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
     }).join('');
     return '<div class="card" id="placement-check"><div class="card-header"><h3 class="card-title">Verificação de Colocações</h3><span class="badge badge-status-pendente">' +
       issues.length + ' a rever</span></div>' + intro + body + '</div>';
@@ -1105,7 +1131,7 @@
 
   // Férias que passam de um ano para o seguinte (só Administradores; v2.22.0).
   function vacationSettingsHtml() {
-    if (!App.Store.Permissions.isAdmin()) return '';
+    if (!App.Store.Permissions.canViewServiceOverview()) return '';
     var v = App.Store.getVacationSettings();
     var limit = v.limit ? v.limit.split('-') : ['04', '30'];
     return '<div class="card" id="vacation-settings"><div class="card-header"><h3 class="card-title">Férias que Transitam de Ano</h3></div>' +
@@ -1119,10 +1145,10 @@
 
   // Áreas com o separador «Escalas» (só Administradores; v2.23.0).
   function dutySettingsHtml() {
-    if (!App.Store.Permissions.isAdmin()) return '';
+    if (!App.Store.Permissions.canViewServiceOverview()) return '';
     var on = App.Store.getDutyAreas();
     return '<div class="card" id="duty-settings"><div class="card-header"><h3 class="card-title">Áreas com Escalas de Urgência</h3></div>' +
-      '<p style="margin:0 0 8px;font-size:13px;color:var(--text-muted);">O separador «Escalas» aparece às pessoas destas áreas (e aos Administradores).</p><div style="display:flex;gap:16px;flex-wrap:wrap;">' +
+      '<p style="margin:0 0 8px;font-size:13px;color:var(--text-muted);">O separador «Escalas» aparece às pessoas destas áreas, a todos os Coordenadores e aos Administradores.</p><div style="display:flex;gap:16px;flex-wrap:wrap;">' +
       (App.CONFIG.AREAS || []).map(function (a) {
         return '<label class="checkbox-label"><input type="checkbox" data-duty-area="' + App.escapeHtml(a.id) + '"' + (on.indexOf(a.id) >= 0 ? ' checked' : '') + '> ' + App.escapeHtml(a.name) + '</label>';
       }).join('') + '</div></div>';
@@ -1130,11 +1156,11 @@
 
   // Segurança, notificações e registo de auditoria (só Administradores; v2.18.0).
   function securitySettingsHtml(canEdit) {
-    if (!canEdit || !App.Store.Permissions.isAdmin()) return '';
+    if (!App.Store.Permissions.canViewServiceOverview()) return '';
     var st = App.Store.getState();
     var mins = App.idleLogoutMinutes(st.settings);
     var notif = !!(st.settings && st.settings.emailNotifications);
-    var nLogs = (st.auditLogs || []).length;
+    var nLogs = st.mode === 'cloud' ? st.auditTotal || 0 : (st.auditLogs || []).length;
     return '<div class="card" id="security-settings">' +
       '  <div class="card-header"><h3 class="card-title">Segurança, Notificações e Auditoria</h3></div>' +
       '  <div class="form-grid">' +
@@ -1147,7 +1173,7 @@
       '    <button type="button" class="btn btn-primary btn-sm" id="btn-save-security">Guardar</button>' +
       '    <button type="button" class="btn btn-secondary btn-sm" id="btn-purge-audit" data-tooltip="Apaga do registo de auditoria as entradas com mais de 24 meses. Faça antes uma cópia de segurança.">Limpar auditoria com mais de 24 meses</button>' +
       '  </div>' +
-      '  <p style="margin:10px 0 0;color:var(--text-muted);font-size:12px;">Registo de auditoria carregado: ' + nLogs + ' entradas recentes.</p>' +
+      '  <p style="margin:10px 0 0;color:var(--text-muted);font-size:12px;">Registo de auditoria: ' + nLogs + ' entradas. Os dados são conservados sem limite de tempo; a limpeza é sempre manual.</p>' +
       '</div>';
   }
 
@@ -1179,11 +1205,12 @@
       '      <li><strong>Finalidade:</strong> os dados são tratados exclusivamente para a gestão interna de pessoas do Serviço de Medicina Interna da ULS Santa Maria (Áreas A, B, C e D, Direção e Coordenações): planeamento de presenças e ausências, colocação nas enfermarias por período, cobertura mínima por enfermaria, acompanhamento formativo de Internos e Alunos e respetivas avaliações.</li>' +
       '      <li><strong>Dados tratados:</strong> identificação e contacto profissional (nome, título, email, n.º mecanográfico, n.º da Ordem dos Médicos, n.º de aluno e faculdade), enquadramento profissional (área, enfermaria e histórico de colocações, categoria, especialidade, perfil de acesso e período de permanência), ausências e férias, estágios, avaliações formativas, escalas de urgência (turnos, trocas e equipas) e registo de auditoria das alterações efetuadas. Não são tratados dados clínicos de doentes.</li>' +
       '      <li><strong>Onde ficam guardados:</strong> em Modo Cloud, numa base de dados Supabase (PostgreSQL) com acesso cifrado (HTTPS) e reservado a utilizadores autenticados do Serviço; em Modo Local, apenas no próprio dispositivo. As cópias de segurança semanais são guardadas no computador dos Administradores e Coordenadores de Área.</li>' +
-      '      <li><strong>Quem acede:</strong> cada pessoa acede apenas ao que o seu perfil permite (ver Perfis de Acesso), regra aplicada na própria base de dados. Os Administradores acedem a todo o Serviço; cada Coordenador de Área gere a sua área. A informação da Direção e das Coordenações só é visível a quem pertence à Direção ou a uma Coordenação (só para consulta, salvo Administradores). Só é possível criar conta com um email previamente registado por um Administrador ou Coordenador.</li>' +
-      '      <li><strong>Vista do Serviço:</strong> para planear a cobertura entre áreas, os Administradores e os Coordenadores de Área vêem, de todo o Serviço, o nome, a categoria, a enfermaria e as ausências aprovadas de cada pessoa. Baixas e licenças surgem sempre, nesta vista, como «Ausência».</li>' +
-      '      <li><strong>Membros Plus:</strong> vêem as ausências das pessoas da sua enfermaria, com o motivo (incluindo baixas e licenças) mas sem as observações, exceto as dos Coordenadores e Administradores.</li>' +
-      '      <li><strong>Coordenadores de Área:</strong> gerem a sua área e consultam, sem poder alterar, a informação integral das outras áreas (fichas, ausências com o motivo, estágios, avaliações e registo de auditoria), para a coordenação conjunta do Serviço.</li>' +
-      '      <li><strong>Conservação:</strong> os dados mantêm-se enquanto a pessoa integrar o Serviço ou durante o período necessário ao registo formativo, sendo eliminados ou anonimizados pelos Administradores ou pelo Coordenador da respetiva área quando deixarem de ser necessários.</li>' +
+      '      <li><strong>Serviços da Google:</strong> os e-mails da app (convites, confirmação de conta e, se estiverem ligados, os avisos de pedidos e decisões) são enviados por uma conta Gmail; levam o nome e as datas, nunca o motivo da ausência nem as notas. As escalas da Urgência Interna podem ser lidas de folhas do Google partilhadas por ligação, com os nomes de quem está escalado: quem tiver a ligação pode abrir a folha.</li>' +
+      '      <li><strong>Quem acede:</strong> cada pessoa acede apenas ao que o seu perfil permite (ver Perfis de Acesso), regra aplicada na própria base de dados. Os Administradores acedem a todo o Serviço. Os Gestores de Sector vêem e gerem as pessoas da sua enfermaria. O perfil Consulta vê, sem poder alterar, as pessoas e as ausências da sua enfermaria, com o motivo mas sem as notas. O Membro Clássico vê os seus dados e, da enfermaria, apenas totais sem nomes. A informação da Direção e das Coordenações só é visível a quem pertence à Direção ou a uma Coordenação e aos Coordenadores de Área (só para consulta, salvo Administradores). Só é possível criar conta com um email previamente registado por um Administrador ou Coordenador.</li>' +
+      '      <li><strong>Vista do Serviço:</strong> para planear a cobertura entre áreas, os Administradores e os Coordenadores de Área vêem, de todo o Serviço, o nome, a categoria, a enfermaria e as ausências aprovadas de cada pessoa. O motivo está sempre indicado, incluindo baixas e licenças. Quem fez uma noite de urgência surge em descanso no dia útil seguinte.</li>' +
+      '      <li><strong>Membros Plus:</strong> vêem as ausências das pessoas da sua enfermaria, com o motivo (incluindo baixas e licenças) mas sem as observações, exceto as dos Coordenadores e Administradores, e apenas dos períodos em que cada pessoa esteve na enfermaria.</li>' +
+      '      <li><strong>Coordenadores de Área:</strong> gerem a sua área e consultam, sem poder alterar, a informação integral das outras áreas (fichas, ausências com o motivo e as notas, pedidos, estágios, avaliações, escalas de urgência, definições e registo de auditoria), para a coordenação conjunta do Serviço.</li>' +
+      '      <li><strong>Conservação:</strong> os dados são conservados sem limite de tempo, para manter o histórico do Serviço; nada é apagado automaticamente. Os Administradores ou o Coordenador da respetiva área podem eliminar ou corrigir registos, a pedido do titular ou quando deixarem de ser necessários.</li>' +
       '      <li><strong>Direitos dos titulares:</strong> qualquer pessoa pode pedir ao Coordenador da sua área ou à Direção do Serviço o acesso, a retificação ou a eliminação dos seus dados. Para questões sobre proteção de dados pode também contactar o Encarregado de Proteção de Dados (EPD/DPO) da ULS Santa Maria.</li>' +
       '    </ul>' +
       '  </div>'
@@ -1385,6 +1412,7 @@
         try {
           await App.Store.decideAbsence(btn.getAttribute('data-approve-id'), 'aprovada', '');
           App.UI.toast('Pedido aprovado com sucesso.', 'success');
+          App.Modals.offerSickFix(btn.getAttribute('data-approve-id'));
         } catch (err) {
           App.UI.toast(err.message, 'error');
         }
@@ -1410,9 +1438,19 @@
       });
     });
 
+    var auditAllBtn = container.querySelector('#audit-load-all');
+    if (auditAllBtn) App.Modals.onSave(auditAllBtn, async function () {
+      try { await App.Store.loadFullAudit(); } catch (err) { App.UI.toast('Não foi possível ler todo o registo: ' + err.message, 'error'); }
+    });
     var auditCsvBtn = container.querySelector('#audit-export-csv');
     if (auditCsvBtn) {
-      auditCsvBtn.addEventListener('click', function () {
+      auditCsvBtn.addEventListener('click', async function () {
+        try {
+          await App.Store.loadFullAudit();
+        } catch (err) {
+          App.UI.toast('Não foi possível ler todo o registo: ' + err.message, 'error');
+          return;
+        }
         var logs = App.Store.getVisibleAuditLogs ? App.Store.getVisibleAuditLogs() : [];
         var headers = ['Data/Hora', 'Utilizador', 'Perfil', 'Ação', 'Entidade', 'Sector', 'Detalhe', 'Alterações'];
         var rows = logs.map(function (entry) {
@@ -1592,26 +1630,8 @@
 
     container.querySelectorAll('[data-delete-member]').forEach(function (btn) {
       btn.addEventListener('click', async function () {
-        var id = btn.getAttribute('data-delete-member');
-        var member = App.Store.getMemberById(id);
-        if (!member) return;
-        var absCount = App.Store.getState().absences.filter(function (a) { return a.memberId === id; }).length;
-        var msg = 'Tem a certeza que pretende remover permanentemente "' + App.formatMemberName(member) + '" da equipa?' +
-          (absCount > 0 ? '\n\nSerão também eliminados ' + absCount + ' registo(s) de ausência associados.' : '') +
-          '\n\n(Se pretende apenas preservar o histórico, edite e desmarque "Membro ativo".)';
-        var confirmed = await App.Modals.openConfirmModal({
-          title: 'Remover membro da equipa',
-          message: msg,
-          confirmLabel: 'Remover',
-          danger: true
-        });
-        if (!confirmed) return;
-        try {
-          await App.Store.deleteMember(id);
-          App.UI.toast('Elemento removido da equipa.', 'info');
-        } catch (err) {
-          App.UI.toast(err.message, 'error');
-        }
+        var member = App.Store.getMemberById(btn.getAttribute('data-delete-member'));
+        if (member) await App.Modals.removeMember(member);
       });
     });
   }

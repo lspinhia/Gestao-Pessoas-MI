@@ -200,7 +200,8 @@
   function renderLimitedStudentsList() {
     var effSector = getEffectiveSectorFilter(ui.filters.sector);
     var students = getFilteredStudents(Object.assign({}, ui.filters, { sector: effSector }));
-    var rows = students.map(function (m) {
+    var page = App.Pager.slice('alunos', students, JSON.stringify([ui.filters, effSector, ui.listSort]));
+    var rows = page.items.map(function (m) {
       var sMeta = App.getSectorMeta(m.sector);
       var idParts = [];
       if (m.medicalSchool) idParts.push(m.medicalSchool);
@@ -211,9 +212,9 @@
     }).join('');
     return '<div class="card"><div class="card-header"><h3 class="card-title">Alunos da Enfermaria (' + students.length + ')</h3></div>' +
       '<div class="banner banner-info" style="margin-bottom:10px;"><div><strong>Perfil Membro Plus:</strong> vê os nomes e a identificação dos alunos da sua enfermaria; as avaliações e os restantes dados não estão disponíveis.</div></div>' +
-      '<div class="table-wrap"><table class="data-table"><thead><tr><th>Aluno</th><th>Enfermaria</th><th>Identificação</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="data-table cards"><thead><tr><th>Aluno</th><th>Enfermaria</th><th>Identificação</th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="3" class="empty-state">Sem alunos na sua enfermaria.</td></tr>') +
-      '</tbody></table></div></div>';
+      '</tbody></table></div>' + page.html + '</div>';
   }
 
   function renderStudentsListTab() {
@@ -260,7 +261,8 @@
       '<option value="ALL"' + App.msSel(ui.filters.status, 'ALL') + '>Todos</option>' +
       '<option value="inactive"' + App.msSel(ui.filters.status, 'inactive') + '>Inativos</option>';
 
-    var rows = students.map(function (m) {
+    var page = App.Pager.slice('alunos', students, JSON.stringify([ui.filters, effSector, ui.listSort]));
+    var rows = page.items.map(function (m) {
       var sMeta = App.getSectorMeta(m.sector);
       var tutor = m.tutorId ? App.Store.getMemberById(m.tutorId) : null;
       var myEvals = allEvaluations.filter(function (ev) { return ev.memberId === m.id; });
@@ -340,14 +342,14 @@
       '    <select class="input-select" multiple data-ms="" id="stu-flt-status" aria-label="Filtrar alunos por estado">' + statusOpts + '</select>' +
       '    <button type="button" class="btn btn-ghost btn-sm" id="stu-flt-reset">Limpar</button>' +
       '  </div>' +
-      '  <div class="table-wrap"><table class="data-table"><thead><tr>' +
+      '  <div class="table-wrap"><table class="data-table cards"><thead><tr>' +
       renderSortTh('name', 'Aluno / Nº / Email') +
       renderSortTh('school', 'Faculdade / Ano') +
       renderSortTh('sector', 'Sector / Permanência') +
       renderSortTh('tutor', 'Tutor / Orientador') +
       '<th>Avaliações</th><th>Ações</th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="6" class="empty-state">Sem alunos para os critérios selecionados.</td></tr>') +
-      '  </tbody></table></div>' +
+      '  </tbody></table></div>' + page.html +
       '</div>'
     );
   }
@@ -415,6 +417,7 @@
     var groupEvalBySector = App.Flt.isAll(effEvalSector) && App.Store.Permissions.getVisibleSectors().length > 1 && evals.length > 0;
     var rows = '';
     var toggleAllEvalBtn = '';
+    var page = { html: '' };
     if (groupEvalBySector) {
       var evalGroups = groupByConfiguredSector(evals, function (ev) {
         var m = App.Store.getMemberById(ev.memberId);
@@ -452,7 +455,8 @@
         return hdr + (isCollapsed ? '' : g.items.map(renderEvalRow).join(''));
       }).join('');
     } else {
-      rows = evals.map(renderEvalRow).join('');
+      page = App.Pager.slice('avaliacoes-alunos', evals, JSON.stringify(ui.evalFilters));
+      rows = page.items.map(renderEvalRow).join('');
     }
 
     return (
@@ -471,9 +475,9 @@
       '    <select class="input-select" multiple data-ms="" id="sev-flt-status" aria-label="Filtrar avaliações por estado">' + evStatusOpts + '</select>' +
       toggleAllEvalBtn +
       '  </div>' +
-      '  <div class="table-wrap"><table class="data-table"><thead><tr><th>Aluno</th><th>Designação / Notas</th><th>Data</th><th>Júri (até 3)</th><th class="num">Classificação</th><th>Ações</th></tr></thead><tbody>' +
+      '  <div class="table-wrap"><table class="data-table cards"><thead><tr><th>Aluno</th><th>Designação / Notas</th><th>Data</th><th>Júri (até 3)</th><th class="num">Classificação</th><th>Ações</th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="6" class="empty-state">Sem avaliações registadas para estes filtros.</td></tr>') +
-      '  </tbody></table></div>' +
+      '  </tbody></table></div>' + page.html +
       '</div>'
     );
   }
@@ -697,22 +701,8 @@
 
     container.querySelectorAll('[data-delete-student]').forEach(function (btn) {
       btn.addEventListener('click', async function () {
-        var id = btn.getAttribute('data-delete-student');
-        var member = App.Store.getMemberById(id);
-        if (!member) return;
-        var confirmed = await App.Modals.openConfirmModal({
-          title: 'Remover aluno',
-          message: 'Tem a certeza que pretende remover "' + App.formatMemberName(member) + '" da equipa e da lista de Alunos?',
-          confirmLabel: 'Remover',
-          danger: true
-        });
-        if (!confirmed) return;
-        try {
-          await App.Store.deleteMember(id);
-          App.UI.toast('Aluno removido.', 'info');
-        } catch (err) {
-          App.UI.toast(err.message, 'error');
-        }
+        var member = App.Store.getMemberById(btn.getAttribute('data-delete-student'));
+        if (member) await App.Modals.removeMember(member);
       });
     });
 

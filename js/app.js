@@ -677,6 +677,17 @@
     if (group && !navGroupsOpen[group.getAttribute('data-nav-group')]) setNavGroup(group.getAttribute('data-nav-group'), true);
   }
 
+  // Hora da última leitura dos dados da Cloud (v3.1.0).
+  function showSyncTime() {
+    var el = document.getElementById('mode-sync');
+    if (!el) return;
+    var st = App.Store.getState();
+    var at = st.mode === 'cloud' && st.lastSyncAt ? new Date(st.lastSyncAt) : null;
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    var today = at && at.toDateString() === new Date().toDateString();
+    el.textContent = at ? 'Atualizado ' + (today ? '' : 'a ' + p(at.getDate()) + '/' + p(at.getMonth() + 1) + ' ') + 'às ' + p(at.getHours()) + ':' + p(at.getMinutes()) : '';
+  }
+
   function updateChrome() {
     var state = App.Store.getState();
     var user = App.Store.getCurrentUser();
@@ -722,7 +733,7 @@
     var vacWork = App.Store.getPendingVacationWork();
     var pendingCount = state.absences.filter(function (a) {
       return App.Store.Permissions.canApproveAbsence(a);
-    }).length + vacWork.changes.length + vacWork.proposals.length;
+    }).length + vacWork.changes.length + vacWork.proposals.length + App.Store.getSickVacationsToFix().length;
     var badge = document.getElementById('nav-pending-badge');
     if (pendingCount > 0) {
       badge.textContent = String(pendingCount);
@@ -824,6 +835,7 @@
       var demoDesc = document.getElementById('demo-role-desc');
       if (demoDesc) demoDesc.textContent = roleMeta.description;
     }
+    showSyncTime();
   }
 
   // (v3.0.2) Sessão iniciada, mas sem dados: falta de rede ou servidor indisponível. Não é falta de acesso.
@@ -925,6 +937,7 @@
     main.innerHTML = viewModule.render();
     viewModule.bind(main, renderMain);
     enhanceDateInputs(main);
+    App.Cards.label(main);
     App.StickyHead.restore(main, tableScroll);
   }
 
@@ -1192,10 +1205,22 @@
           App.Modals.closeDialog();
         } else if (isQuickSearchOpen()) {
           closeQuickSearch();
-        } else if (App.Modals && typeof App.Modals.closeModal === 'function') {
-          App.Modals.closeModal();
+        } else if (App.Modals && typeof App.Modals.requestClose === 'function') {
+          App.Modals.requestClose();
         }
       }
+    });
+
+    // Páginas das listas (js/lists.js).
+    document.addEventListener('click', function (e) {
+      var pageBtn = e.target && e.target.closest ? e.target.closest('[data-pager]') : null;
+      if (!pageBtn) return;
+      var key = pageBtn.getAttribute('data-pager');
+      App.Pager.goTo(key, Number(pageBtn.getAttribute('data-pager-page')));
+      renderMain();
+      var nav = document.querySelector('[data-pager="' + key + '"]');
+      var box = nav && nav.closest('.card');
+      if (box) box.scrollIntoView({ block: 'start' });
     });
 
     document.addEventListener('click', function (e) {
@@ -1391,6 +1416,7 @@
     initPWA();
     initTooltips();
     App.Store.subscribe(renderMain);
+    App.Store.onSync(showSyncTime);
     if (App.Cloud && typeof App.Cloud.setRecoveryHandler === 'function') {
       App.Cloud.setRecoveryHandler(function () {
         if (App.Cloud.consumeRecoveryRedirect()) App.Modals.openPasswordRecoveryModal();

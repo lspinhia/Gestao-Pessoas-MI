@@ -29,6 +29,7 @@
     var scrolled = wrap.scrollTop;
     MODES.forEach(function (c) { wrap.classList.remove(c); });
     if (!wrap.clientWidth) return; // escondida
+    if (!height(table.tHead)) return; // em cartões, no telemóvel (js/lists.js)
     var ownScroll = global.getComputedStyle(wrap).maxHeight !== 'none';
     if (!ownScroll && table.offsetHeight < MIN_HEIGHT) { wrap.scrollLeft = left; return; }
     var fits = wrap.scrollWidth <= wrap.clientWidth;

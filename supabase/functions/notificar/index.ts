@@ -1,4 +1,4 @@
-// Gestão de Pessoas MI — Edge Function «notificar» (v3.0.3)
+// Gestão de Pessoas MI — Edge Function «notificar» (v3.1.0)
 //
 // Envia por e-mail os avisos dos pedidos de ausência e de férias:
 //   - «novo»: um pedido novo, a quem o pode aprovar (Administradores, Coordenador da área, Gestor da enfermaria);
@@ -6,6 +6,7 @@
 //   - «pedido» e «decisao_pedido»: pedido para cancelar ou alterar uma ausência já aprovada, e a respetiva decisão;
 //   - «dias» e «decisao_dias»: dias de férias do ano preenchidos pela própria pessoa (Administradores e Coordenador da
 //     área) e a respetiva validação. Nestes dois, «absenceId» é o identificador do registo dos dias de férias.
+// (v3.1.0) Os e-mails nunca levam o motivo da ausência nem as notas, e o nome da pessoa não vai no assunto: para isso há a app.
 // Só envia se um Administrador tiver ligado «Notificações por e-mail» em Definições › Cloud e Cópias de Segurança.
 // Cada aviso é enviado uma única vez (a base de dados regista-o). (v3.0.3) Se o envio falhar, tenta mais duas vezes; se
 // ainda assim ninguém o receber, retira esse registo e responde com erro, para que a app possa pedir o envio de novo.
@@ -64,8 +65,8 @@ function fmtDate(iso: unknown): string {
 const PERIOD: Record<string, string> = { full: 'dia inteiro', morning: 'manhã', afternoon: 'tarde' };
 
 type Payload = {
-  skip?: string; to?: { email: string; name: string }[]; member?: string; sector?: string; reason?: string;
-  start?: string; end?: string; period?: string; status?: string; decisionNote?: string; note?: string;
+  skip?: string; to?: { email: string; name: string }[]; member?: string; sector?: string;
+  start?: string; end?: string; period?: string; status?: string; decisionNote?: string;
   changeType?: string; changeStart?: string; changeEnd?: string; changePeriod?: string; changeResult?: string;
   year?: number; days?: number; carried?: number | null;
 };
@@ -81,21 +82,20 @@ function range(start?: string, end?: string, period?: string): string {
 function message(event: string, p: Payload): { subject: string; lines: string[] } {
   const dates = range(p.start, p.end, p.period);
   const who = `<strong>${esc(p.member)}</strong> (${esc(p.sector)})`;
-  const note = (label: string, v?: string) => (v ? `<p>${label}: ${esc(v)}</p>` : '');
-  const open = '<p>Para decidir, abra a app em <strong>Aprovações</strong>.</p>';
-  const mine = '<p>Pode consultá-lo na app, em <strong>Os Meus Pedidos</strong>.</p>';
+  const open = '<p>Para ver o motivo e decidir, abra a app em <strong>Aprovações</strong>.</p>';
+  const mine = '<p>Pode consultá-lo na app, com a nota de quem decidiu, em <strong>Os Meus Pedidos</strong>.</p>';
   const num = (v: unknown) => String(v ?? 0).replace('.', ',');
   const days = `${num(p.days)} dias do ano` + (p.carried != null ? ` e ${num(p.carried)} de anos anteriores` : '');
   switch (event) {
     case 'novo':
-      return { subject: `Novo pedido de ausência: ${p.member} (${dates})`, lines: [
-        `<p>${who} pediu uma ausência:</p>`, `<p>${esc(p.reason)} — ${esc(dates)}</p>`, open] };
+      return { subject: 'Tem um pedido de ausência por decidir', lines: [
+        `<p>${who} pediu uma ausência: ${esc(dates)}.</p>`, open] };
     case 'pedido': {
       const wants = p.changeType === 'cancelar' ? 'cancelar' : 'alterar';
-      return { subject: `Pedido para ${wants} uma ausência aprovada: ${p.member} (${dates})`, lines: [
-        `<p>${who} pediu para ${wants} uma ausência já aprovada:</p>`, `<p>${esc(p.reason)} — ${esc(dates)}</p>`,
+      return { subject: `Tem um pedido para ${wants} uma ausência por decidir`, lines: [
+        `<p>${who} pediu para ${wants} uma ausência já aprovada: ${esc(dates)}.</p>`,
         wants === 'alterar' ? `<p>Novas datas pedidas: <strong>${esc(range(p.changeStart, p.changeEnd, p.changePeriod))}</strong></p>` : '',
-        note('Motivo', p.note), open] };
+        open] };
     }
     case 'decisao_pedido': {
       const [what, result] = String(p.changeResult || '').split('_');
@@ -103,25 +103,25 @@ function message(event: string, p: Payload): { subject: string; lines: string[] 
       const text = result !== 'aceite' ? `A ausência mantém-se como foi aprovada: ${esc(dates)}.`
         : what === 'cancelar' ? `A ausência de ${esc(dates)} foi cancelada.` : `A ausência passa a ser de ${esc(dates)}.`;
       return { subject: `O seu pedido de ${label} foi ${result === 'aceite' ? 'aceite' : 'recusado'} (${dates})`, lines: [
-        `<p>O seu pedido de ${label} (${esc(p.reason)}) foi <strong>${result === 'aceite' ? 'aceite' : 'recusado'}</strong>. ${text}</p>`,
-        note('Nota', p.decisionNote), mine] };
+        `<p>O seu pedido de ${label} foi <strong>${result === 'aceite' ? 'aceite' : 'recusado'}</strong>. ${text}</p>`,
+        mine] };
     }
     case 'dias':
-      return { subject: `Dias de férias de ${p.year} por validar: ${p.member}`, lines: [
-        `<p>${who} preencheu os seus dias de férias de ${esc(p.year)}:</p>`, `<p>${esc(days)}</p>`, note('Nota', p.note),
+      return { subject: `Tem dias de férias de ${p.year} por validar`, lines: [
+        `<p>${who} preencheu os seus dias de férias de ${esc(p.year)}:</p>`, `<p>${esc(days)}</p>`,
         '<p>Para validar ou recusar, abra a app em <strong>Aprovações</strong>.</p>'] };
     case 'decisao_dias': {
-      const ok = !p.decisionNote;
+      const ok = !p.decisionNote; // a base de dados só o preenche quando os dias foram recusados
       return { subject: `Os seus dias de férias de ${p.year} ${ok ? 'foram validados' : 'não foram validados'}`, lines: [
         ok ? `<p>Os seus dias de férias de ${esc(p.year)} foram <strong>validados</strong>: ${esc(days)}.</p>`
            : `<p>Os dias de férias de ${esc(p.year)} que preencheu <strong>não foram validados</strong>.</p>`,
-        ok ? '' : note('Nota', p.decisionNote), mine.replace('consultá-lo', 'consultá-los')] };
+        mine.replace('consultá-lo', 'consultá-los')] };
     }
     default: {
       const verdict = p.status === 'aprovada' ? 'aprovado' : 'recusado';
       return { subject: `O seu pedido de ausência foi ${verdict} (${dates})`, lines: [
-        `<p>O seu pedido de <strong>${esc(p.reason)}</strong> de ${esc(dates)} foi <strong>${verdict}</strong>.</p>`,
-        note('Nota', p.decisionNote), mine] };
+        `<p>O seu pedido de ausência de ${esc(dates)} foi <strong>${verdict}</strong>.</p>`,
+        mine] };
     }
   }
 }

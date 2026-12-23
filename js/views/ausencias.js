@@ -4,7 +4,7 @@
  *   ausencias-gerais     todas menos os estágios
  *   ausencias-estagios   só os estágios que são ausências (externos), com o nome e o local
  * Substitui a antiga vista «6. Lista» dos Calendários. O Membro Clássico vê apenas as suas ausências; o Membro Plus vê também as dos colegas da
- * enfermaria (menos Coordenadores e Administradores), com o motivo mas sem as notas (v3.0.1).
+ * enfermaria (menos Coordenadores e Administradores), com o motivo mas sem as notas (v3.0.1), só dos períodos em que lá estiveram (v3.1.0).
  */
 (function (global) {
   'use strict';
@@ -221,7 +221,7 @@
     );
   }
 
-  function renderRow(item) {
+  function renderRow(item, sickIds) {
     var a = item.absence;
     var m = item.member;
     var P = App.Store.Permissions;
@@ -240,7 +240,8 @@
       middle +
       '<td class="num"><strong>' + D.formatNumberPT(item.calc.workingDays) + '</strong></td>' +
       '<td><span class="badge badge-status-' + App.escapeHtml(a.status) + '">' + App.escapeHtml(App.absenceStatus(a).label) + '</span>' +
-      (App.Store.isOverBalance(a) ? ' <span class="badge badge-over">⚠ Excede o saldo</span>' : '') + '</td>' +
+      (App.Store.isOverBalance(a) ? ' <span class="badge badge-over">⚠ Excede o saldo</span>' : '') +
+      (sickIds[a.id] ? ' <span class="badge badge-over" title="Há uma baixa nestes dias: as férias têm de ser corrigidas.">⚠ Férias por corrigir</span>' : '') + '</td>' +
       '<td class="no-print" style="white-space:nowrap;">' +
       '<button type="button" class="btn btn-secondary btn-xs" data-absence-id="' + App.escapeHtml(a.id) + '">' + (P.canEditAbsence(a) ? 'Editar' : 'Ver') + '</button>' +
       (P.canApproveAbsence(a) ? ' <button type="button" class="btn btn-success btn-xs" data-quick-approve="' + App.escapeHtml(a.id) + '">Aprovar</button>' : '') +
@@ -251,6 +252,10 @@
   function render() {
     var st = current();
     var records = getRecords();
+    var sickIds = {};
+    App.Store.getSickVacations().forEach(function (x) { sickIds[x.vacation.id] = true; });
+    var sig = JSON.stringify([st.area, st.category, st.memberId, st.reason, st.status, st.dates, st.from, st.to, st.search, st.sortBy, st.sortDir]);
+    var page = App.Pager.slice(route, records, sig);
     function th(key, label, isNum) {
       var on = st.sortBy === key;
       return '<th class="sortable' + (isNum ? ' num' : '') + '" data-sort-col="' + key + '" aria-sort="' + (on ? (st.sortDir === 'asc' ? 'ascending' : 'descending') : 'none') + '">' +
@@ -268,13 +273,13 @@
       '      <button type="button" class="btn btn-primary btn-sm" id="list-export-pdf">Exportar PDF</button>' +
       '    </div>' +
       '  </div>' +
-      '  <div class="table-wrap"><table class="data-table"><thead><tr>' +
+      '  <div class="table-wrap"><table class="data-table cards"><thead><tr>' +
       th('startDate', 'Início') + th('endDate', 'Fim') + th('member', 'Pessoa') + th('sector', 'Sector') + th('category', 'Categoria') +
       (isInternshipList() ? th('internship', 'Estágio') + th('location', 'Local') : th('reason', 'Razão') + '<th>Período</th>') +
       th('workingDays', 'Dias Úteis', true) + th('status', 'Estado') + '<th class="no-print">Ações</th>' +
       '</tr></thead><tbody>' +
-      (records.map(renderRow).join('') || '<tr><td colspan="10" class="empty-state">' + KINDS[route].empty + '</td></tr>') +
-      '</tbody></table></div>' +
+      (page.items.map(function (r) { return renderRow(r, sickIds); }).join('') || '<tr><td colspan="10" class="empty-state">' + KINDS[route].empty + '</td></tr>') +
+      '</tbody></table></div>' + page.html +
       '</div></div>'
     );
   }
@@ -346,6 +351,7 @@
       try {
         await App.Store.decideAbsence(el.getAttribute('data-quick-approve'), 'aprovada', '');
         App.UI.toast('Ausência aprovada.', 'success');
+        App.Modals.offerSickFix(el.getAttribute('data-quick-approve'));
       } catch (err) {
         App.UI.toast(err.message, 'error');
       }

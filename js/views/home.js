@@ -36,14 +36,10 @@
       ? '<ul class="home-list home-rest hidden">' + items.slice(MAX).join('') + '</ul><button type="button" class="btn btn-ghost btn-sm" data-home-more>Mostrar mais ' + (items.length - MAX) + '</button>' : '') : '<p class="home-empty">' + empty + '</p>';
   }
 
-  // Enfermarias que interessam a quem gere: as suas (Gestor, Consulta) ou as das suas áreas (Coordenador); null = todas.
+  // Enfermarias que interessam a quem gere: as suas (Gestor, Consulta); null = todas (Administrador e, desde a v3.1.0, Coordenador).
   function scopeSectors(user) {
     var P = App.Store.Permissions;
-    if (P.isAdmin()) return null;
-    if (user.role === 'coordenador') {
-      var mine = P.getMyAreas();
-      return App.CONFIG.SECTORS.filter(function (s) { return mine.indexOf(App.getSectorArea(s.id)) >= 0; }).map(function (s) { return s.id; });
-    }
+    if (P.isAdmin() || user.role === 'coordenador') return null;
     return P.getVisibleSectors().map(function (s) { return s.id || s; });
   }
 
@@ -72,9 +68,12 @@
       if (a.status === 'rejeitada') return String(a.decidedAt || a.cancelledAt || '').slice(0, 10) >= recent;
       return a.endDate >= today || a.status === 'pendente';
     }).sort(function (a, b) { return a.startDate.localeCompare(b.startDate); });
+    var toFix = {};
+    App.Store.getSickVacations(user.id).forEach(function (x) { toFix[x.vacation.id] = true; });
     return card('ausencias', 'As Minhas Ausências e Pedidos', list(mine.map(function (a) {
       var st = App.absenceStatus(a);
-      return '<li><button type="button" class="member-name-link" data-home-absence="' + esc(a.id) + '">' + esc(a.reason) + '</button><span>' + periodText(a) + ' <span class="badge badge-status-' + esc(st.id) + '">' + esc(st.label) + '</span></span></li>';
+      return '<li><button type="button" class="member-name-link" data-home-absence="' + esc(a.id) + '">' + esc(a.reason) + '</button><span>' + periodText(a) + ' <span class="badge badge-status-' + esc(st.id) + '">' + esc(st.label) + '</span>' +
+        (toFix[a.id] ? ' <span class="badge badge-over" data-tooltip="Há uma baixa nestes dias: as férias têm de ser corrigidas para lhe devolver os dias.">⚠ Férias por corrigir</span>' : '') + '</span></li>';
     }), 'Sem ausências marcadas nem pedidos em curso.'), ['aprovacoes', 'Ver todos']);
   }
 
@@ -96,9 +95,11 @@
     var S = App.Store;
     var work = S.getPendingVacationWork();
     var name = function (id) { return esc(App.formatMemberName(S.getMemberById(id))); };
-    var items = alerts.pendingApprovals.map(function (a) {
+    var items = S.getSickVacationsToFix().map(function (x) {
+      return '<li><button type="button" class="member-name-link" data-home-absence="' + esc(x.vacation.id) + '">' + name(x.vacation.memberId) + '</button><span><span class="over-mark">⚠</span> Férias por corrigir (' + periodText(x.vacation) + '): há uma baixa nestes dias</span></li>';
+    }).concat(alerts.pendingApprovals.map(function (a) {
       return '<li><button type="button" class="member-name-link" data-home-absence="' + esc(a.id) + '">' + name(a.memberId) + '</button><span>' + esc(a.reason) + ', ' + periodText(a) + '</span></li>';
-    }).concat(work.changes.map(function (a) {
+    }), work.changes.map(function (a) {
       return '<li><strong>' + name(a.memberId) + '</strong><span>' + (a.change.type === 'cancelar' ? 'Pede para cancelar: ' : 'Pede para alterar: ') + esc(a.reason) + ', ' + periodText(a) + '</span></li>';
     }), work.proposals.map(function (v) {
       return '<li><strong>' + name(v.memberId) + '</strong><span>Dias de férias de ' + v.year + ' por validar: ' + num(v.proposedDays) + '</span></li>';
@@ -107,8 +108,9 @@
   }
 
   function absentCard(user, scope, snap, today) {
+    var mineFirst = function (r) { return user.role === 'coordenador' && App.Store.Permissions.hasArea(App.getSectorArea(r.sector)) ? 1 : 0; };
     var rows = snap.memberRows.filter(function (r) { return r.absent > 0 && r.name && inScope(scope, r.sector); })
-      .sort(function (a, b) { return a.sector.localeCompare(b.sector, 'pt') || a.name.localeCompare(b.name, 'pt'); });
+      .sort(function (a, b) { return mineFirst(b) - mineFirst(a) || a.sector.localeCompare(b.sector, 'pt') || a.name.localeCompare(b.name, 'pt'); });
     return card('hoje', 'Ausentes Hoje' + (rows.length ? ' (' + rows.length + ')' : ''), list(rows.map(function (r) {
       var p = r.period ? ' (' + (App.CONFIG.PERIODS[r.period] || {}).label + ')' : '';
       return '<li><strong>' + esc(r.name) + '</strong><span>' + esc(r.sector) + ' · ' + esc(r.reason || 'Ausência') + esc(p) + '</span></li>';
@@ -206,7 +208,7 @@
       var scope = scopeSectors(user);
       var alerts = S.getUpcomingAlerts({ covDaysAhead: AHEAD, evalDaysAhead: 30 });
       var snap = S.getDaySnapshot(today, { includePending: false });
-      if (P.isAdmin()) top = areasCard(snap, alerts);
+      if (P.canViewServiceOverview()) top = areasCard(snap, alerts);
       if (user.role !== 'consulta') cards.push(decideCard(alerts));
       cards.push(alertsCard(scope, alerts, today));
       if (!P.isAdmin()) cards.push(absentCard(user, scope, snap, today));

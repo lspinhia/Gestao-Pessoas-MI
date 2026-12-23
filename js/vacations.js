@@ -218,8 +218,15 @@
         '<br>Valores atuais: ' + num(v.baseDays) + ' dias do ano e ' + num(v.carriedDays) + ' de anos anteriores' + (e.proposedNote ? '<br><strong>Nota:</strong> ' + esc(e.proposedNote) : ''),
         'data-days-ok="' + esc(e.id) + '"', 'data-days-no="' + esc(e.id) + '"', 'Validar');
     });
-    var list = changes.concat(days);
-    return list.length ? '<div class="card-header" style="margin-bottom:0;"><h3 class="card-title">Alterações e Dias de Férias por Decidir (' + list.length + ')</h3></div>' + list.join('') : '';
+    // Férias com uma baixa nos mesmos dias (v3.1.0).
+    var sick = S.getSickVacationsToFix().filter(function (x) { return allowed(x.vacation.memberId); }).map(function (x) {
+      var m = S.getMemberById(x.vacation.memberId);
+      return '<div class="card"><div class="card-header" style="margin-bottom:8px;"><div>' + App.renderMemberLink(m) + '<span class="badge badge-sector" style="margin-left:6px;">' + esc(m.sector) + '</span><span class="badge badge-over" style="margin-left:6px;">⚠ Férias por corrigir</span></div>' +
+        '<button type="button" class="btn btn-primary btn-sm" data-sick-fix="' + esc(x.vacation.id + '|' + x.sick.id) + '">' + (x.canFix ? 'Corrigir férias' : 'Abrir as férias') + '</button></div>' +
+        '<div style="font-size:13px;color:var(--text-muted);"><strong>Férias:</strong> ' + periodText(x.vacation.startDate, x.vacation.endDate, x.vacation.period) + '<br><strong>' + esc(x.sick.reason) + ':</strong> ' + periodText(x.sick.startDate, x.sick.endDate, x.sick.period) + '</div></div>';
+    });
+    var list = sick.concat(changes, days);
+    return list.length ? '<div class="card-header" style="margin-bottom:0;"><h3 class="card-title">Alterações, Correções e Dias de Férias por Decidir (' + list.length + ')</h3></div>' + list.join('') : '';
   }
 
   // Quadro «Férias por Ano» de quem aprova.
@@ -241,7 +248,7 @@
     return '<div class="card"><div class="card-header"><h3 class="card-title">Férias por Ano</h3><div style="display:flex;gap:8px;align-items:center;">' +
       '<select id="vac-table-year" class="input-select" aria-label="Ano">' + years.map(function (yy) { return '<option' + (yy === year ? ' selected' : '') + '>' + yy + '</option>'; }).join('') + '</select>' +
       '<button type="button" class="btn btn-secondary btn-sm" data-vacation-days="' + esc(S.getCurrentUser().id) + '">Os meus dias</button></div></div>' +
-      '<div class="table-wrap" style="max-height:420px;overflow:auto;"><table class="data-table"><thead><tr><th>Pessoa</th><th>Enfermaria</th><th class="num">Dias do ano</th><th class="num">Anos anteriores</th><th class="num">Aprovadas</th><th class="num">Pendentes</th><th class="num">Disponíveis</th><th></th><th class="no-print"></th></tr></thead><tbody>' +
+      '<div class="table-wrap" style="max-height:420px;overflow:auto;"><table class="data-table cards"><thead><tr><th>Pessoa</th><th>Enfermaria</th><th class="num">Dias do ano</th><th class="num">Anos anteriores</th><th class="num">Aprovadas</th><th class="num">Pendentes</th><th class="num">Disponíveis</th><th></th><th class="no-print"></th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="9" class="empty-state">Sem pessoas para os filtros atuais.</td></tr>') + '</tbody></table></div></div>';
   }
 
@@ -255,6 +262,7 @@
       });
     };
     on('data-vacation-days', function (id, b) { openDaysModal(id, Number(b.getAttribute('data-vacation-year')) || null); });
+    on('data-sick-fix', function (ids) { return App.Modals.fixSickVacation(ids.split('|')[0], ids.split('|')[1]); });
     on('data-request-change', function (id) { openChangeModal(id); });
     on('data-change-ok', function (id) { return decideChange(id, true); });
     on('data-change-no', function (id) { return decideChange(id, false); });

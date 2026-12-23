@@ -73,17 +73,23 @@
         '  <div class="modal-body"><p style="margin:0;color:var(--text);font-size:13.5px;line-height:1.55;">' + msgHtml + '</p></div>' +
         '  <div class="modal-footer" style="justify-content:flex-end;">' +
         '    <button type="button" class="btn btn-secondary" id="dlg-cancel">' + App.escapeHtml(cancelLabel) + '</button>' +
+        (opts.altLabel ? '    <button type="button" class="btn btn-danger" id="dlg-alt">' + App.escapeHtml(opts.altLabel) + '</button>' : '') +
         '    <button type="button" class="btn ' + confirmCls + '" id="dlg-confirm">' + App.escapeHtml(confirmLabel) + '</button>' +
         '  </div>' +
         '</div>'
       );
       dRoot.classList.remove('hidden');
+      if (opts.altLabel) dRoot.querySelector('#dlg-alt').addEventListener('click', function () { finishDialog('alt'); });
       dRoot.querySelector('#dlg-close-x').addEventListener('click', function () { finishDialog(false); });
       dRoot.querySelector('#dlg-cancel').addEventListener('click', function () { finishDialog(false); });
       var okBtn = dRoot.querySelector('#dlg-confirm');
       okBtn.addEventListener('click', function () { finishDialog(true); });
       dRoot.onclick = function (e) { if (e.target === dRoot) finishDialog(false); };
-      setTimeout(function () { if (okBtn && okBtn.focus) okBtn.focus(); }, 0);
+      // Numa ação que apaga ou perde dados, a tecla Enter não pode confirmar por engano: o foco fica em «Cancelar».
+      setTimeout(function () {
+        var first = opts.danger ? dRoot.querySelector('#dlg-cancel') : okBtn;
+        if (first && first.focus) first.focus();
+      }, 0);
     });
   }
 
@@ -141,11 +147,123 @@
     });
   }
 
+  var openedFrom = null; // o elemento que tinha o foco antes de abrir a janela
+
   function closeModal() {
     var root = getRoot();
     if (!root) return;
     root.classList.add('hidden');
     root.innerHTML = '';
+    if (openedFrom && document.contains(openedFrom) && openedFrom.focus) openedFrom.focus();
+    openedFrom = null;
+  }
+
+  // Há dados escritos pelo utilizador e ainda por gravar? Só interessa nas janelas com botão de gravar.
+  function hasUnsavedInput() {
+    var root = getRoot();
+    if (!root || root.classList.contains('hidden') || !root.querySelector('[id$="-save"]')) return false;
+    return Array.prototype.some.call(root.querySelectorAll('input,select,textarea'), function (el) {
+      if (!el.userTouched || el.type === 'search') return false;
+      if (el.type === 'checkbox' || el.type === 'radio') return el.checked !== el.defaultChecked;
+      if (el.tagName === 'SELECT') {
+        var had = Array.prototype.some.call(el.options, function (o) { return o.defaultSelected; });
+        return Array.prototype.some.call(el.options, function (o, i) { return o.selected !== (had ? o.defaultSelected : i === 0); });
+      }
+      return el.value !== el.defaultValue;
+    });
+  }
+
+  // Fechar com Escape, com o ✕ ou com um clique fora da janela (v3.1.0): se houver dados por gravar, pergunta primeiro.
+  async function requestClose() {
+    if (hasUnsavedInput() && !await openConfirmModal({
+      title: 'Fechar sem gravar?', message: 'Há alterações por gravar nesta janela. Se a fechar agora, perdem-se.',
+      confirmLabel: 'Fechar sem gravar', cancelLabel: 'Continuar a editar', danger: true
+    })) return;
+    closeModal();
+  }
+
+  // O teclado não sai da janela aberta (Tab e Shift+Tab).
+  function trapTab(e) {
+    if (e.key !== 'Tab') return;
+    var box = e.currentTarget;
+    var items = Array.prototype.filter.call(box.querySelectorAll('button,input,select,textarea,a[href],[tabindex]:not([tabindex="-1"])'), function (el) {
+      return !el.disabled && el.getClientRects().length;
+    });
+    if (!items.length) return;
+    var edge = e.shiftKey ? items[0] : items[items.length - 1];
+    if (document.activeElement === edge || !box.contains(document.activeElement)) {
+      e.preventDefault();
+      (e.shiftKey ? items[items.length - 1] : items[0]).focus();
+    }
+  }
+
+  // Remover uma pessoa (v3.1.0). A sugestão é desativar, que preserva o histórico. Usado nas fichas e nas listas da Equipa, Internos e Alunos.
+  async function removeMember(member) {
+    var S = App.Store;
+    var st = S.getState();
+    var count = function (list) { return (list || []).filter(function (x) { return x.memberId === member.id; }).length; };
+    var parts = [[count(st.absences), 'ausência(s)'], [count(st.internRotations), 'estágio(s)'], [count(st.internEvaluations) + count(st.studentEvaluations), 'avaliação(ões)']]
+      .filter(function (x) { return x[0]; }).map(function (x) { return x[0] + ' ' + x[1]; });
+    var name = '«' + App.formatMemberName(member) + '»';
+    var lost = 'Eliminar apaga a ficha' + (parts.length ? ' e, com ela, ' + parts.join(', ') : '') + '. Só se recupera repondo uma cópia de segurança.';
+    var active = member.active !== false;
+    var choice = await openConfirmModal(active ? {
+      title: 'Desativar ou eliminar?',
+      message: 'Recomenda-se desativar ' + name + ': deixa de contar nas presenças e de poder entrar na app, mas o histórico mantém-se e a ficha pode ser reativada a qualquer momento.\n\n' + lost,
+      confirmLabel: 'Desativar (recomendado)', altLabel: 'Eliminar'
+    } : { title: 'Eliminar definitivamente', message: 'A ficha de ' + name + ' já está inativa.\n\n' + lost, confirmLabel: 'Eliminar', danger: true });
+    if (!choice) return false;
+    var remove = !active || choice === 'alt';
+    if (active && remove && !await openConfirmModal({ title: 'Eliminar definitivamente', message: 'Tem a certeza de que pretende eliminar ' + name + '?\n\n' + lost, confirmLabel: 'Eliminar', danger: true })) return false;
+    try {
+      if (remove) await S.deleteMember(member.id);
+      else await S.saveMember(Object.assign({}, member, { active: false }));
+      App.UI.toast(remove ? 'Ficha eliminada.' : 'Pessoa desativada. O histórico mantém-se.', remove ? 'info' : 'success');
+      return true;
+    } catch (err) {
+      App.UI.toast(err.message, 'error');
+      return false;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Baixa durante as férias (v3.1.0)
+  // ---------------------------------------------------------------------------
+  function datesText(a) { return D.formatDatePT(a.startDate) + (a.endDate !== a.startDate ? ' a ' + D.formatDatePT(a.endDate) : ''); }
+
+  function sickFixText(x) {
+    var parts = App.Store.vacationWithoutSick(x.vacation, x.sick);
+    return parts.length ? 'As férias passam a ser de ' + parts.map(function (p) { return datesText({ startDate: p.start, endDate: p.end }); }).join(' e de ') + '.'
+      : 'As férias ficam canceladas, porque a baixa abrange todos os dias.';
+  }
+
+  // Pergunta se se corrigem já as férias. Sem correção automática possível (meio dia, por aprovar), abre o registo das férias.
+  async function fixSickVacation(vacationId, sickId) {
+    var x = App.Store.getSickVacations().find(function (y) { return y.vacation.id === vacationId && y.sick.id === sickId; });
+    if (!x) return false;
+    if (!x.canFix) {
+      openAbsenceModal({ absenceId: vacationId });
+      return false;
+    }
+    var m = App.Store.getMemberById(x.vacation.memberId);
+    if (!await openConfirmModal({
+      title: 'Corrigir as férias', confirmLabel: 'Corrigir férias', cancelLabel: 'Agora não',
+      message: (m ? App.formatMemberName(m) : 'Esta pessoa') + ' tem férias de ' + datesText(x.vacation) + ' e «' + x.sick.reason + '» de ' + datesText(x.sick) + '.\n\n' + sickFixText(x) + ' Os dias de férias não gozados voltam ao saldo.'
+    })) return false;
+    try {
+      await App.Store.correctSickVacation(vacationId, sickId);
+      App.UI.toast('Férias corrigidas.', 'success');
+      return true;
+    } catch (err) {
+      App.UI.toast(err.message, 'error');
+      return false;
+    }
+  }
+
+  // Depois de gravar ou aprovar uma baixa: há férias nesses dias que o utilizador possa corrigir já?
+  async function offerSickFix(absenceId) {
+    var list = App.Store.getSickVacationsToFix().filter(function (x) { return x.canFix && (x.sick.id === absenceId || x.vacation.id === absenceId); });
+    for (var i = 0; i < list.length; i++) await fixSickVacation(list[i].vacation.id, list[i].sick.id);
   }
 
   // Botão de gravar: ignora novos cliques enquanto a gravação anterior não termina (v2.21.0).
@@ -166,6 +284,7 @@
 
   function openModalHtml(title, bodyHtml, footerHtml) {
     var root = getRoot();
+    if (root.classList.contains('hidden')) openedFrom = document.activeElement;
     root.innerHTML = (
       '<div class="modal-card">' +
       '  <div class="modal-header"><h3>' + App.escapeHtml(title) + '</h3><button type="button" class="icon-btn" id="modal-close-x" aria-label="Fechar">✕</button></div>' +
@@ -175,17 +294,30 @@
     );
     root.classList.remove('hidden');
     var closeBtn = root.querySelector('#modal-close-x');
-    if (closeBtn) closeBtn.addEventListener('click', closeModal);
+    if (closeBtn) closeBtn.addEventListener('click', requestClose);
+    // Só conta o clique que começa e acaba fora da janela: selecionar texto e largar o rato cá fora não a fecha.
+    var pressed = null;
+    root.onmousedown = function (e) { pressed = e.target; };
     root.onclick = function (e) {
-      if (e.target === root) closeModal();
+      if (e.target === root && (!pressed || pressed === root)) requestClose();
     };
+    root.oninput = root.onchange = function (e) { if (e.isTrusted) e.target.userTouched = true; };
+    root.onkeydown = trapTab;
     if (App.UI && App.UI.enhanceDateInputs) {
       App.UI.enhanceDateInputs(root);
     }
+    // Em ecrãs táteis não se põe o cursor num campo, para não abrir logo o teclado.
+    var touch = global.matchMedia && global.matchMedia('(pointer: coarse)').matches;
+    var first = root.querySelector(touch ? '#modal-close-x' : '.modal-body input:not([disabled]):not([type="hidden"]), .modal-body select:not([disabled]), .modal-body textarea:not([disabled]), #modal-close-x');
+    if (first && first.focus) first.focus({ preventScroll: true });
   }
 
   function openAbsenceModal(opts) {
     opts = opts || {};
+    if (String(opts.absenceId || '').indexOf('descanso:') === 0) {
+      App.UI.toast('Descanso após uma noite de urgência: vem das Escalas e não é uma ausência registada.', 'info', 6000);
+      return;
+    }
     var state = App.Store.getState();
     var user = App.Store.getCurrentUser();
     var existing = opts.absenceId ? state.absences.find(function (a) { return a.id === opts.absenceId; }) : null;
@@ -232,6 +364,7 @@
       return '<option value="' + k + '"' + (k === periodVal ? ' selected' : '') + '>' + App.escapeHtml(p.label) + '</option>';
     }).join('');
 
+    var sickFixes = existing ? App.Store.getSickVacations(existing.memberId).filter(function (x) { return x.vacation.id === existing.id || x.sick.id === existing.id; }) : [];
     var disableMemberSelect = !canEdit || (isNew && App.isMemberRole(user.role)) || !isNew;
     var dis = canEdit ? '' : ' disabled';
 
@@ -257,6 +390,11 @@
       (canOpenRotation ? '<div class="banner banner-info"><div>Esta ausência pertence ao estágio «' + App.escapeHtml(rotation.title) + '». Para mudar as datas ou eliminá-la, abra o estágio.</div></div>' : '') +
       (existing && existing.change ? '<div class="banner banner-warning"><div><strong>' + App.escapeHtml(App.Vacations.changeText(existing)) + '.</strong>' + (existing.change.note ? ' Motivo: ' + App.escapeHtml(existing.change.note) : '') +
         (App.Store.Permissions.canDecideChange(existing) ? '<div style="margin-top:8px;display:flex;gap:8px;"><button type="button" class="btn btn-success btn-xs" id="abs-change-ok">Aceitar</button><button type="button" class="btn btn-danger btn-xs" id="abs-change-no">Recusar</button></div>' : '') + '</div></div>' : '') +
+      sickFixes.map(function (x, i) {
+        return '<div class="banner banner-warning"><div><strong>⚠ Férias por corrigir.</strong> Férias de ' + datesText(x.vacation) + ' e «' + App.escapeHtml(x.sick.reason) + '» de ' + datesText(x.sick) + (x.sick.status === 'pendente' ? ' (por aprovar)' : '') + '. ' +
+          (x.canFix ? sickFixText(x) + '<div style="margin-top:8px;"><button type="button" class="btn btn-primary btn-xs" data-sick-fix="' + i + '">Corrigir férias</button></div>'
+            : (App.Store.Permissions.canEditAbsence(x.vacation) ? 'Corrija as datas das férias no respetivo registo.' : 'A correção é feita por quem aprova as férias.')) + '</div></div>';
+      }).join('') +
       '<div id="abs-preview-box" class="stack-md"></div>'
     );
 
@@ -334,7 +472,17 @@
       var dutyHtml = duties.length ? '<div class="banner banner-warning"><div><strong>⚠ Tem ' + duties.length + ' turno(s) de urgência nestas datas:</strong> ' +
         duties.slice(0, 4).map(function (e) { return App.escapeHtml(App.Duty.shiftText(e)); }).join('; ') + (duties.length > 4 ? '…' : '') + '</div></div>' : '';
 
-      box.innerHTML = clashHtml + (
+      // Baixa sobre férias, ou férias já com uma baixa nesses dias (v3.1.0): regista-se e pede-se a correção.
+      var sickHtml = '';
+      if ((App.CONFIG.SICKNESS_REASONS || []).indexOf(reas) >= 0) {
+        var over = App.Store.getState().absences.filter(function (a) {
+          return a.memberId === mId && a.reason === 'Férias' && a.status !== 'rejeitada' && a.startDate <= eDate && a.endDate >= sDate;
+        });
+        if (over.length) sickHtml = '<div class="banner banner-warning"><div><strong>⚠ Há férias marcadas nestes dias:</strong> ' + over.map(datesText).join('; ') + '. A baixa pode ser registada, mas as férias têm de ser corrigidas para devolver os dias. ' +
+          (over.some(function (a) { return App.Store.Permissions.canEditAbsence(a); }) ? 'A app propõe a correção depois de gravar e aprovar a baixa.' : 'A app pede a correção a quem aprova as suas férias.') + '</div></div>';
+      }
+
+      box.innerHTML = clashHtml + sickHtml + (
         '<div class="banner banner-info"><div>' +
         '<strong>Duração calculada:</strong> ' + D.formatNumberPT(calc.workingDays) + ' dia(s) útil(eis) (' + D.formatNumberPT(calc.calendarDays) + ' de calendário, excluindo fins-de-semana e feriados PT).' +
         vacInfo +
@@ -349,6 +497,12 @@
     updatePreview();
 
     root.querySelector('#abs-cancel').addEventListener('click', closeModal);
+    Array.prototype.forEach.call(root.querySelectorAll('[data-sick-fix]'), function (btn) {
+      onSave(btn, async function () {
+        var x = sickFixes[Number(btn.getAttribute('data-sick-fix'))];
+        if (await fixSickVacation(x.vacation.id, x.sick.id)) closeModal();
+      });
+    });
 
     var rotBtn = root.querySelector('#abs-open-rotation');
     if (rotBtn) rotBtn.addEventListener('click', function () { openRotationModal({ rotationId: rotation.id }); });
@@ -372,7 +526,7 @@
       onSave(saveBtn, async function () {
         var statusEl = root.querySelector('#abs-status');
         try {
-          await App.Store.saveAbsence({
+          var savedAbsence = await App.Store.saveAbsence({
             id: existing ? existing.id : null,
             revision: existing ? existing.revision : 0,
             memberId: root.querySelector('#abs-member').value,
@@ -385,6 +539,7 @@
           });
           closeModal();
           App.UI.toast(isNew ? 'Ausência registada com sucesso.' : 'Ausência atualizada.', 'success');
+          if (savedAbsence) offerSickFix(savedAbsence.id);
         } catch (err) {
           App.UI.toast(err.message, 'error');
         }
@@ -418,6 +573,7 @@
           await App.Store.decideAbsence(existing.id, 'aprovada', '');
           closeModal();
           App.UI.toast('Pedido aprovado.', 'success');
+          offerSickFix(existing.id);
         } catch (err) {
           App.UI.toast(err.message, 'error');
         }
@@ -861,26 +1017,7 @@
     root.querySelector('#mem-cancel').addEventListener('click', closeModal);
     var delMemberBtn = root.querySelector('#mem-delete');
     if (delMemberBtn) {
-      delMemberBtn.addEventListener('click', async function () {
-        var absCount = App.Store.getState().absences.filter(function (a) { return a.memberId === existing.id; }).length;
-        var msg = 'Tem a certeza que pretende remover permanentemente "' + App.formatMemberName(existing) + '" da equipa?' +
-          (absCount > 0 ? '\n\nSerão também eliminados ' + absCount + ' registo(s) de ausência associados.' : '') +
-          '\n\n(Se pretende apenas preservar o histórico, desmarque "Membro ativo".)';
-        var confirmed = await openConfirmModal({
-          title: 'Remover membro da equipa',
-          message: msg,
-          confirmLabel: 'Remover',
-          danger: true
-        });
-        if (!confirmed) return;
-        try {
-          await App.Store.deleteMember(existing.id);
-          closeModal();
-          App.UI.toast('Elemento removido da equipa.', 'info');
-        } catch (err) {
-          App.UI.toast(err.message, 'error');
-        }
-      });
+      delMemberBtn.addEventListener('click', async function () { if (await removeMember(existing)) closeModal(); });
     }
     async function doSave(inviteMode) {
       try {
@@ -1667,22 +1804,7 @@
     root.querySelector('#int-cancel').addEventListener('click', closeModal);
     var delBtn = root.querySelector('#int-delete');
     if (delBtn) {
-      delBtn.addEventListener('click', async function () {
-        var confirmed = await openConfirmModal({
-          title: 'Remover interno',
-          message: 'Tem a certeza que pretende remover "' + App.formatMemberName(existing) + '" da equipa e dos Internos?',
-          confirmLabel: 'Remover',
-          danger: true
-        });
-        if (!confirmed) return;
-        try {
-          await App.Store.deleteMember(existing.id);
-          closeModal();
-          App.UI.toast('Interno removido.', 'info');
-        } catch (err) {
-          App.UI.toast(err.message, 'error');
-        }
-      });
+      delBtn.addEventListener('click', async function () { if (await removeMember(existing)) closeModal(); });
     }
 
     onSave(root.querySelector('#int-save'), async function () {
@@ -2136,22 +2258,7 @@
     root.querySelector('#stu-cancel').addEventListener('click', closeModal);
     var delBtn = root.querySelector('#stu-delete');
     if (delBtn) {
-      delBtn.addEventListener('click', async function () {
-        var confirmed = await openConfirmModal({
-          title: 'Remover aluno',
-          message: 'Tem a certeza que pretende remover "' + App.formatMemberName(existing) + '" da equipa e dos Alunos?',
-          confirmLabel: 'Remover',
-          danger: true
-        });
-        if (!confirmed) return;
-        try {
-          await App.Store.deleteMember(existing.id);
-          closeModal();
-          App.UI.toast('Aluno removido.', 'info');
-        } catch (err) {
-          App.UI.toast(err.message, 'error');
-        }
-      });
+      delBtn.addEventListener('click', async function () { if (await removeMember(existing)) closeModal(); });
     }
 
     onSave(root.querySelector('#stu-save'), async function () {
@@ -2438,6 +2545,10 @@
   App.Modals = {
     openInviteModal: openInviteModal,
     closeModal: closeModal,
+    requestClose: requestClose,
+    removeMember: removeMember,
+    fixSickVacation: fixSickVacation,
+    offerSickFix: offerSickFix,
     closeDialog: closeDialog,
     isDialogOpen: isDialogOpen,
     openConfirmModal: openConfirmModal,
