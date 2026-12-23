@@ -1899,6 +1899,9 @@ async function testAuditFixes218() {
   assert.ok(/Version 4\./.test(read('vendor/jspdf.umd.min.js').slice(0, 400)), 'jsPDF 4.x bundled');
   const pkg = JSON.parse(read('desktop/package.json'));
   assert.ok(parseInt(String(pkg.devDependencies.electron).replace(/\D*/, ''), 10) >= 43, 'Supported Electron major');
+  // (2.30.1) Instalador mais leve: só as línguas usadas (main.js pede pt-PT; en-US é a reserva do Chromium)
+  assert.deepStrictEqual(pkg.build.electronLanguages, ['pt-PT', 'en-US'], 'Only the needed browser languages are packaged');
+  assert.strictEqual(pkg.build.nsis.differentialPackage, false, 'Installer must use full compression (no differential updates)');
 }
 
 // (2.19.0) Mapa Temporal (Gantt): contagem «presentes/alocados» e exportações.
