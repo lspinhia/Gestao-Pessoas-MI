@@ -756,7 +756,7 @@
     pillEl.innerHTML = (
       '<span class="user-avatar">' + App.escapeHtml(initials) + '</span>' +
       '<span><strong>' + App.escapeHtml(displayName) + '</strong></span>' +
-      '<span class="badge ' + App.escapeHtml(roleCls) + '">' + App.escapeHtml(roleMeta.label) + '</span>' +
+      (state.disconnected ? '' : '<span class="badge ' + App.escapeHtml(roleCls) + '">' + App.escapeHtml(roleMeta.label) + '</span>') +
       '<svg class="user-pill-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>'
     );
     pillEl.setAttribute('role', 'button');
@@ -797,8 +797,8 @@
     var demoBox = document.getElementById('demo-role-box');
 
     if (state.mode === 'cloud') {
-      modeCard.classList.add('cloud');
-      modeTitle.textContent = 'Cloud Sincronizada';
+      modeCard.classList.toggle('cloud', !state.disconnected);
+      modeTitle.textContent = state.disconnected ? 'Sem ligação' : 'Cloud Sincronizada';
       modeSub.textContent = state.cloudUser ? state.cloudUser.email : 'Supabase ativo';
       cloudAuthBtn.classList.add('hidden');
       if (demoBox) demoBox.classList.add('hidden');
@@ -826,9 +826,41 @@
     }
   }
 
+  // (v3.0.2) Sessão iniciada, mas sem dados: falta de rede ou servidor indisponível. Não é falta de acesso.
+  function renderDisconnected(main) {
+    main.innerHTML = (
+      '<div class="card" id="offline-card" style="max-width:560px;margin:24px auto;">' +
+      '  <div class="card-header"><h3 class="card-title">Sem ligação</h3></div>' +
+      '  <p role="status" style="margin:0 0 12px;color:var(--text-muted);font-size:14px;line-height:1.55;">' +
+      '    Não foi possível obter os dados do Serviço. Verifique a ligação à internet. A app volta a tentar sozinha e abre assim que a ligação regressar.' +
+      '  </p>' +
+      '  <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+      '    <button type="button" class="btn btn-primary btn-sm" id="btn-offline-retry">Tentar de novo</button>' +
+      '    <button type="button" class="btn btn-secondary btn-sm" id="btn-offline-logout">Terminar sessão</button>' +
+      '  </div>' +
+      '</div>'
+    );
+    main.querySelector('#btn-offline-retry').addEventListener('click', async function (ev) {
+      var btn = ev.currentTarget;
+      btn.disabled = true;
+      btn.textContent = 'A tentar…';
+      if (await App.Store.reconnect()) return;
+      btn.disabled = false;
+      btn.textContent = 'Tentar de novo';
+      toast('Continua sem ligação.', 'warning');
+    });
+    main.querySelector('#btn-offline-logout').addEventListener('click', function () { endCloudSession('Sessão terminada.'); });
+  }
+
   function renderMain() {
     var main = document.getElementById('main-content');
     if (!main) return;
+
+    if (App.Store.getState().disconnected) {
+      updateChrome();
+      renderDisconnected(main);
+      return;
+    }
 
     if (!App.Store.Permissions.hasAppAccess()) {
       updateChrome();
@@ -940,7 +972,9 @@
     if (body.getAttribute('data-state') === wantReady) return;
     body.setAttribute('data-state', wantReady);
     if (!storeReady) {
-      body.innerHTML = '<p class="login-gate-text">A verificar a sessão…</p>';
+      body.innerHTML = '<p class="login-gate-text">' + (global.navigator && global.navigator.onLine === false
+        ? 'Sem ligação à internet. A app entra assim que a ligação regressar.'
+        : 'A verificar a sessão…') + '</p>';
       return;
     }
     body.innerHTML =
@@ -978,7 +1012,9 @@
     gate.addEventListener('click', function (ev) {
       var t = ev.target;
       if (!t || !t.id) return;
-      if (t.id === 'login-gate-signin') App.Modals.openAuthModal('login');
+      var mfaUser = App.Store.getState().mfaPendingUser;
+      if (t.id === 'login-gate-signin' && mfaUser) App.Modals.openMfaChallengeModal(mfaUser);
+      else if (t.id === 'login-gate-signin') App.Modals.openAuthModal('login');
       else if (t.id === 'login-gate-signup') App.Modals.openAuthModal('signup');
       else if (t.id === 'login-gate-local') {
         try { global.sessionStorage.setItem(LOCAL_BYPASS_KEY, '1'); } catch (e) { /* ignorar */ }

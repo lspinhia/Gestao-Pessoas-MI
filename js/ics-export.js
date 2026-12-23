@@ -66,7 +66,7 @@
       if (ev.description) lines.push('DESCRIPTION:' + escapeIcsText(ev.description));
       if (ev.location) lines.push('LOCATION:' + escapeIcsText(ev.location));
       if (ev.categories) lines.push('CATEGORIES:' + escapeIcsText(ev.categories));
-      lines.push('STATUS:' + (ev.status === 'TENTATIVE' ? 'TENTATIVE' : 'CONFIRMED'));
+      lines.push('STATUS:' + (['TENTATIVE', 'CANCELLED'].indexOf(ev.status) >= 0 ? ev.status : 'CONFIRMED'));
       lines.push('END:VEVENT');
     });
 
@@ -92,7 +92,7 @@
       var m = item && item.member ? item.member : (App.Store && App.Store.getMemberById ? App.Store.getMemberById(a.memberId) : null);
       var mName = m ? App.formatMemberName(m) : 'Membro';
       var pMeta = App.CONFIG.PERIODS[a.period] || App.CONFIG.PERIODS.full;
-      var sMeta = App.CONFIG.STATUSES[a.status] || App.CONFIG.STATUSES.pendente;
+      var sMeta = App.absenceStatus(a);
       var descParts = [
         'Pessoa: ' + mName + (m ? ' (' + m.sector + ' · ' + m.category + ')' : ''),
         'Razão: ' + a.reason,
@@ -104,10 +104,10 @@
         uid: 'abs-' + (a.id || App.uuid()) + '@gestao-pessoas',
         startDate: a.startDate,
         endDate: a.endDate || a.startDate,
-        summary: mName + ' — ' + a.reason + (pMeta.short ? ' (' + pMeta.short + ')' : '') + (a.status === 'pendente' ? ' [Pendente]' : ''),
+        summary: mName + ' — ' + a.reason + (pMeta.short ? ' (' + pMeta.short + ')' : '') + (a.status === 'aprovada' ? '' : ' [' + sMeta.label + ']'),
         description: descParts.join('\n'),
         categories: a.reason,
-        status: a.status === 'pendente' ? 'TENTATIVE' : 'CONFIRMED'
+        status: a.status === 'pendente' ? 'TENTATIVE' : (a.status === 'rejeitada' ? 'CANCELLED' : 'CONFIRMED')
       };
     });
     return buildCalendar(events, calName || 'Ausências — Gestão de Pessoas');

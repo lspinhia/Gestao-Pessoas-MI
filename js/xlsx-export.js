@@ -996,7 +996,10 @@
         rowErrors.push('Sector inválido (' + (rawSector || 'vazio') + ')');
       }
 
-      var defaultRole = category === 'Aluno' ? 'sem_acesso' : 'membro';
+      // (v3.0.2) Numa atualização, uma célula vazia ou uma coluna em falta mantém o que está na ficha; os valores por
+      // omissão só servem para pessoas novas.
+      if (matched && !title && titleKey !== '(sem titulo)' && titleKey !== 'sem titulo') title = matched.title || '';
+      var defaultRole = (matched && matched.role) || (category === 'Aluno' ? 'sem_acesso' : 'membro');
       var role = rawRole ? roleLookup[normalizeTextKey(rawRole)] : defaultRole;
       if (!role) {
         rowErrors.push('Perfil inválido (' + rawRole + ')');
@@ -1004,20 +1007,22 @@
 
       var specialty = rawSpec
         ? (specialtyLookup[normalizeTextKey(rawSpec)] || rawSpec)
-        : App.CONFIG.DEFAULT_SPECIALTY;
+        : ((matched && matched.specialty) || App.CONFIG.DEFAULT_SPECIALTY);
 
       var startRes = parseFlexibleDate(rawStart);
       if (!startRes.ok) rowErrors.push('Início permanência: ' + startRes.error);
       var endRes = parseFlexibleDate(rawEnd);
       if (!endRes.ok) rowErrors.push('Fim permanência: ' + endRes.error);
-      if (startRes.ok && endRes.ok && startRes.value && endRes.value && endRes.value < startRes.value) {
+      var stayStart = startRes.value || (matched && matched.stayStartDate) || null;
+      var stayEnd = endRes.value || (matched && matched.stayEndDate) || null;
+      if (startRes.ok && endRes.ok && stayStart && stayEnd && stayEnd < stayStart) {
         rowErrors.push('Fim da permanência anterior ao início');
       }
 
       var internStartRes = colMap.internStartDate ? parseFlexibleDate(rawInternStart) : { ok: true, value: null };
       if (!internStartRes.ok) rowErrors.push('Início internato: ' + internStartRes.error);
 
-      var quota = category === 'Aluno' ? 0 : 22;
+      var quota = matched && matched.vacationQuota != null ? matched.vacationQuota : (category === 'Aluno' ? 0 : 22);
       if (rawQuota !== '' && rawQuota !== null && rawQuota !== undefined) {
         var qNum = Number(String(rawQuota).replace(',', '.'));
         if (isNaN(qNum) || qNum < 0 || qNum > 60) {
@@ -1028,7 +1033,7 @@
       }
 
       var activeNorm = normalizeTextKey(rawActive);
-      var isActive = !(activeNorm === 'inativo' || activeNorm === 'nao' || activeNorm === 'false' || activeNorm === '0');
+      var isActive = !activeNorm && matched ? matched.active !== false : !(activeNorm === 'inativo' || activeNorm === 'nao' || activeNorm === 'false' || activeNorm === '0');
 
       if (rowErrors.length > 0) {
         errors.push({ rowNumber: rowIdx, name: rawName || rawEmail || ('Linha ' + rowIdx), messages: rowErrors });
@@ -1053,8 +1058,8 @@
         category: category,
         specialty: specialty,
         role: role,
-        stayStartDate: startRes.value,
-        stayEndDate: endRes.value,
+        stayStartDate: stayStart,
+        stayEndDate: stayEnd,
         vacationQuota: quota,
         hasInternStartDate: !!colMap.internStartDate,
         internStartDate: colMap.internStartDate ? internStartRes.value : undefined,
@@ -1070,11 +1075,11 @@
         hasOmNumber: !!colMap.omNumber,
         omNumber: colMap.omNumber ? (App.isMedicalCategory(category) ? rawOm : '') : undefined,
         hasMedicalSchool: !!colMap.medicalSchool,
-        medicalSchool: colMap.medicalSchool ? (App.isStudentCategory(category) ? (rawSchool || App.CONFIG.DEFAULT_MEDICAL_SCHOOL) : '') : undefined,
+        medicalSchool: colMap.medicalSchool ? (App.isStudentCategory(category) ? (rawSchool || (matched ? '' : App.CONFIG.DEFAULT_MEDICAL_SCHOOL)) : '') : undefined,
         hasStudentNumber: !!colMap.studentNumber,
         studentNumber: colMap.studentNumber ? (App.isStudentCategory(category) ? rawStuNum : '') : undefined,
         hasCurricularYear: !!colMap.curricularYear,
-        curricularYear: colMap.curricularYear ? (App.isStudentCategory(category) ? (rawCurYear || App.CONFIG.DEFAULT_STUDENT_YEAR) : '') : undefined,
+        curricularYear: colMap.curricularYear ? (App.isStudentCategory(category) ? (rawCurYear || (matched ? '' : App.CONFIG.DEFAULT_STUDENT_YEAR)) : '') : undefined,
         active: isActive
       });
     }

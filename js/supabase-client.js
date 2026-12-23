@@ -267,6 +267,7 @@
       decisionNote: row.decision_note || '',
       decidedAt: row.decided_at || null,
       cancelledAt: row.cancelled_at || null,
+      createdAt: row.created_at || null,
       // Pedido da própria pessoa para cancelar ou alterar esta ausência, já aprovada (v2.22.0).
       changeResult: row.change_result || null,
       change: row.change_type ? {
@@ -470,6 +471,8 @@
     var sb = getClient();
     if (!sb) return null;
     var res = await sb.auth.getSession();
+    // (v3.0.2) Sessão guardada, mas sem rede para a renovar: não é o mesmo que não haver sessão.
+    if (res.error && res.error.name === 'AuthRetryableFetchError') throw res.error;
     return res.data ? res.data.session : null;
   }
 
@@ -780,11 +783,31 @@
   // Conflito de edição: actualiza os dados e devolve uma mensagem limpa. Os outros erros seguem inalterados.
   function saveError(error) {
     var msg = String((error && error.message) || '');
+    // (v3.0.2) Recusas da base de dados em linguagem corrente.
+    if (msg.indexOf('row-level security') >= 0) {
+      return new Error('A base de dados não permite esta alteração com o seu perfil de acesso. Nada foi gravado.');
+    }
+    if (/Failed to fetch|NetworkError|Load failed/.test(msg)) {
+      return new Error('Sem ligação à base de dados: não foi possível confirmar a gravação. Verifique a internet e tente de novo.');
+    }
+    if (error && error.code === 'PGRST202') {
+      return new Error('A base de dados ainda não tem a atualização de que esta versão da app precisa. Nada foi gravado; avise um Administrador.');
+    }
     if (msg.indexOf('CONFLITO: ') !== 0) return error;
     if (App.Store && App.Store.queueRefresh) App.Store.queueRefresh();
     var err = new Error(msg.slice('CONFLITO: '.length));
     err.isConflict = true;
     return err;
+  }
+
+  // (v3.0.2) Sem erro mas sem linhas apagadas = a base de dados recusou (permissões) ou o registo já não existe: não fingir que apagou.
+  async function deleteRow(table, id) {
+    var res = await getClient().from(table).delete().eq('id', id).select('id');
+    if (res.error) throw saveError(res.error);
+    if (!res.data || !res.data.length) {
+      if (App.Store && App.Store.queueRefresh) App.Store.queueRefresh();
+      throw new Error('O registo não foi apagado (sem permissão ou já inexistente). Atualize a página e tente de novo.');
+    }
   }
 
   function mapAreaToDb(a) {
@@ -806,9 +829,7 @@
   }
 
   async function deleteAssignment(id) {
-    var sb = getClient();
-    var res = await sb.from('member_assignments').delete().eq('id', id);
-    if (res.error) throw saveError(res.error);
+    await deleteRow('member_assignments', id);
   }
 
   // Organização do Serviço (só administradores podem gravar; a RLS confirma)
@@ -820,9 +841,7 @@
   }
 
   async function deleteArea(id) {
-    var sb = getClient();
-    var res = await sb.from('areas').delete().eq('id', id);
-    if (res.error) throw saveError(res.error);
+    await deleteRow('areas', id);
   }
 
   async function upsertSector(x) {
@@ -1056,21 +1075,18 @@
   }
 
   async function deleteAbsence(id) {
-    var sb = getClient();
-    var res = await sb.from('absences').delete().eq('id', id);
-    if (res.error) throw saveError(res.error);
+    await deleteRow('absences', id);
   }
 
-  async function upsertInternRotation(rotation) {
-    var sb = getClient();
-    var res = await sb.from('intern_rotations').upsert(withRevision(mapRotationToDb(rotation), rotation)).select().single();
+  // (v3.0.2) O estágio externo e a sua ausência gravam-se e apagam-se numa só operação na base de dados: ou tudo ou nada.
+  async function saveInternRotation(rotation) {
+    var res = await getClient().rpc('save_intern_rotation', { p_rotation: withRevision(mapRotationToDb(rotation), rotation) });
     if (res.error) throw saveError(res.error);
-    return mapRotationFromDb(res.data);
+    return { rotation: mapRotationFromDb(res.data.rotation), absence: res.data.absence ? mapAbsenceFromDb(res.data.absence) : null };
   }
 
   async function deleteInternRotation(id) {
-    var sb = getClient();
-    var res = await sb.from('intern_rotations').delete().eq('id', id);
+    var res = await getClient().rpc('delete_intern_rotation', { p_id: id });
     if (res.error) throw saveError(res.error);
   }
 
@@ -1082,9 +1098,7 @@
   }
 
   async function deleteInternEvaluation(id) {
-    var sb = getClient();
-    var res = await sb.from('intern_evaluations').delete().eq('id', id);
-    if (res.error) throw saveError(res.error);
+    await deleteRow('intern_evaluations', id);
   }
 
   async function upsertStudentEvaluation(evaluation) {
@@ -1095,9 +1109,7 @@
   }
 
   async function deleteStudentEvaluation(id) {
-    var sb = getClient();
-    var res = await sb.from('student_evaluations').delete().eq('id', id);
-    if (res.error) throw saveError(res.error);
+    await deleteRow('student_evaluations', id);
   }
 
   async function upsertCoverageRule(rule) {
@@ -1140,7 +1152,8 @@
         sectors: (org.sectors || []).map(mapSectorToDb),
         members: backup.members.map(mapMemberToDb),
         assignments: (backup.assignments || []).map(mapAssignmentToDb),
-        absences: backup.absences.map(mapAbsenceToDb),
+        // (v3.0.2) A data de registo só segue na reposição; nas gravações normais, é a base de dados que a atribui.
+        absences: backup.absences.map(function (a) { return Object.assign(mapAbsenceToDb(a), { created_at: a.createdAt || null }); }),
         intern_rotations: (backup.internRotations || []).map(mapRotationToDb),
         intern_evaluations: (backup.internEvaluations || []).map(mapEvaluationToDb),
         student_evaluations: (backup.studentEvaluations || []).map(mapStudentEvaluationToDb),
@@ -1261,7 +1274,7 @@
     requestAbsenceChange: requestAbsenceChange,
     upsertVacationDays: upsertVacationDays,
     proposeVacationDays: proposeVacationDays,
-    upsertInternRotation: upsertInternRotation,
+    saveInternRotation: saveInternRotation,
     deleteInternRotation: deleteInternRotation,
     upsertInternEvaluation: upsertInternEvaluation,
     deleteInternEvaluation: deleteInternEvaluation,

@@ -1087,6 +1087,13 @@ create policy members_insert on public.members for insert to authenticated
       and private.my_has_area(private.sector_area(sector))
       and role in ('gestor_sector', 'membro_plus', 'membro', 'consulta', 'sem_acesso')
     )
+    -- (v3.0.2) A app grava com «upsert», que também passa por esta regra: o Coordenador pode gravar a sua própria ficha.
+    or (
+      (select private.get_my_role()) = 'coordenador'
+      and id = (select private.get_my_member_id())
+      and role = 'coordenador'
+      and private.my_has_area(private.sector_area(sector))
+    )
     -- (v2.14.0) O Gestor de Sector acrescenta pessoas ao seu sector, com perfis até Membro Plus.
     or (
       (select private.get_my_role()) = 'gestor_sector'
@@ -1302,7 +1309,7 @@ create policy settings_write on public.app_settings for all to authenticated
 
 -- ESTÁGIOS E AVALIAÇÕES DE INTERNOS / AVALIAÇÕES DE ALUNOS
 -- Ver: administrador, coordenador da área, gestor/consulta/membro plus da enfermaria, o próprio (internos).
--- Alterar: administrador, coordenador da área, gestor da enfermaria.
+-- Alterar: administrador, coordenador da área, gestor da enfermaria (os dois últimos nunca em relação a si próprios; v3.0.2).
 do $$
 declare t text;
 begin
@@ -1323,12 +1330,12 @@ begin
         using (
           (select private.is_admin())
           or (member_id <> (select private.get_my_member_id()) and private.coord_manages(member_id, current_date - 730, date '9999-12-31'))
-          or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id))
+          or ((select private.get_my_role()) = 'gestor_sector' and member_id <> (select private.get_my_member_id()) and private.same_sector_member(member_id))
         )
         with check (
           (select private.is_admin())
           or (member_id <> (select private.get_my_member_id()) and private.coord_manages(member_id, current_date - 730, date '9999-12-31'))
-          or ((select private.get_my_role()) = 'gestor_sector' and private.same_sector_member(member_id))
+          or ((select private.get_my_role()) = 'gestor_sector' and member_id <> (select private.get_my_member_id()) and private.same_sector_member(member_id))
         )$f$, t);
   end loop;
 end
@@ -1869,9 +1876,9 @@ begin
     end if;
   end if;
   insert into public.absences (id, member_id, start_date, end_date, period, reason, status, notes, decision_note, decided_at,
-      change_type, change_start, change_end, change_period, change_note, change_at, cancelled_at, change_result)
+      change_type, change_start, change_end, change_period, change_note, change_at, cancelled_at, change_result, created_at)
     select id, member_id, start_date, end_date, period, reason, status, notes, decision_note, decided_at,
-      change_type, change_start, change_end, change_period, change_note, change_at, cancelled_at, change_result
+      change_type, change_start, change_end, change_period, change_note, change_at, cancelled_at, change_result, coalesce(created_at, now())
       from jsonb_populate_recordset(null::public.absences, p -> 'absences') r where exists (select 1 from public.members m where m.id = r.member_id);
   insert into public.intern_rotations (id, member_id, title, location, rotation_type, start_date, end_date, absence_id, notes)
     select id, member_id, title, location, rotation_type, start_date, end_date, (select a.id from public.absences a where a.id = r.absence_id), notes
@@ -1910,6 +1917,84 @@ end;
 $$;
 revoke execute on function public.restore_backup(jsonb) from public, anon;
 grant execute on function public.restore_backup(jsonb) to authenticated;
+
+-- (d1) Estágios (v3.0.2). O estágio externo e a sua ausência «Estágio» gravam-se e apagam-se numa só operação: ou tudo ou nada.
+--      Correm com as permissões de quem chama (RLS), que continuam a decidir quem pode alterar o quê.
+create or replace function public.save_intern_rotation(p_rotation jsonb)
+returns jsonb language plpgsql security invoker set search_path = '' as $$
+declare
+  r public.intern_rotations := jsonb_populate_record(null::public.intern_rotations, p_rotation);
+  v_old public.intern_rotations;
+  v_abs public.absences;
+  v_notes text;
+  v_absence_id text;
+begin
+  if r.id is null or r.member_id is null or r.start_date is null or r.end_date is null or trim(coalesce(r.title, '')) = '' then
+    raise exception 'Faltam dados do estágio.';
+  end if;
+  r.rotation_type := coalesce(r.rotation_type, 'externo');
+  select * into v_old from public.intern_rotations where id = r.id for update;
+  if v_old.id is null and coalesce(r.revision, 0) > 0 then
+    raise exception 'CONFLITO: Este registo foi entretanto apagado por outra pessoa. Feche esta janela e confirme a lista atualizada.' using errcode = 'P0001';
+  end if;
+
+  if r.rotation_type = 'externo' then
+    v_notes := 'Estágio: ' || r.title || case when coalesce(r.location, '') <> '' then ' (' || r.location || ')' else '' end;
+    if v_old.absence_id is not null then
+      update public.absences a set member_id = r.member_id, start_date = r.start_date, end_date = r.end_date, period = 'full',
+          reason = 'Estágio', status = 'aprovada', notes = v_notes, decision_note = '', decided_at = coalesce(a.decided_at, now()),
+          change_type = null, change_start = null, change_end = null, change_period = null, change_note = null, change_at = null,
+          cancelled_at = null, change_result = null
+        where a.id = v_old.absence_id returning * into v_abs;
+    else
+      insert into public.absences (member_id, start_date, end_date, period, reason, status, notes, decision_note, decided_at)
+        values (r.member_id, r.start_date, r.end_date, 'full', 'Estágio', 'aprovada', v_notes, '', now()) returning * into v_abs;
+    end if;
+    if v_abs.id is null then
+      raise exception 'Sem permissão para alterar a ausência deste estágio. Nada foi gravado.' using errcode = '42501';
+    end if;
+    v_absence_id := v_abs.id;
+  end if;
+
+  if v_old.id is null then
+    insert into public.intern_rotations (id, member_id, title, location, rotation_type, start_date, end_date, absence_id, notes)
+      values (r.id, r.member_id, r.title, coalesce(r.location, ''), r.rotation_type, r.start_date, r.end_date, v_absence_id, coalesce(r.notes, ''))
+      returning * into r;
+  else
+    update public.intern_rotations x set member_id = r.member_id, title = r.title, location = coalesce(r.location, ''), rotation_type = r.rotation_type,
+        start_date = r.start_date, end_date = r.end_date, absence_id = v_absence_id, notes = coalesce(r.notes, ''), revision = coalesce(r.revision, 0)
+      where x.id = r.id returning * into r;
+    if v_absence_id is null and v_old.absence_id is not null then
+      delete from public.absences where id = v_old.absence_id;
+      if not found then
+        raise exception 'Sem permissão para apagar a ausência deste estágio. Nada foi gravado.' using errcode = '42501';
+      end if;
+    end if;
+  end if;
+  return jsonb_build_object('rotation', to_jsonb(r), 'absence', case when v_abs.id is not null then to_jsonb(v_abs) end);
+end;
+$$;
+revoke execute on function public.save_intern_rotation(jsonb) from public, anon;
+grant execute on function public.save_intern_rotation(jsonb) to authenticated;
+
+create or replace function public.delete_intern_rotation(p_id text)
+returns void language plpgsql security invoker set search_path = '' as $$
+declare v_absence_id text;
+begin
+  delete from public.intern_rotations where id = p_id returning absence_id into v_absence_id;
+  if not found then
+    raise exception 'O estágio não foi apagado (sem permissão ou já inexistente). Atualize a página e tente de novo.' using errcode = '42501';
+  end if;
+  if v_absence_id is not null then
+    delete from public.absences where id = v_absence_id;
+    if not found then
+      raise exception 'Sem permissão para apagar a ausência deste estágio. Nada foi apagado.' using errcode = '42501';
+    end if;
+  end if;
+end;
+$$;
+revoke execute on function public.delete_intern_rotation(text) from public, anon;
+grant execute on function public.delete_intern_rotation(text) to authenticated;
 
 -- (d) Férias e pedidos (v2.22.0)
 -- A própria pessoa preenche os seus dias de férias de um ano, que ficam a aguardar validação. Sem valores, retira o que preencheu.

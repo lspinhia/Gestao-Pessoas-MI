@@ -199,6 +199,9 @@
     var canEdit = isNew ? true : App.Store.Permissions.canEditAbsence(existing);
     var canDelete = existing ? App.Store.Permissions.canDeleteAbsence(existing) : false;
     var canApprove = existing ? App.Store.Permissions.canApproveAbsence(existing) : false;
+    // (v3.0.2) A ausência de um estágio externo altera-se no próprio estágio.
+    var rotation = existing ? App.Store.getAbsenceRotation(existing.id) : null;
+    var canOpenRotation = !!rotation && App.Store.Permissions.canManageRotation(rotation.memberId);
 
     var allowedMembers = isNew ? App.Store.Permissions.getAllowedTargetMembers() : App.Store.getActiveMembers();
     if (isNew && allowedMembers.length === 0) {
@@ -251,6 +254,7 @@
       ) : '') +
       '  <div class="form-field full"><label for="abs-notes">Observações</label><textarea id="abs-notes" class="textarea" placeholder="Notas opcionais..."' + dis + '>' + App.escapeHtml(notesVal) + '</textarea></div>' +
       '</form>' +
+      (canOpenRotation ? '<div class="banner banner-info"><div>Esta ausência pertence ao estágio «' + App.escapeHtml(rotation.title) + '». Para mudar as datas ou eliminá-la, abra o estágio.</div></div>' : '') +
       (existing && existing.change ? '<div class="banner banner-warning"><div><strong>' + App.escapeHtml(App.Vacations.changeText(existing)) + '.</strong>' + (existing.change.note ? ' Motivo: ' + App.escapeHtml(existing.change.note) : '') +
         (App.Store.Permissions.canDecideChange(existing) ? '<div style="margin-top:8px;display:flex;gap:8px;"><button type="button" class="btn btn-success btn-xs" id="abs-change-ok">Aceitar</button><button type="button" class="btn btn-danger btn-xs" id="abs-change-no">Recusar</button></div>' : '') + '</div></div>' : '') +
       '<div id="abs-preview-box" class="stack-md"></div>'
@@ -267,6 +271,7 @@
     if (existing && App.Store.Permissions.canRequestChange(existing)) {
       rightBtns.push('<button type="button" class="btn btn-primary" id="abs-request-change">' + (existing.change ? 'Ver o meu pedido' : 'Pedir cancelamento ou alteração') + '</button>');
     }
+    if (canOpenRotation) rightBtns.push('<button type="button" class="btn btn-primary" id="abs-open-rotation">Abrir o estágio</button>');
     if (canEdit) {
       var saveLabel = isNew && App.isMemberRole(user.role) ? 'Submeter Pedido' : 'Guardar';
       rightBtns.push('<button type="button" class="btn btn-primary" id="abs-save">' + saveLabel + '</button>');
@@ -344,6 +349,9 @@
     updatePreview();
 
     root.querySelector('#abs-cancel').addEventListener('click', closeModal);
+
+    var rotBtn = root.querySelector('#abs-open-rotation');
+    if (rotBtn) rotBtn.addEventListener('click', function () { openRotationModal({ rotationId: rotation.id }); });
 
     var chgBtn = root.querySelector('#abs-request-change');
     if (chgBtn) chgBtn.addEventListener('click', function () { App.Vacations.openChangeModal(existing.id); });
@@ -1422,6 +1430,44 @@
     });
   }
 
+  // (v3.0.2) O que a importação muda numa ficha existente. Uma célula vazia não muda nada.
+  function importChanges(m) {
+    var before = m.id ? App.Store.getMemberById(m.id) : null;
+    if (!before) return [];
+    var date = function (v) { return v ? D.formatDatePT(v) : ''; };
+    var roleLabel = function (r) { return (App.CONFIG.ROLES[r] || {}).label || r; };
+    var tutorName = function (id) { var t = id ? App.Store.getMemberById(id) : null; return t ? App.formatMemberName(t) : ''; };
+    var out = [];
+    function check(label, field, show, clearable) {
+      var next = m[field];
+      if (next === undefined || next === null || (next === '' && !clearable)) return;
+      var prev = before[field] === undefined || before[field] === null ? '' : before[field];
+      if (String(prev) === String(next)) return;
+      out.push({ label: label, from: show ? show(prev) : String(prev), to: show ? show(next) : String(next), key: field });
+    }
+    check('Perfil', 'role', roleLabel);
+    check('Estado', 'active', function (v) { return v === false ? 'Inativo' : 'Ativo'; });
+    check('Enfermaria', 'sector');
+    check('Categoria', 'category');
+    check('Título', 'title', null, true);
+    check('Nome', 'name');
+    check('Email', 'email');
+    check('Especialidade', 'specialty');
+    check('Plafond', 'vacationQuota', function (v) { return v + 'd'; });
+    check('Início da permanência', 'stayStartDate', date);
+    check('Fim da permanência', 'stayEndDate', date);
+    check('Início do internato', 'internStartDate', date);
+    check('Orientador', 'tutorId', tutorName);
+    check('Origem', 'originService');
+    check('Notas de formação', 'trainingNotes');
+    check('N.º mecanográfico', 'mecanografico');
+    check('N.º OM', 'omNumber');
+    check('Faculdade', 'medicalSchool');
+    check('N.º de aluno', 'studentNumber');
+    check('Ano curricular', 'curricularYear');
+    return out;
+  }
+
   function openTeamImportModal(parsed) {
     parsed = parsed || { valid: [], errors: [], createsCount: 0, updatesCount: 0 };
     var valid = parsed.valid || [];
@@ -1456,12 +1502,29 @@
       );
     }
 
-    var previewRows = valid.slice(0, 40).map(function (m) {
+    var changes = valid.map(importChanges);
+    var roleChanges = changes.filter(function (list) { return list.some(function (c) { return c.key === 'role'; }); }).length;
+    if (parsed.updatesCount) {
+      summaryHtml += '<div class="banner ' + (roleChanges ? 'banner-warning' : 'banner-info') + '" style="margin-bottom:12px;"><div>' +
+        (roleChanges ? '<strong>⚠ Muda o perfil de acesso de ' + roleChanges + ' pessoa(s).</strong> ' : '') +
+        'As células vazias e as colunas em falta mantêm o que está na ficha. Por baixo de cada nome vê o que muda.</div></div>';
+    }
+
+    // As fichas que mudam aparecem sempre, mesmo para lá das primeiras 40 linhas.
+    var shown = 0;
+    var previewRows = valid.map(function (m, i) {
+      if (i >= 40 && !changes[i].length) return '';
+      shown += 1;
+      var diffHtml = m.action !== 'update' ? '' : '<div style="font-size:12px;margin-top:4px;">' + (changes[i].length
+        ? changes[i].map(function (c) {
+          return '<div' + (c.key === 'role' ? ' style="color:var(--danger);font-weight:700;"' : '') + '>' + App.escapeHtml(c.label) + ': ' + App.escapeHtml(c.from || 'vazio') + ' → <strong>' + App.escapeHtml(c.to || 'vazio') + '</strong></div>';
+        }).join('')
+        : '<span style="color:var(--text-light);">Sem alterações</span>') + '</div>';
       var roleMeta = App.CONFIG.ROLES[m.role] || App.CONFIG.ROLES.membro;
       return (
         '<tr>' +
         '<td><span class="badge ' + (m.action === 'update' ? 'badge-sector' : 'badge-status-aprovada') + '">' + (m.action === 'update' ? 'Atualizar' : 'Novo') + '</span></td>' +
-        '<td><strong>' + App.escapeHtml(App.formatMemberName(m)) + '</strong><br><small style="color:var(--text-light);">' + App.escapeHtml(m.email || 'Sem email') + '</small></td>' +
+        '<td><strong>' + App.escapeHtml(App.formatMemberName(m)) + '</strong><br><small style="color:var(--text-light);">' + App.escapeHtml(m.email || 'Sem email') + '</small>' + diffHtml + '</td>' +
         '<td>' + App.escapeHtml(m.sector) + '</td>' +
         '<td>' + App.escapeHtml(m.category) + '</td>' +
         '<td>' + App.escapeHtml(roleMeta.label) + '</td>' +
@@ -1479,7 +1542,7 @@
         : '<div class="table-wrap" style="max-height:340px;overflow-y:auto;"><table class="data-table"><thead><tr><th>Ação</th><th>Nome / Email</th><th>Sector</th><th>Categoria</th><th>Perfil</th><th class="num">Plafond</th><th>Estado</th></tr></thead><tbody>' +
           previewRows +
           '</tbody></table></div>' +
-          (valid.length > 40 ? '<p class="help-text" style="margin-top:8px;">A mostrar os primeiros 40 de ' + valid.length + ' registos válidos.</p>' : '')
+          (shown < valid.length ? '<p class="help-text" style="margin-top:8px;">A mostrar ' + shown + ' de ' + valid.length + ' registos válidos (os restantes não têm alterações ou são novos).</p>' : '')
       )
     );
 

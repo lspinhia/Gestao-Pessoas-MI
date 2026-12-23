@@ -138,12 +138,14 @@
         });
       });
     });
+    // (v3.0.2) Uma enfermaria com mínimo definido e ninguém colocado também está abaixo do mínimo.
+    var hasTeam = data.members.length > 0;
     function wardRow(w, k) {
       var min = minRule[w.id + '|' + k] || 0;
       return {
         min: min,
         cells: cells[w.id][k].map(function (c) {
-          return { present: c.present, total: c.total, p: c.p, a: c.a, alert: !!min && c.total > 0 && c.present < min };
+          return { present: c.present, total: c.total, p: c.p, a: c.a, alert: !!min && hasTeam && c.present < min };
         })
       };
     }
@@ -178,7 +180,7 @@
     var dirMin = minRule['Direção|TOTAL'] || 0;
     var dir = {
       min: dirMin,
-      cells: dirCells.map(function (c) { return { present: c.present, total: c.total, p: c.p, a: c.a, alert: !!dirMin && c.total > 0 && c.present < dirMin }; })
+      cells: dirCells.map(function (c) { return { present: c.present, total: c.total, p: c.p, a: c.a, alert: !!dirMin && hasTeam && c.present < dirMin }; })
     };
     return { days: days, truncated: truncated, areas: areas, dir: dir };
   }
@@ -199,7 +201,7 @@
     }).join('') + '</tr>';
     function cell(c, label, idx) {
       var cls = 'cov-cell' + (c.alert ? ' cov-alert' : '');
-      if (!c.total) return '<td class="' + cls + '">—</td>';
+      if (!c.total && !c.alert) return '<td class="' + cls + '">—</td>';
       tipCells.push({ c: c, label: label, iso: cov.days[idx] });
       return '<td class="' + cls + '" data-rich-tip="cov:' + (tipCells.length - 1) + '">' + fmtFte(c.present) + '<small>/' + c.total + '</small></td>';
     }

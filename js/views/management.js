@@ -255,6 +255,11 @@
       if (user.role === 'gestor_sector' && App.isLeadershipRole(m.role) && !App.isDirSector(user.sector)) return false;
       if (!App.AreaFilter.allows(approvalsAreaFilter, m.sector)) return false;
       return true;
+    }).sort(function (a, b) {
+      // (v3.0.2) As decisões mais recentes primeiro (sem data de decisão, conta a de registo).
+      var x = Date.parse(a.decidedAt || a.createdAt || '') || 0;
+      var y = Date.parse(b.decidedAt || b.createdAt || '') || 0;
+      return y - x;
     }).slice(0, 12).map(function (a) {
       var m = App.Store.getMemberById(a.memberId);
       var sMeta = App.absenceStatus(a);
@@ -297,6 +302,7 @@
         '      <h3 class="card-title">Registo de Auditoria (Últimas Alterações &amp; Decisões)</h3>' +
         '      <button type="button" class="btn btn-secondary btn-sm no-print" id="audit-export-csv">Exportar CSV</button>' +
         '    </div>' +
+        '    <p class="help-text" style="margin:0 0 10px;">Mostram-se as 30 alterações mais recentes. O CSV inclui todas as que a app carregou (' + (state.mode === 'cloud' ? 'na Cloud, as últimas 200 do seu âmbito' : 'neste dispositivo, até 300') + ').</p>' +
         '    <div class="table-wrap"><table class="data-table"><thead><tr><th>Data / Hora</th><th>Utilizador</th><th>Ação</th><th>Sector</th><th>Detalhe</th></tr></thead><tbody>' +
         (auditRows || '<tr><td colspan="5" class="empty-state">Sem alterações registadas até ao momento.</td></tr>') +
         '    </tbody></table></div>' +

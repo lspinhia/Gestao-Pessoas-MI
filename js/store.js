@@ -158,20 +158,73 @@
     if (App.Cloud.isConfigured() && App.Cloud.isSdkAvailable()) {
       App.Cloud.initClient();
       try {
-        var session = await App.Cloud.getSession();
-        if (session && session.user) {
-          // Verificação em dois passos por concluir (v2.21.0): sem o código não há acesso aos dados.
-          if (await App.Cloud.needsMfa()) state.mfaPendingUser = session.user;
-          else await activateCloudSession(session.user);
-        }
+        await openSavedSession();
       } catch (e) {
-        console.warn('Sessão Supabase indisponível, mantém modo local:', e);
+        console.warn('Não foi possível ler os dados da Cloud:', e);
+        markDisconnected();
       }
     }
     notify();
     if (state.mode === 'local' && App.Backup && typeof App.Backup.maybeRunWeekly === 'function') {
       App.Backup.maybeRunWeekly();
     }
+  }
+
+  async function openSavedSession() {
+    var session = await App.Cloud.getSession();
+    if (session && session.user) {
+      // Verificação em dois passos por concluir (v2.21.0): sem o código não há acesso aos dados.
+      if (await App.Cloud.needsMfa()) state.mfaPendingUser = session.user;
+      else await activateCloudSession(session.user);
+    }
+    return !!(session && session.user);
+  }
+
+  // (v3.0.2) Há sessão, mas os dados não chegaram (sem rede ou servidor indisponível): a app mostra «Sem ligação» e
+  // volta a tentar sozinha, em vez de dizer que a pessoa não tem acesso.
+  var RETRY_MS = 15000;
+  var retryTimer = null;
+  function markDisconnected() {
+    state.mode = 'cloud';
+    state.disconnected = true;
+    state.cloudUser = state.cloudUser || { id: '', email: '' };
+    // Nada do que está guardado neste dispositivo em Modo Local pode aparecer como se fosse da Cloud.
+    state.members = [];
+    state.absences = [];
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(function () { reconnect().catch(function () {}); }, RETRY_MS);
+  }
+
+  var reconnecting = null;
+  // Nova tentativa (automática, ao voltar a rede ou pelo botão). Devolve true se os dados chegaram.
+  function reconnect() {
+    if (!state.disconnected) return Promise.resolve(true);
+    if (reconnecting) return reconnecting;
+    clearTimeout(retryTimer);
+    reconnecting = (async function () {
+      try {
+        var found = await openSavedSession();
+        if (!state.disconnected) return true;
+        // Sessão terminada entretanto, ou à espera do código da verificação em dois passos: volta ao ecrã de entrada.
+        var mfaUser = found ? state.mfaPendingUser : null;
+        deactivateCloud();
+        state.mfaPendingUser = mfaUser;
+        notify();
+        return true;
+      } catch (e) {
+        if (state.disconnected || state.mode === 'cloud') markDisconnected();
+        return false;
+      } finally {
+        reconnecting = null;
+      }
+    })();
+    return reconnecting;
+  }
+  if (global.addEventListener) {
+    global.addEventListener('online', function () {
+      if (state.disconnected) reconnect().catch(function () {});
+      else if (state.mode === 'cloud') queueRefresh(); // sem rede, as alterações dos outros não chegaram
+    });
   }
 
   async function activateCloudSession(user) {
@@ -184,7 +237,13 @@
     } catch (e) {
       // Ignorar se já associado ou se não existir
     }
-    await refreshFromCloud();
+    try {
+      await refreshFromCloud();
+    } catch (e) {
+      markDisconnected();
+      notify();
+      throw e;
+    }
     // Conta autenticada mas sem membro ativo associado (email não registado, inativo ou Sem Acesso).
     state.cloudProfileLinked = state.members.some(function (m) {
       return m.userId === user.id && m.active !== false && m.role !== 'sem_acesso';
@@ -237,6 +296,8 @@
     if (state.mode !== 'cloud') return;
     var data = await App.Cloud.fetchAllData(tables);
     if (state.mode !== 'cloud') return; // a sessão terminou durante a leitura
+    state.disconnected = false;
+    clearTimeout(retryTimer);
     // (v2.14.0) Membro Plus: as pessoas da enfermaria chegam só com o nome (diretório) e as ausências sem as notas.
     var dirMembers = (data.directoryMembers || []).map(function (m) {
       return normalizeMember(Object.assign({ role: 'membro', email: '', teamMember: true, isLimited: true }, m));
@@ -300,6 +361,8 @@
     App.Cloud.unsubscribeRealtime();
     App.Cloud.forgetData();
     state.mfaPendingUser = null;
+    state.disconnected = false;
+    clearTimeout(retryTimer);
     state.mode = 'local';
     state.cloudUser = null;
     state.cloudProfileLinked = null;
@@ -597,6 +660,15 @@
     return user.role === 'gestor_sector' && !!sameSectorMember(user, m) && m.id !== user.id;
   }
 
+  // Estágio externo a que pertence uma ausência «Estágio» (v3.0.2).
+  function getAbsenceRotation(absenceId) {
+    return (state.internRotations || []).find(function (r) { return r.absenceId === absenceId; }) || null;
+  }
+  function assertNotFromRotation(absenceId) {
+    var r = getAbsenceRotation(absenceId);
+    if (r) throw new Error('Esta ausência pertence ao estágio «' + r.title + '». Altere-a ou elimine-a no próprio estágio (separador Internos).');
+  }
+
   function sameSectorMember(user, member) {
     return !!(user && member && !App.isLeadershipRole(member.role) && userHasSector(user, member.sector));
   }
@@ -840,6 +912,8 @@
     canEditAbsence: function (absence) {
       var user = getCurrentUser();
       if (!absence || absence.isAnonymous) return false;
+      // (v3.0.2) A ausência de um estágio externo altera-se e apaga-se no próprio estágio, para nunca ficarem desencontrados.
+      if (getAbsenceRotation(absence.id)) return false;
       if (isAdmin(user)) return true;
       var m = getMemberById(absence.memberId);
       if (user.role === 'coordenador' && coordManages(user, m, absence.startDate, absence.endDate)) return true;
@@ -920,8 +994,6 @@
       return false;
     },
     canManageEvaluation: function (memberId) {
-      var user = getCurrentUser();
-      if (user.role === 'gestor_sector') return sameSectorMember(user, getMemberById(memberId));
       return Permissions.canManageRotation(memberId);
     },
     getAllowedTargetMembers: function () {
@@ -1002,6 +1074,7 @@
       throw new Error('Sem permissão para registar ausência para este membro.');
     }
     if (!isNew) {
+      assertNotFromRotation(payload.id);
       existing = state.absences.find(function (a) { return a.id === payload.id; });
       if (!existing || !Permissions.canEditAbsence(existing)) {
         throw new Error('Sem permissão para editar esta ausência.');
@@ -1020,7 +1093,8 @@
       if (App.isLeadershipRole(user.role)) {
         status = payload.status || 'aprovada';
       } else if (user.role === 'gestor_sector') {
-        status = (targetMember && targetMember.id !== user.id && targetMember.sector === user.sector)
+        // (v3.0.2) Vale para todas as enfermarias que o Gestor gere, não só para a sua.
+        status = (targetMember && targetMember.id !== user.id && sameSectorMember(user, targetMember))
           ? (payload.status || 'aprovada')
           : 'pendente';
       } else {
@@ -1056,6 +1130,7 @@
       // Uma ausência que deixa de estar aprovada ou cancelada perde o pedido e a marca respectivos (v2.22.0).
       change: existing && status === 'aprovada' ? existing.change || null : null,
       cancelledAt: existing && status === 'rejeitada' ? existing.cancelledAt || null : null,
+      createdAt: existing ? existing.createdAt || null : new Date().toISOString(),
       revision: revisionOf(payload, existing)
     };
     assertNoOverlap(record, existing);
@@ -1123,6 +1198,7 @@
   }
 
   async function deleteAbsence(id) {
+    assertNotFromRotation(id);
     var existing = state.absences.find(function (a) { return a.id === id; });
     if (!existing || !Permissions.canDeleteAbsence(existing)) {
       throw new Error('Sem permissão para eliminar esta ausência.');
@@ -1132,9 +1208,6 @@
     }
     var delMember = getMemberById(existing.memberId);
     state.absences = state.absences.filter(function (a) { return a.id !== id; });
-    state.internRotations.forEach(function (r) {
-      if (r.absenceId === id) r.absenceId = null;
-    });
     recordAudit(
       'eliminar',
       'ausencia',
@@ -1566,14 +1639,13 @@
     var location = (payload.location || '').trim();
     var notes = (payload.notes || '').trim();
     var existing = payload.id ? state.internRotations.find(function (r) { return r.id === payload.id; }) : null;
-    var absenceId = existing ? existing.absenceId : null;
-    var revision = revisionOf(payload, existing);
-
+    var oldAbsenceId = existing ? existing.absenceId : null;
+    var oldAbsence = oldAbsenceId ? state.absences.find(function (a) { return a.id === oldAbsenceId; }) : null;
+    var absRecord = null;
     if (rotationType === 'externo') {
-      var existingAbsence = absenceId ? state.absences.find(function (a) { return a.id === absenceId; }) : null;
-      var absRecord = {
-        id: existingAbsence ? existingAbsence.id : App.uuid(),
-        revision: existingAbsence ? existingAbsence.revision : 0,
+      absRecord = {
+        id: oldAbsence ? oldAbsence.id : App.uuid(),
+        revision: oldAbsence ? oldAbsence.revision : 0,
         memberId: payload.memberId,
         startDate: payload.startDate,
         endDate: payload.endDate,
@@ -1582,27 +1654,11 @@
         status: 'aprovada',
         notes: 'Estágio: ' + title + (location ? ' (' + location + ')' : ''),
         decisionNote: '',
-        decidedAt: new Date().toISOString()
+        decidedAt: (oldAbsence && oldAbsence.decidedAt) || new Date().toISOString(),
+        createdAt: (oldAbsence && oldAbsence.createdAt) || new Date().toISOString()
       };
-      assertNoOverlap(absRecord, existingAbsence);
-      if (state.mode === 'cloud') {
-        absRecord = await App.Cloud.upsertAbsence(absRecord);
-      }
-      var absIdx = state.absences.findIndex(function (a) { return a.id === absRecord.id; });
-      if (absIdx >= 0) state.absences[absIdx] = absRecord;
-      else state.absences.unshift(absRecord);
-      absenceId = absRecord.id;
-    } else if (absenceId) {
-      var oldAbs = state.absences.find(function (a) { return a.id === absenceId; });
-      if (oldAbs) {
-        if (state.mode === 'cloud') {
-          await App.Cloud.deleteAbsence(absenceId);
-        }
-        state.absences = state.absences.filter(function (a) { return a.id !== absenceId; });
-      }
-      absenceId = null;
+      assertNoOverlap(absRecord, oldAbsence);
     }
-
     var rotRecord = {
       id: payload.id || App.uuid(),
       memberId: payload.memberId,
@@ -1611,13 +1667,18 @@
       rotationType: rotationType,
       startDate: payload.startDate,
       endDate: payload.endDate,
-      absenceId: absenceId || null,
+      absenceId: absRecord ? absRecord.id : null,
       notes: notes,
-      revision: revision
+      revision: revisionOf(payload, existing)
     };
+    // (v3.0.2) Na Cloud, o estágio e a sua ausência gravam-se juntos na base de dados: se algo falhar, não fica nada a meio.
     if (state.mode === 'cloud') {
-      rotRecord = await App.Cloud.upsertInternRotation(rotRecord);
+      var saved = await App.Cloud.saveInternRotation(rotRecord);
+      rotRecord = saved.rotation;
+      absRecord = saved.absence;
     }
+    state.absences = state.absences.filter(function (a) { return a.id !== oldAbsenceId && !(absRecord && a.id === absRecord.id); });
+    if (absRecord) state.absences.unshift(absRecord);
     var rIdx = state.internRotations.findIndex(function (r) { return r.id === rotRecord.id; });
     var wasNewRot = rIdx < 0;
     if (rIdx >= 0) state.internRotations[rIdx] = rotRecord;
@@ -1644,17 +1705,11 @@
     if (!Permissions.canManageRotation(existing.memberId)) {
       throw new Error('Sem permissão para eliminar este estágio.');
     }
-    if (existing.absenceId) {
-      var linkedAbs = state.absences.find(function (a) { return a.id === existing.absenceId; });
-      if (linkedAbs) {
-        if (state.mode === 'cloud') {
-          await App.Cloud.deleteAbsence(existing.absenceId);
-        }
-        state.absences = state.absences.filter(function (a) { return a.id !== existing.absenceId; });
-      }
-    }
     if (state.mode === 'cloud') {
-      await App.Cloud.deleteInternRotation(id);
+      await App.Cloud.deleteInternRotation(id); // apaga também a ausência associada
+    }
+    if (existing.absenceId) {
+      state.absences = state.absences.filter(function (a) { return a.id !== existing.absenceId; });
     }
     state.internRotations = state.internRotations.filter(function (r) { return r.id !== id; });
     state.internEvaluations.forEach(function (ev) {
@@ -2024,27 +2079,28 @@
         accessScopes: existing ? (existing.accessScopes || []) : [],
         invitedAt: existing ? (existing.invitedAt || null) : null,
         userId: payload.userId || (existing ? existing.userId : null) || null,
-        title: payload.title != null ? String(payload.title).trim() : '',
+        // (v3.0.2) O mesmo vale para o título, a especialidade, o perfil, o plafond, a permanência e o estado.
+        title: payload.title != null ? String(payload.title).trim() : (existing ? (existing.title || '') : ''),
         name: String(payload.name).trim(),
         email: ((payload.email || '').trim() || (existing ? (existing.email || '') : '')).toLowerCase(),
         sector: payload.sector,
         category: payload.category,
-        specialty: payload.specialty || App.CONFIG.DEFAULT_SPECIALTY,
+        specialty: payload.specialty || (existing && existing.specialty) || App.CONFIG.DEFAULT_SPECIALTY,
         mecanografico: keep(payload.hasMecanografico, payload.mecanografico, 'mecanografico'),
         omNumber: keep(payload.hasOmNumber, payload.omNumber, 'omNumber'),
-        medicalSchool: payload.hasMedicalSchool ? String(payload.medicalSchool || '').trim() : (existing ? (existing.medicalSchool || '') : ''),
+        medicalSchool: keep(payload.hasMedicalSchool, payload.medicalSchool, 'medicalSchool'),
         studentNumber: keep(payload.hasStudentNumber, payload.studentNumber, 'studentNumber'),
-        curricularYear: payload.hasCurricularYear ? String(payload.curricularYear || '').trim() : (existing ? (existing.curricularYear || '') : ''),
-        role: payload.role || 'membro',
-        vacationQuota: Number(payload.vacationQuota != null ? payload.vacationQuota : 22),
-        stayStartDate: stayStart || null,
-        stayEndDate: stayEnd || null,
+        curricularYear: keep(payload.hasCurricularYear, payload.curricularYear, 'curricularYear'),
+        role: payload.role || (existing && existing.role) || 'membro',
+        vacationQuota: Number(payload.vacationQuota != null ? payload.vacationQuota : (existing && existing.vacationQuota != null ? existing.vacationQuota : 22)),
+        stayStartDate: stayStart || (existing && existing.stayStartDate) || null,
+        stayEndDate: stayEnd || (existing && existing.stayEndDate) || null,
         internYear: existing ? (existing.internYear || '') : '',
-        internStartDate: payload.hasInternStartDate ? (payload.internStartDate || null) : (existing ? (existing.internStartDate || null) : null),
+        internStartDate: payload.internStartDate || (existing && existing.internStartDate) || null,
         tutorId: payload.tutorId || (existing && !payload.tutorRaw ? (existing.tutorId || null) : null),
         originService: keep(payload.hasOriginService, payload.originService, 'originService'),
         trainingNotes: keep(payload.hasTrainingNotes, payload.trainingNotes, 'trainingNotes'),
-        active: payload.active !== false
+        active: payload.active != null ? payload.active !== false : (!existing || existing.active !== false)
       });
     });
 
@@ -2083,6 +2139,9 @@
         var matchedTutorId = tutorLookup[normalizeImportKey(payload.tutorRaw)];
         if (matchedTutorId) rec.tutorId = matchedTutorId;
       }
+      // Orientador não reconhecido: mantém-se o que está na ficha (v3.0.2).
+      var before = rec.tutorId ? null : getMemberById(rec.id);
+      if (before && before.tutorId) rec.tutorId = before.tutorId;
     });
 
     if (records.some(function (r) { return r.sector === App.UNASSIGNED.sectorId; })) await ensureUnassignedSector();
@@ -2545,12 +2604,13 @@
       return isMemberActiveOnDate(m, isoDate) && !App.isStudentCategory(m.category);
     });
     var alerts = [];
+    if (!active.length) return alerts; // equipa por preencher (ou ainda por carregar): não há o que avaliar
     // A Direção e as Coordenações têm uma única regra conjunta (guardada na enfermaria «Direção», categoria Total):
     // contam-se em conjunto todas as pessoas colocadas na Direção ou numa Coordenação. Outras regras desse grupo são ignoradas.
     var rules = (state.coverageRules || []).filter(function (r) {
       if (!Permissions.canViewSector(r.sector) || App.isStudentCategory(r.category)) return false;
       if (App.isDirSector(r.sector)) return r.sector === DIR_RULE_SECTOR && r.category === 'TOTAL';
-      return true;
+      return App.CONFIG.SECTORS.some(function (x) { return x.id === r.sector; }); // enfermarias removidas não alertam
     });
 
     for (var i = 0; i < rules.length; i++) {
@@ -2565,7 +2625,7 @@
         if (rule.category !== 'TOTAL' && m.category !== rule.category) return false;
         return true;
       });
-      if (pool.length === 0) continue;
+      // (v3.0.2) Ninguém colocado também é falta de cobertura: zero presentes, abaixo do mínimo.
 
       var presentFTE = 0;
       var presentFull = 0;
@@ -3197,8 +3257,10 @@
     };
   }
 
+  // Alertas de cobertura nos dias de uma ausência, só dos grupos a que a pessoa pertence (v3.0.2): os outros não dependem dela.
   function simulateAbsenceAlerts(candidateAbsence) {
     var customHolidays = state.settings.customHolidays || [];
+    var person = getMemberById(candidateAbsence.memberId);
     var days = D.eachDayBetween(candidateAbsence.startDate, candidateAbsence.endDate);
     var alerts = [];
     for (var i = 0; i < days.length; i++) {
@@ -3214,8 +3276,12 @@
         map[ab.memberId].push(ab);
       }
       var dayAlerts = evaluateCoverageAlertsForDay(day, map, customHolidays);
+      var sector = person ? getMemberSectorOn(person, day) : null;
       for (var k = 0; k < dayAlerts.length; k++) {
-        alerts.push(dayAlerts[k]);
+        var al = dayAlerts[k];
+        var affected = !person || ((al.sector === DIR_RULE_SECTOR ? App.isDirSector(sector) : al.sector === sector) &&
+          (al.category === 'TOTAL' || al.category === person.category));
+        if (affected) alerts.push(al);
       }
     }
     return alerts;
@@ -3642,6 +3708,8 @@
   function exportCSV(filename, headers, rows) {
     function csvEscape(v) {
       var s = v === null || v === undefined ? '' : String(v);
+      // (v3.0.2) Um texto começado por = + - @ seria executado pelo Excel como fórmula; números e telefones ficam como estão.
+      if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?[\d\s.,]+%?$/.test(s)) s = "'" + s;
       if (s.indexOf(';') >= 0 || s.indexOf('"') >= 0 || s.indexOf('\n') >= 0) {
         return '"' + s.replace(/"/g, '""') + '"';
       }
@@ -3706,6 +3774,8 @@
 
   App.Store = {
     init: init,
+    getAbsenceRotation: getAbsenceRotation,
+    reconnect: reconnect,
     subscribe: subscribe,
     getState: getViewState,
     getRawState: function () { return state; },

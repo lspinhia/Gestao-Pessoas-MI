@@ -561,7 +561,7 @@
                 '**Saldo de férias:** em [[Os Meus Pedidos de Ausência]] vê os dias do ano, os gozados e os disponíveis. Ver [[Férias por ano]], no capítulo das Aprovações.',
                 '**Permanência temporária:** quem tem datas de permanência só conta nos mapas e na cobertura durante esse período.'
               ] },
-              { t: 'note', x: 'Antes de guardar, a app simula o impacto e mostra um **Alerta de Cobertura Mínima** se alguma enfermaria ou categoria ficar abaixo do mínimo definido.' }
+              { t: 'note', x: 'Antes de guardar, a app simula o impacto e mostra um **Alerta de Cobertura Mínima** se a enfermaria ou a categoria da pessoa ficar abaixo do mínimo definido.' }
             ]
           }
         ]
@@ -907,7 +907,8 @@
               { t: 'steps', items: [
                 'Carregue em [[Modelo XLSX]] para descarregar o ficheiro Excel modelo, com listas e instruções.',
                 'Preencha uma linha por pessoa.',
-                'Carregue em [[Importar XLSX]]. Pessoas com o mesmo e-mail ou nome são atualizadas, sem duplicar; uma célula vazia não apaga o e-mail, a enfermaria, o orientador, a origem, as notas nem os números já registados.'
+                'Carregue em [[Importar XLSX]]. Pessoas com o mesmo e-mail ou nome são atualizadas, sem duplicar; uma célula vazia ou uma coluna em falta mantém o que está na ficha.',
+                'Antes de confirmar, veja por baixo de cada nome o que muda. Uma mudança do perfil de acesso surge a vermelho.'
               ] },
               { t: 'note', x: '**Internos ainda sem enfermaria:** um Administrador pode importá-los com a coluna Sector vazia. Ficam na área provisória **Por atribuir**, criada pela app. Quando souber as enfermarias, preencha-as no mesmo ficheiro e importe-o de novo: a enfermaria passa a contar desde o início do estágio.' },
               { t: 'p', x: 'A equipa exporta-se para CSV, XLSX formatado ou PDF, com escolha de Sector, Categoria, Função, Especialidade e Estado.' }
@@ -931,7 +932,7 @@
             id: 'd-in-estagios', title: 'Estágios & Rotações',
             blocks: [
               { t: 'list', items: [
-                '**Estágio Externo:** cria e mantém automaticamente uma ausência «Estágio» nos Calendários, para que o interno não conte como presente durante a rotação.',
+                '**Estágio Externo:** cria e mantém automaticamente uma ausência «Estágio» nos Calendários, para que o interno não conte como presente durante a rotação. Essa ausência só se altera ou elimina no próprio estágio.',
                 '**Estágio Interno:** fica apenas no registo formativo.',
                 'Exportável para calendário (.ics).'
               ] }
@@ -1133,6 +1134,7 @@
                 '**«A duração do pedido parece errada.»** A app conta apenas dias úteis e desconta fins de semana e feriados; meios-dias contam 0,5.',
                 '**«Aparece um alerta de cobertura.»** Algum dia fica abaixo do mínimo definido para a enfermaria. O pedido pode ser submetido na mesma; quem decide verá o alerta.',
                 '**«A app Windows diz que há uma versão nova.»** Carregue no link do aviso e instale por cima; os dados não se perdem, porque estão na Cloud.',
+                '**«A app diz Sem ligação.»** Não conseguiu obter os dados do Serviço, quase sempre por falta de internet. Volta a tentar sozinha; também pode carregar em [[Tentar de novo]].',
                 '**«Vejo dados antigos.»** Recarregue a página ({{F5}}). Na app web instalada, feche e volte a abrir.'
               ] }
             ]

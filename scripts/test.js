@@ -1485,7 +1485,7 @@ async function testAreaFilterHistoryAndServiceView() {
   });
   // 2.14.0: Gestor de Sector gere o seu sector; Membro Plus recebe só o diretório da enfermaria
   const mig2140 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.14.0_gestor_e_membro_plus.sql'), 'utf8');
-  ['absences_select', 'members_select', 'members_insert', 'members_update', 'members_delete'].forEach(function (pol) {
+  ['absences_select', 'members_select', 'members_update', 'members_delete'].forEach(function (pol) {
     assert.strictEqual(polOf(mig2140, pol), polOf(schema, pol), 'Migration 2.14.0 and schema.sql define the same ' + pol);
   });
   const fnSrc = function (src, name) { const i = src.indexOf('create or replace function ' + name); return src.slice(i, src.indexOf('$$;', i)); };
@@ -2884,6 +2884,188 @@ function testAbsenceLists300() {
   assert.ok(read('sw.js').includes("'./js/views/ausencias.js'") && read('index.html').includes('js/views/ausencias.js'));
 }
 
+// ---------------------------------------------------------------------------
+// v3.0.2: correcções da auditoria independente
+// ---------------------------------------------------------------------------
+async function testFixes302() {
+  const read = (p) => fs.readFileSync(path.join(rootDir, p), 'utf8');
+  const plain = (x) => JSON.parse(JSON.stringify(x));
+  const person = (id, sector, role, extra) => Object.assign({ id, title: '', name: 'Pessoa ' + id, email: id + '@x.pt', sector, category: 'Especialista', role, vacationQuota: 22, active: true, teamMember: true }, extra || {});
+  const { sandbox } = createAppSandbox();
+  const App = sandbox.App;
+  const S = App.Store;
+  const st = S.getState();
+  const as = (id) => { st.demoUserId = id; };
+  st.members = [person('adm', 'Direção', 'administrador'), person('coo', 'Coord. C', 'coordenador'),
+    person('ges', 'Med. 1-D', 'gestor_sector', { category: 'Interno Formação Específica', accessScopes: ['sector:Med. 2-A'] }),
+    person('ife', 'Med. 1-D', 'membro_plus', { title: 'Dr.', category: 'Interno Formação Específica', vacationQuota: 27, stayStartDate: '2026-01-01', stayEndDate: '2030-12-31', specialty: 'Cardiologia', tutorId: 'coo' }),
+    person('m2a', 'Med. 2-A', 'membro')];
+  st.absences = [];
+  st.internRotations = [];
+  st.coverageRules = [];
+  st.settings = { customHolidays: [], alertOnlyWorkingDays: true };
+
+  // 1. Importação: sem as colunas opcionais, a ficha existente fica como está.
+  as('adm');
+  const ExcelJS = require(path.join(rootDir, 'vendor/exceljs.min.js'));
+  sandbox.ExcelJS = ExcelJS;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Equipa');
+  ws.addRow(['Nome', 'Email', 'Sector', 'Categoria']);
+  ws.addRow(['Pessoa ife', 'ife@x.pt', 'Med. 2-A', 'Interno Formação Específica']);
+  ws.addRow(['Pessoa Nova', 'nova@x.pt', 'Med. 2-A', 'Especialista']);
+  const parsed = await App.XlsxExport.parseTeamXLSX(await wb.xlsx.writeBuffer());
+  assert.strictEqual(parsed.errors.length, 0);
+  await S.importTeamMembers(parsed.valid);
+  const ife = S.getMemberById('ife');
+  assert.deepStrictEqual([ife.role, ife.title, ife.vacationQuota, ife.stayStartDate, ife.stayEndDate, ife.specialty, ife.tutorId, ife.active, ife.sector],
+    ['membro_plus', 'Dr.', 27, '2026-01-01', '2030-12-31', 'Cardiologia', 'coo', true, 'Med. 2-A']);
+  const added = st.members.find((m) => m.email === 'nova@x.pt');
+  assert.deepStrictEqual([added.role, added.vacationQuota], ['membro', 22], 'New people still get the defaults');
+  // Orientador desconhecido: mantém-se o da ficha.
+  await S.importTeamMembers([Object.assign({}, parsed.valid[0], { hasTutor: true, tutorRaw: 'Ninguém', tutorId: null })]);
+  assert.strictEqual(S.getMemberById('ife').tutorId, 'coo');
+  S.getMemberById('ife').sector = 'Med. 1-D';
+  st.assignments = [];
+
+  // 2. Cobertura: ninguém colocado também alerta; enfermarias removidas não; e a ausência só mostra os alertas do seu grupo.
+  st.coverageRules = [{ id: 'r1', sector: 'Med. 2-F', category: 'TOTAL', minPresent: 1 }, { id: 'r2', sector: 'Removida', category: 'TOTAL', minPresent: 1 },
+    { id: 'r3', sector: 'Med. 1-D', category: 'Interno Formação Específica', minPresent: 2 }];
+  const alerts = plain(S.getDaySnapshot('2027-03-10', { filters: {} }).coverageAlerts);
+  assert.deepStrictEqual(alerts.map((a) => [a.sector, a.actualPresent, a.totalInGroup]), [['Med. 2-F', 0, 0]]);
+  const sim = plain(S.simulateAbsenceAlerts({ id: 'n', memberId: 'ife', startDate: '2027-03-10', endDate: '2027-03-10', period: 'full', reason: 'Férias', status: 'aprovada' }));
+  assert.deepStrictEqual(sim.map((a) => a.sector), ['Med. 1-D']);
+  st.coverageRules = [];
+
+  // 3. Estágio externo: a ausência só se altera no próprio estágio, e apaga-se com ele.
+  const rot = await S.saveInternRotation({ memberId: 'ife', title: 'Nefrologia', location: 'Hospital X', rotationType: 'externo', startDate: '2027-05-03', endDate: '2027-05-28' });
+  const linked = st.absences.find((a) => a.id === rot.absenceId);
+  assert.strictEqual(linked.reason, 'Estágio');
+  assert.strictEqual(S.Permissions.canEditAbsence(linked), false);
+  await assert.rejects(() => S.deleteAbsence(linked.id), /pertence ao estágio «Nefrologia»/);
+  await assert.rejects(() => S.saveAbsence(Object.assign({}, linked, { endDate: '2027-05-10' })), /pertence ao estágio/);
+  await S.saveInternRotation(Object.assign({}, rot, { endDate: '2027-05-14' }));
+  assert.deepStrictEqual(st.absences.map((a) => [a.id, a.endDate]), [[linked.id, '2027-05-14']]);
+  await S.saveInternRotation(Object.assign({}, st.internRotations[0], { rotationType: 'interno' }));
+  assert.strictEqual(st.absences.length, 0, 'An internal rotation has no absence');
+  await S.saveInternRotation(Object.assign({}, st.internRotations[0], { rotationType: 'externo' }));
+  assert.strictEqual(st.absences.length, 1);
+  await S.deleteInternRotation(rot.id);
+  assert.strictEqual(st.absences.length + st.internRotations.length, 0);
+
+  // 4. Gestor de Sector: regista já aprovado em todas as enfermarias que gere e não se avalia a si próprio.
+  as('ges');
+  assert.strictEqual((await S.saveAbsence({ memberId: 'm2a', startDate: '2027-06-01', endDate: '2027-06-02', reason: 'Folgas' })).status, 'aprovada');
+  assert.strictEqual((await S.saveAbsence({ memberId: 'ges', startDate: '2027-06-01', endDate: '2027-06-02', reason: 'Folgas' })).status, 'pendente');
+  assert.strictEqual(S.Permissions.canManageEvaluation('ges'), false);
+  assert.strictEqual(S.Permissions.canManageEvaluation('ife'), true);
+
+  // 5. Decisões recentes: pela data da decisão, e não pela ordem em que os dados chegam.
+  as('adm');
+  st.absences = [];
+  for (let i = 1; i <= 14; i += 1) {
+    st.absences.push({ id: 'd' + i, memberId: 'm2a', startDate: '2027-07-' + String(i).padStart(2, '0'), endDate: '2027-07-' + String(i).padStart(2, '0'), period: 'full', reason: 'Folgas', status: 'aprovada', notes: '', decisionNote: 'nota-' + i + '.', decidedAt: '2027-01-' + String(i).padStart(2, '0') + 'T10:00:00Z' });
+  }
+  const html = App.Views.Approvals.render();
+  const order = (html.slice(html.indexOf('Decisões Recentes')).match(/nota-\d+\./g) || []);
+  assert.strictEqual(order[0], 'nota-14.');
+  assert.strictEqual(order.length, 12);
+
+  // 6. .ICS: uma ausência rejeitada ou cancelada não sai como confirmada.
+  const ics = App.IcsExport.buildAbsencesICS([Object.assign({}, st.absences[0], { status: 'rejeitada', cancelledAt: '2027-01-01T00:00:00Z' })]);
+  assert.ok(/STATUS:CANCELLED/.test(ics) && ics.includes('[Cancelada]'));
+
+  // 7. CSV: um texto não corre como fórmula; números e telefones ficam iguais.
+  let csv = '';
+  sandbox.Blob = function (parts) { csv = parts.join(''); };
+  sandbox.URL = { createObjectURL: () => 'x', revokeObjectURL() {} };
+  sandbox.document.createElement = () => ({ click() {} });
+  sandbox.document.body = { appendChild() {}, removeChild() {} };
+  S.exportCSV('x.csv', ['A'], [['=1+1'], ['@x'], ['-2,5'], ['+351 210 000 000'], ['-nota'], [-3]]);
+  assert.deepStrictEqual(csv.replace('\uFEFF', '').split('\r\n'), ['A', "'=1+1", "'@x", '-2,5', '+351 210 000 000', "'-nota", '-3']);
+
+  // 8. Cloud: apagar sem efeito é um erro; estágio e ausência numa só chamada; erros em português; sem rede não é «Sem Acesso».
+  const cloudBox = createAppSandbox();
+  const C = cloudBox.sandbox;
+  let online = false;
+  let deleted = [];
+  let rpcError = null;
+  const calls = [];
+  const rows = { members: [{ id: 'adm', user_id: 'u1', name: 'Adm', email: 'adm@x.pt', sector: 'Direção', category: 'Especialista', role: 'administrador', active: true, revision: 1 }],
+    absences: [{ id: 'a1', member_id: 'adm', start_date: '2027-03-01', end_date: '2027-03-05', period: 'full', reason: 'Férias', status: 'aprovada', revision: 1, created_at: '2025-01-02T03:04:05Z' }] };
+  const offline = { message: 'TypeError: Failed to fetch' };
+  function from(table) {
+    let data = rows[table] || [];
+    let one = false;
+    let error = online ? null : offline;
+    const q = {
+      select() { return q; }, order() { return q; }, range(a, b) { data = data.slice(a, b + 1); return q; }, limit() { return q; }, eq() { return q; },
+      single() { one = true; return q; }, maybeSingle() { one = true; return q; },
+      delete() { data = deleted; return q; },
+      upsert() { error = { code: '42501', message: 'new row violates row-level security policy for table "members"' }; return q; },
+      then(ok, ko) { return Promise.resolve({ data: error ? null : (one ? data[0] || null : data), count: data.length, error }).then(ok, ko); }
+    };
+    return q;
+  }
+  C.supabase = { createClient: () => ({
+    from,
+    rpc: async (name, args) => {
+      calls.push([name, args]);
+      if (!online) return { data: null, error: offline };
+      if (name === 'save_intern_rotation' && !rpcError) {
+        const r = Object.assign({}, args.p_rotation, { revision: 1, absence_id: 'na' });
+        return { data: { rotation: r, absence: { id: 'na', member_id: r.member_id, start_date: r.start_date, end_date: r.end_date, reason: 'Estágio', status: 'aprovada', revision: 1 } }, error: null };
+      }
+      return { data: null, error: name === 'save_intern_rotation' ? rpcError : null };
+    },
+    auth: { onAuthStateChange() {}, getSession: async () => ({ data: { session: { user: { id: 'u1', email: 'adm@x.pt' } } }, error: null }), mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: {}, error: null }) } },
+    channel() { const c = { on() { return c; }, subscribe() { return c; } }; return c; },
+    removeChannel() {}
+  }) };
+  cloudBox.load('js/supabase-client.js');
+  C.App.Cloud.saveConfig('https://exemplo.invalid', 'chave');
+  C.console = Object.assign({}, console, { warn() {} });
+  const CS = C.App.Store;
+  const cst = CS.getState();
+  await CS.init();
+  assert.strictEqual(cst.disconnected, true);
+  assert.strictEqual(CS.Permissions.hasAppAccess(), false);
+  assert.strictEqual(await CS.reconnect(), false, 'Still offline');
+  online = true;
+  assert.strictEqual(await CS.reconnect(), true);
+  assert.strictEqual(cst.disconnected, false);
+  assert.strictEqual(CS.getCurrentUser().id, 'adm');
+
+  await assert.rejects(() => CS.deleteAbsence('a1'), /não foi apagado/);
+  assert.strictEqual(cst.absences.length, 1, 'A refused delete stays on the screen');
+  const backup = JSON.parse(CS.exportBackupJSON());
+  await C.App.Cloud.restoreBackup(backup);
+  assert.strictEqual(calls.filter((c) => c[0] === 'restore_backup')[0][1].p.absences[0].created_at, '2025-01-02T03:04:05Z');
+  deleted = [{ id: 'a1' }];
+  await CS.deleteAbsence('a1');
+  assert.strictEqual(cst.absences.length, 0);
+  await assert.rejects(() => C.App.Cloud.upsertMember(cst.members[0]), /não permite esta alteração com o seu perfil/);
+
+  cst.members.push(person('ife', 'Med. 1-D', 'membro', { category: 'Interno Formação Específica' }));
+  rpcError = { code: 'PGRST202', message: 'Could not find the function' };
+  await assert.rejects(() => CS.saveInternRotation({ memberId: 'ife', title: 'X', rotationType: 'externo', startDate: '2027-05-03', endDate: '2027-05-04' }), /ainda não tem a atualização/);
+  assert.strictEqual(cst.absences.length + cst.internRotations.length, 0, 'Nothing is left halfway');
+  rpcError = null;
+  const saved = await CS.saveInternRotation({ memberId: 'ife', title: 'X', rotationType: 'externo', startDate: '2027-05-03', endDate: '2027-05-04' });
+  assert.strictEqual(saved.absenceId, 'na');
+  assert.strictEqual(cst.absences[0].id, 'na');
+
+  // 9. A actualização da base de dados e o schema.sql têm de ser iguais.
+  const mig = read('supabase/migracoes/3.0.2_correcoes.sql');
+  const schema = read('supabase/schema.sql');
+  const cut = (src, from2, to) => { const i = src.indexOf(from2); assert.ok(i >= 0, from2); return src.slice(i, src.indexOf(to, i)); };
+  ['public.save_intern_rotation(', 'public.delete_intern_rotation(', 'public.restore_backup('].forEach((f) => {
+    assert.strictEqual(cut(mig, 'create or replace function ' + f, '$$;'), cut(schema, 'create or replace function ' + f, '$$;'), f);
+  });
+  assert.strictEqual(cut(mig, 'create policy members_insert', '\n  );'), cut(schema, 'create policy members_insert', '\n  );'));
+  assert.strictEqual(cut(mig, 'create policy %1$s_write', '$f$, t);'), cut(schema, 'create policy %1$s_write', '$f$, t);'));
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -2920,7 +3102,8 @@ const tests = [
   ['Rotas kept up to date from Google sheets (2.28.0)', testDutySheets228],
   ['Interns imported without a ward, placed later (2.29.0)', testUnassignedInterns229],
   ['Column titles stay visible in long tables (2.30.0)', testStickyHeads230],
-  ['Absence lists, grouped menu and new reason (3.0.0)', testAbsenceLists300]
+  ['Absence lists, grouped menu and new reason (3.0.0)', testAbsenceLists300],
+  ['Audit fixes: import, coverage, rotations, deletes, offline start (3.0.2)', testFixes302]
 ];
 
 (async function runAll() {

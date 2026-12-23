@@ -2,9 +2,9 @@
 
 Aplicação web e desktop autónoma (HTML5 + CSS3 + JavaScript vanilla, sem build) para gestão de presenças, ausências, aprovações e análises do Serviço de Medicina Interna (quatro áreas, cada uma com as suas enfermarias). Deriva da app Gestão de Pessoas da Área C (versão 1.6.0), que substitui.
 
-> Versão 2.3.0: correcções da auditoria (cópia semanal e estado das ausências para Administradores, histórico de colocações em todas as contagens, coluna Área nas exportações), ecrã de entrada obrigatório na versão web, painel de cobertura por área, gestão de áreas e enfermarias, convite por email, filtros memorizados e textos (manual e privacidade) do Serviço.
+> **Versão actual:** ver `APP_VERSION` em `js/config.js`; o que mudou em cada versão está nas [Releases](https://github.com/lspinhia/Gestao-Pessoas-MI/releases).
 >
-> **Actualização da base de dados:** quem já tem o projecto Supabase criado deve executar uma vez `supabase/migracoes/2.3.1_vista_servico.sql` no SQL Editor (instalações novas: basta `supabase/schema.sql`).
+> **Actualização da base de dados:** quem já tem o projecto Supabase criado executa no SQL Editor, por ordem e uma vez cada, os ficheiros de `supabase/migracoes/` posteriores à versão que tem (instalações novas: basta `supabase/schema.sql`).
 
 ## Funcionalidades Principais
 
@@ -53,6 +53,6 @@ Para que cada pessoa aceda por link com o seu próprio login e permissões reais
 2. No menu **SQL Editor** do Supabase, cole e execute o conteúdo completo de `supabase/schema.sql`.
 3. Em **Project Settings → API**, copie o **Project URL** e a **anon public key**.
 4. Tem duas opções para ligar a aplicação:
-   - **Opção A (por utilizador na interface):** Abra a app, vá a **Definições & Cloud**, cole o URL e a Key, clique em **Guardar Configuração Supabase**, crie a primeira conta com o seu email (numa base de dados ainda sem membros, esta primeira conta é promovida automaticamente a **Coordenador**; a partir daí só é possível criar conta com emails registados na aba **Equipa**) e clique em **Enviar Dados Locais para Cloud** se quiser migrar dados guardados localmente.
+   - **Opção A (por utilizador na interface):** Abra a app, vá a **Definições & Cloud**, cole o URL e a Key, clique em **Guardar Configuração Supabase**, crie a primeira conta com o seu email (numa base de dados ainda sem membros, esta primeira conta é promovida automaticamente a **Administrador**; a partir daí só é possível criar conta com emails registados na aba **Equipa**) e clique em **Enviar Dados Locais para Cloud** se quiser migrar dados guardados localmente.
    - **Opção B (já pré-configurada no link partilhado):** Antes de publicar a pasta, preencha `DEFAULT_SUPABASE.url` e `DEFAULT_SUPABASE.anonKey` em `js/config.js`.
 5. **Publicar o link gratuito:** Arraste a pasta do projeto para o [Netlify Drop](https://app.netlify.com/drop) ou publique via **GitHub Pages** / **Vercel**. Partilhe o URL com a equipa; cada membro cria a conta usando o email registado pelo Coordenador na aba **Equipa**.
