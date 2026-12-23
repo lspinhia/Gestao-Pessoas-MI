@@ -294,7 +294,7 @@
       var calc = D.calculateAbsenceDays({ startDate: sDate, endDate: eDate, period: per }, customHolidays);
       var vacInfo = '';
       var overHtml = '';
-      if (reas === 'Férias') {
+      if (reas === 'Férias' && !(existing && existing.isMasked)) {
         // O saldo é calculado como ficaria com este registo, ano a ano (v2.22.0): editar não conta os dias duas vezes.
         for (var vy = Number(sDate.slice(0, 4)); vy <= Number(eDate.slice(0, 4)); vy++) {
           var vac = App.Store.getMemberVacationBalance(mId, vy, { id: existing ? existing.id : 'tmp-preview', memberId: mId, startDate: sDate, endDate: eDate, period: per, reason: reas, status: 'aprovada' });

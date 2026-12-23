@@ -1449,10 +1449,10 @@
     );
   }
 
-  // Membro Clássico e Membro Plus não conhecem o motivo das ausências dos colegas (v2.20.0): filtrar por razão
-  // daria contagens erradas, pelo que o filtro não lhes é apresentado.
+  // O Membro Clássico não conhece o motivo das ausências dos colegas (v2.20.0): filtrar por razão
+  // daria contagens erradas, pelo que o filtro não lhe é apresentado.
   function reasonsAreHidden() {
-    return App.isMemberRole(App.Store.getCurrentUser().role);
+    return App.Store.getCurrentUser().role === 'membro';
   }
 
   function render() {

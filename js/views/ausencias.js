@@ -3,7 +3,8 @@
  *   ausencias            Todas as Ausências
  *   ausencias-gerais     todas menos os estágios
  *   ausencias-estagios   só os estágios que são ausências (externos), com o nome e o local
- * Substitui a antiga vista «6. Lista» dos Calendários. Membro Clássico e Membro Plus vêem apenas as suas ausências.
+ * Substitui a antiga vista «6. Lista» dos Calendários. O Membro Clássico vê apenas as suas ausências; o Membro Plus vê também as dos colegas da
+ * enfermaria (menos Coordenadores e Administradores), com o motivo mas sem as notas (v3.0.1).
  */
 (function (global) {
   'use strict';
@@ -43,12 +44,14 @@
   function isInternshipList() { return route === 'ausencias-estagios'; }
 
   function ownOnly() {
-    return App.isMemberRole(App.Store.getCurrentUser().role);
+    return App.Store.getCurrentUser().role === 'membro';
   }
 
-  // Quem só vê as suas ausências não abre a lista de um colega.
+  // Só se abre a lista de quem se pode consultar.
   function canOpenMember(memberId) {
-    return !ownOnly() || memberId === App.Store.getCurrentUser().id;
+    var me = App.Store.getCurrentUser();
+    if (memberId === me.id || !App.isMemberRole(me.role)) return true;
+    return !ownOnly() && App.Store.Permissions.canViewMember(App.Store.getMemberById(memberId));
   }
 
   function statusId(a) {

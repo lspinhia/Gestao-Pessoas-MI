@@ -237,7 +237,7 @@
     if (state.mode !== 'cloud') return;
     var data = await App.Cloud.fetchAllData(tables);
     if (state.mode !== 'cloud') return; // a sessão terminou durante a leitura
-    // (v2.14.0) Membro Plus: as pessoas da enfermaria chegam só com o nome (diretório) e as ausências como «Ausência».
+    // (v2.14.0) Membro Plus: as pessoas da enfermaria chegam só com o nome (diretório) e as ausências sem as notas.
     var dirMembers = (data.directoryMembers || []).map(function (m) {
       return normalizeMember(Object.assign({ role: 'membro', email: '', teamMember: true, isLimited: true }, m));
     });
@@ -630,10 +630,10 @@
     return visible;
   }
 
-  // (v2.14.0) Membro Plus: as ausências dos colegas surgem só como «Ausência», sem motivo nem notas.
+  // Membro Plus: vê o motivo das ausências dos colegas (v3.0.1), mas não as notas.
   // Na Cloud a base de dados já as entrega assim; em Modo Local aplica-se aqui a mesma regra.
   function limitedAbsence(a) {
-    return Object.assign({}, a, { reason: 'Ausência', notes: '', decisionNote: '', isMasked: true });
+    return Object.assign({}, a, { notes: '', decisionNote: '', isMasked: true });
   }
   function absencesForViewer() {
     var user = getCurrentUser();
@@ -683,7 +683,7 @@
       var col = getMemberById(a.memberId);
       if (col && col.active !== false && !App.isLeadershipRole(col.role) && col.sector === user.sector) {
         // (v2.20.0) Sem o motivo: numa enfermaria pequena, a categoria e as datas bastariam para identificar a pessoa.
-        return Object.assign(limitedAbsence(a), { isAnonymous: true });
+        return Object.assign(limitedAbsence(a), { reason: 'Ausência', isAnonymous: true });
       }
       return a;
     });

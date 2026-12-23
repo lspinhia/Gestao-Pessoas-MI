@@ -1489,7 +1489,9 @@ async function testAreaFilterHistoryAndServiceView() {
     assert.strictEqual(polOf(mig2140, pol), polOf(schema, pol), 'Migration 2.14.0 and schema.sql define the same ' + pol);
   });
   const fnSrc = function (src, name) { const i = src.indexOf('create or replace function ' + name); return src.slice(i, src.indexOf('$$;', i)); };
-  ['private.gestor_manages', 'public.get_sector_directory'].forEach(function (f) {
+  const mig301 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/3.0.1_membro_plus_motivos.sql'), 'utf8');
+  assert.strictEqual(fnSrc(mig301, 'public.get_sector_directory'), fnSrc(schema, 'public.get_sector_directory'), 'Latest directory (3.0.1) and schema.sql match');
+  ['private.gestor_manages'].forEach(function (f) {
     assert.strictEqual(fnSrc(mig2140, f), fnSrc(schema, f), 'Migration 2.14.0 and schema.sql define the same ' + f);
   });
   assert(!/in \('gestor_sector', 'consulta', 'membro_plus'\)/.test(polOf(schema, 'members_select')), 'Membro Plus no longer reads full member records');
@@ -1762,7 +1764,7 @@ async function testGestorAndMemberPlusProfiles() {
   assert(P2.isLimitedViewer() && !P2.canViewAnalyticsTab() && !P2.canViewEvaluations(), 'Membro Plus: limited, no Análises, no evaluations');
   const st2 = A2.Store.getState();
   const abs = st2.absences.find(function (a) { return a.id === 'a1'; });
-  assert.strictEqual(abs.reason, 'Ausência', 'Membro Plus sees others\' absences only as «Ausência»');
+  assert.notStrictEqual(abs.reason, 'Ausência', 'Membro Plus sees the reason of ward colleagues (3.0.1)');
   assert.strictEqual(abs.notes, '', 'Membro Plus does not see absence notes');
   assert.strictEqual(st2.internEvaluations.length, 0, 'Membro Plus sees no evaluations');
   assert.strictEqual(A2.Store.getMemberById('mc').email, '', 'Membro Plus does not see e-mails of others');
@@ -2796,16 +2798,21 @@ function testAbsenceLists300() {
   const abs = (id, memberId, startDate, endDate, reason, status, extra) =>
     Object.assign({ id, memberId, startDate, endDate, reason, status, period: 'full', notes: '' }, extra || {});
   const data = {
-    members: [person('m1', 'Ana Silva', 'Med. 1-D', 'administrador'), person('m2', 'Bruno Costa', 'Med. 1-D', 'membro_plus'), person('m3', 'Carla Dias', 'Med. 2-B', 'membro')],
+    members: [person('m1', 'Ana Silva', 'Med. 1-D', 'administrador'), person('m2', 'Bruno Costa', 'Med. 1-D', 'membro_plus'), person('m3', 'Carla Dias', 'Med. 2-B', 'membro'),
+      person('m4', 'Duarte Reis', 'Med. 1-D', 'membro'), person('m5', 'Eva Lima', 'Med. 1-D', 'coordenador')],
     absences: [
       abs('a1', 'm1', '2026-07-10', '2026-07-10', 'Férias', 'aprovada'),
       abs('a2', 'm2', '2025-07-07', '2025-07-11', 'Estágio', 'aprovada', { notes: 'Estágio: Nefrologia (Hospital X)' }),
       abs('a3', 'm3', '2026-09-07', '2026-09-08', NEW, 'pendente'),
       abs('a4', 'm2', '2026-08-03', '2026-08-03', 'Folgas', 'rejeitada'),
       abs('a5', 'm2', '2026-08-04', '2026-08-04', 'Folgas', 'rejeitada', { cancelledAt: '2026-08-01T10:00:00Z' }),
-      abs('a6', 'm3', '2026-10-05', '2026-10-06', 'Estágio', 'aprovada', { notes: 'Ação externa' })
+      abs('a6', 'm3', '2026-10-05', '2026-10-06', 'Estágio', 'aprovada', { notes: 'Ação externa' }),
+      abs('a7', 'm4', '2024-03-04', '2024-03-05', 'Baixa/Atestado', 'aprovada', { notes: 'nota privada' }),
+      abs('a8', 'm4', '2024-05-06', '2024-05-07', 'Estágio', 'aprovada'),
+      abs('a9', 'm5', '2024-03-04', '2024-03-05', 'Férias', 'aprovada')
     ],
-    internRotations: [{ id: 'r1', memberId: 'm2', title: 'Nefrologia', location: 'Hospital X', rotationType: 'externo', startDate: '2025-07-07', endDate: '2025-07-11', absenceId: 'a2' }],
+    internRotations: [{ id: 'r1', memberId: 'm2', title: 'Nefrologia', location: 'Hospital X', rotationType: 'externo', startDate: '2025-07-07', endDate: '2025-07-11', absenceId: 'a2' },
+      { id: 'r2', memberId: 'm4', title: 'Cardiologia', location: 'Hospital Y', rotationType: 'externo', startDate: '2024-05-06', endDate: '2024-05-07', absenceId: 'a8' }],
     internEvaluations: [], coverageRules: [], settings: { customHolidays: [], alertOnlyWorkingDays: true }, demoUserId: 'm1'
   };
   const { sandbox } = createAppSandbox({ gpmi_dados_v1: JSON.stringify(data), gpmi_calendar_prefs_v1: JSON.stringify({ subView: 'lista' }) });
@@ -2815,9 +2822,9 @@ function testAbsenceLists300() {
   const ids = (route) => { V.setRoute(route); return V.getRecords().map((r) => r.absence.id).sort().join(); };
 
   // Três listas: a soma das duas últimas é a primeira; recusadas e canceladas só pelo filtro do estado.
-  assert.strictEqual(ids('ausencias'), 'a1,a2,a3,a6');
-  assert.strictEqual(ids('ausencias-gerais'), 'a1,a3');
-  assert.strictEqual(ids('ausencias-estagios'), 'a2,a6');
+  assert.strictEqual(ids('ausencias'), 'a1,a2,a3,a6,a7,a8,a9');
+  assert.strictEqual(ids('ausencias-gerais'), 'a1,a3,a7,a9');
+  assert.strictEqual(ids('ausencias-estagios'), 'a2,a6,a8');
   assert.ok(!V.render().includes('data-abs-flt="reason"'), 'No reason filter in Estágios');
   assert.ok(V.render().includes('Nefrologia') && V.render().includes('Hospital X') && V.render().includes('Ação externa'));
   assert.strictEqual(V.exportInfo().internships, true);
@@ -2825,26 +2832,36 @@ function testAbsenceLists300() {
   const st = V.state();
   st.status = ['rejeitada']; assert.strictEqual(ids('ausencias'), 'a4');
   st.status = ['cancelada']; assert.strictEqual(ids('ausencias'), 'a5');
-  st.status = 'ALL'; assert.strictEqual(ids('ausencias').split(',').length, 6);
+  st.status = 'ALL'; assert.strictEqual(ids('ausencias').split(',').length, 9);
   st.reason = [NEW]; assert.strictEqual(ids('ausencias'), 'a3');
   st.reason = 'ALL'; st.dates = 'range'; st.from = '2026-07-10'; st.to = '2026-09-07';
   assert.strictEqual(ids('ausencias'), 'a1,a3,a4,a5');
   st.to = ''; assert.strictEqual(ids('ausencias'), 'a1,a3,a4,a5,a6');
   st.search = 'dias'; assert.strictEqual(ids('ausencias'), 'a3,a6');
   st.search = ''; st.area.area = App.getSectorGroupKey('Med. 2-B'); assert.strictEqual(ids('ausencias'), 'a3,a6');
-  assert.strictEqual(ids('ausencias-gerais'), 'a1,a3', 'Each list keeps its own filters');
+  assert.strictEqual(ids('ausencias-gerais'), 'a1,a3,a7,a9', 'Each list keeps its own filters');
   let went = '';
   App.Router = { navigate: (r) => { went = r; }, refresh: () => {} };
   V.openMember('m2');
   assert.strictEqual(went + ids('ausencias'), 'ausenciasa2', 'Opening a person clears the other filters');
 
-  // Membro Plus e Membro Clássico: só as próprias ausências.
+  // Membro Plus (v3.0.1): toda a enfermaria, menos Coordenadores e Administradores, com o motivo mas sem as notas.
   App.Store.setDemoUser('m2');
   V.state().memberId = 'ALL';
-  assert.strictEqual(ids('ausencias'), 'a2');
-  assert.strictEqual(ids('ausencias-gerais'), '');
+  assert.strictEqual(ids('ausencias'), 'a2,a7,a8');
+  assert.strictEqual(ids('ausencias-gerais'), 'a7');
+  assert.strictEqual(ids('ausencias-estagios'), 'a2,a8');
+  V.setRoute('ausencias');
+  assert.ok(V.render().includes('data-abs-flt="reason"') && V.render().includes('Baixa/Atestado') && !V.render().includes('nota privada'));
+  assert.strictEqual(V.getRecords().find((x) => x.absence.id === 'a7').absence.reason, 'Baixa/Atestado');
+  assert.ok(App.Views.Calendars.render().includes('id="flt-reason"'));
+  assert.ok(!App.renderMemberLink(data.members[0]).includes('button') && App.renderMemberLink(data.members[3]).includes('button'));
+  // Membro Clássico: só as próprias.
+  App.Store.setDemoUser('m3');
+  assert.strictEqual(ids('ausencias'), 'a3,a6');
   assert.ok(!V.render().includes('data-abs-flt="memberId"') && V.render().includes('apenas as suas ausências'));
-  assert.ok(!App.renderMemberLink(data.members[0]).includes('button') && App.renderMemberLink(data.members[1]).includes('button'));
+  assert.ok(!App.renderMemberLink(data.members[1]).includes('button'));
+  assert.ok(!App.Views.Calendars.render().includes('id="flt-reason"'), 'Membro Clássico still has no reasons');
   App.Store.setDemoUser('m1');
 
   // A antiga vista «6. Lista» guardada volta à Mensal.

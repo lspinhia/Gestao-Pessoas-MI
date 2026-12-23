@@ -54,7 +54,7 @@
       ['**Administrador**', 'Todo o Serviço.', 'Tudo: pessoas, ausências, aprovações, regras, áreas, enfermarias, feriados, perfis e convites.'],
       ['**Coordenador de Área**', 'Todo o Serviço: a sua área e, só para consulta, a informação integral das outras áreas.', 'Gere pessoas, colocações, ausências, aprovações, estágios, avaliações e regras de cobertura da sua área; nas outras áreas, apenas consulta.'],
       ['**Gestor de Sector**', 'A sua enfermaria (exceto coordenadores).', 'Acrescenta, altera e remove pessoas da enfermaria (perfis Membro Plus, Membro Clássico, Consulta ou Sem Acesso); aprova e gere ausências, estágios e avaliações. Não cria Gestores nem Coordenadores nem transfere pessoas para outra enfermaria; os seus próprios pedidos são decididos pelo Coordenador.'],
-      ['**Membro Plus**', 'Os nomes das pessoas da sua enfermaria (sem detalhes), a identificação e os estágios dos internos e alunos (sem avaliações) e os calendários, com as ausências dos outros apenas como «Ausência».', 'Submete os seus pedidos e edita-os enquanto estão pendentes. Não vê o separador Análises.'],
+      ['**Membro Plus**', 'Os nomes das pessoas da sua enfermaria (sem detalhes), a identificação e os estágios dos internos e alunos (sem avaliações) e os calendários, com as ausências dos outros e o respetivo motivo, mas sem as observações (exceto as dos Coordenadores e Administradores).', 'Submete os seus pedidos e edita-os enquanto estão pendentes. Não vê o separador Análises.'],
       ['**Membro Clássico**', 'Os seus próprios dados e, nos calendários, apenas os números de presenças e ausências da enfermaria, sem nomes.', 'Submete os seus pedidos (perfil por omissão dos novos Internos). Não vê o separador Análises.'],
       ['**Consulta**', 'Calendários, presenças, internos, alunos e análises da sua enfermaria.', 'Apenas leitura.'],
       ['**Sem Acesso**', 'Nada.', 'Não entra na app (perfil por omissão dos Alunos).']
@@ -240,7 +240,7 @@
           {
             id: 'r-listas', title: 'As listas de ausências',
             blocks: [
-              { t: 'p', x: 'No menu, [[Ausências]] abre três listas: [[Todas as Ausências]], [[Ausências Gerais]] (todas menos os estágios) e [[Estágios]]. Têm filtros no topo e exportam para Excel, PDF e Outlook (.ics). O Membro Clássico e o Membro Plus veem apenas as suas.' }
+              { t: 'p', x: 'No menu, [[Ausências]] abre três listas: [[Todas as Ausências]], [[Ausências Gerais]] (todas menos os estágios) e [[Estágios]]. Têm filtros no topo e exportam para Excel, PDF e Outlook (.ics). O Membro Clássico vê apenas as suas; o Membro Plus vê também as dos colegas da enfermaria.' }
             ]
           }
         ]
@@ -498,7 +498,7 @@
                 '**Filtros de seleção múltipla:** nas listas de categorias, pessoas, razões, sectores e estados pode escolher uma ou várias opções.',
                 '**Limpar:** [[Remover filtros]] repõe tudo; cada filtro ativo aparece como etiqueta que se retira individualmente.',
                 '**Memória:** a vista, o agrupamento, os grupos recolhidos e os filtros de área ficam memorizados neste dispositivo.',
-                '**Nomes clicáveis:** em qualquer vista, clicar no nome de uma pessoa abre [[Todas as Ausências]] só com as dessa pessoa. O Membro Clássico e o Membro Plus só abrem as suas.',
+                '**Nomes clicáveis:** em qualquer vista, clicar no nome de uma pessoa abre [[Todas as Ausências]] só com as dessa pessoa. O Membro Clássico só abre as suas; o Membro Plus, também as dos colegas da sua enfermaria.',
                 '**Resumos ao passar o cursor:** sobre uma ausência surge a pessoa, as datas, a duração, o turno e o estado.'
               ] }
             ]
@@ -638,7 +638,7 @@
                 ['[[Ausências Gerais]]', 'Todos os registos, exceto os estágios.'],
                 ['[[Estágios]]', 'Só os estágios externos, que contam como ausência, com o nome do estágio e o local. Os estágios internos ficam em [[Pessoas]] › [[Internos]] › [[Estágios & Rotações]], onde ambos se criam e alteram.']
               ] },
-              { t: 'note', x: 'Cada perfil vê as ausências que já podia consultar. O Membro Clássico e o Membro Plus veem apenas as suas, porque a separação entre listas revelaria o motivo das ausências dos colegas.' }
+              { t: 'note', x: 'Cada perfil vê as ausências que já podia consultar. O Membro Clássico vê apenas as suas. O Membro Plus vê também as dos colegas da sua enfermaria, exceto Coordenadores e Administradores, com o motivo mas sem as observações.' }
             ]
           },
           {
@@ -1086,7 +1086,7 @@
                 '**Direção e Coordenações:** a informação destes grupos só é visível a quem lhes pertence (para consulta). Cada Coordenador edita apenas a sua área, salvo se for também Administrador.',
                 '**Outras áreas:** os Coordenadores consultam a informação integral de todas as áreas (fichas, colocações, ausências com o motivo, estágios, avaliações, regras de cobertura e auditoria), mas só alteram a sua.',
                 '**Gestor de Sector:** acrescenta, altera e remove as pessoas da sua enfermaria (membros, internos e alunos) com os perfis Membro Plus, Membro Clássico, Consulta ou Sem Acesso. Não cria Gestores nem Coordenadores e só coloca pessoas na sua enfermaria; as transferências para outras enfermarias continuam a cargo do Coordenador.',
-                '**Membro Plus:** vê apenas os nomes das pessoas da sua enfermaria; nos Internos e Alunos vê também a identificação e os estágios, mas não as avaliações. Nos calendários, as ausências dos outros aparecem só como «Ausência», sem motivo nem notas.',
+                '**Membro Plus:** vê apenas os nomes das pessoas da sua enfermaria; nos Internos e Alunos vê também a identificação e os estágios, mas não as avaliações. Nos calendários e nas listas de ausências, as dos outros aparecem com o motivo, mas sem as observações; as dos Coordenadores e Administradores não aparecem.',
                 '**Membro Clássico:** vê apenas os seus próprios dados; nos calendários, das outras pessoas vê só os números de presenças e ausências, sem nomes.',
                 '**Separador Análises:** não está disponível para os perfis Membro Plus e Membro Clássico.',
                 '**Escalas (áreas com escalas):** os Administradores e os Coordenadores importam e alteram a Urgência Interna e registam trocas e turnos extra; os Gestores de Sector veem a escala completa e definem as equipas da Urgência Externa das pessoas da sua enfermaria; as restantes pessoas veem os seus próprios turnos; o perfil Consulta vê os da sua enfermaria.',

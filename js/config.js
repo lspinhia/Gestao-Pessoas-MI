@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '3.0.0',
+    APP_VERSION: '3.0.1',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-23',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -255,7 +255,7 @@
         color: '#0369a1',
         bg: '#e0f2fe',
         badgeClass: 'badge-role-membro_plus',
-        description: 'Vê os nomes das pessoas do seu sector (sem os detalhes), os estágios dos internos e os calendários com as ausências apenas como «Ausência»; submete pedidos de ausência próprios.'
+        description: 'Vê os nomes das pessoas do seu sector (sem os detalhes), os estágios dos internos e as respetivas ausências, com o motivo mas sem as notas, exceto as dos coordenadores e administradores; submete pedidos de ausência próprios.'
       },
       membro: {
         id: 'membro',
@@ -560,7 +560,7 @@
       { id: catId, label: catId, short: catId, color: '#475569', bg: '#f1f5f9' };
   };
 
-  // «Ausência»: motivo oculto (vista Serviço, Membro Plus).
+  // «Ausência»: motivo oculto (vista Serviço, totais do Membro Clássico).
   var MASKED_REASON = { id: 'Ausência', label: 'Ausência', color: '#64748b', bg: '#f1f5f9', text: '#334155', consumesQuota: false };
   App.getReasonMeta = function (reasonId) {
     if (reasonId === 'Ausência') return MASKED_REASON;
@@ -580,7 +580,7 @@
   App.renderMemberLink = function (member) {
     if (!member) return '';
     var displayName = App.formatMemberName(member);
-    // Membro Clássico e Membro Plus só têm lista das suas próprias ausências (v3.0.0).
+    // O Membro Clássico só tem lista das suas ausências; o Membro Plus, também das dos colegas da enfermaria (v3.0.1).
     if (!App.Views.Absences.canOpenMember(member.id)) return App.escapeHtml(displayName);
     return (
       '<button type="button" class="member-name-link" data-jump-member="' + App.escapeHtml(member.id) + '" ' +

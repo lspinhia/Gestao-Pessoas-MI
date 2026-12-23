@@ -936,7 +936,7 @@ revoke execute on function public.get_anonymous_aggregates() from public, anon;
 grant execute on function public.get_anonymous_aggregates() to authenticated;
 
 -- (v2.14.0) Diretório da enfermaria para o perfil Membro Plus: pessoas do seu sector só com o nome
--- (e, nos Internos e Alunos, os números de identificação) e as ausências apenas como «Ausência», sem motivo nem notas.
+-- (e, nos Internos e Alunos, os números de identificação) e as ausências com o motivo (v3.0.1), sem as notas.
 create or replace function public.get_sector_directory()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -962,7 +962,7 @@ begin
         and private.my_has_sector(m.sector) and m.id is distinct from v_my_id), '[]'::jsonb),
     'absences', coalesce((
       select jsonb_agg(jsonb_build_object('id', a.id, 'memberId', a.member_id, 'startDate', a.start_date, 'endDate', a.end_date,
-        'period', a.period, 'reason', 'Ausência', 'status', a.status, 'notes', '', 'isMasked', true))
+        'period', a.period, 'reason', a.reason, 'status', a.status, 'notes', '', 'isMasked', true))
       from public.absences a join public.members m on m.id = a.member_id
       where a.status <> 'rejeitada' and m.team_member and m.role not in ('administrador', 'coordenador')
         and private.my_has_sector(m.sector) and m.id is distinct from v_my_id), '[]'::jsonb)
@@ -1185,7 +1185,7 @@ create policy absences_select on public.absences for select to authenticated
     or ((select private.i_am_dir()) and private.member_in_dir(member_id, start_date, end_date))
     or ((select private.get_my_role()) in ('gestor_sector', 'consulta') and private.same_sector_member(member_id))
   );
--- (v2.14.0) O Membro Plus vê as ausências da enfermaria só como «Ausência», através de public.get_sector_directory().
+-- (v3.0.1) O Membro Plus vê as ausências da enfermaria com o motivo, mas sem as notas, através de public.get_sector_directory().
 
 -- (v2.20.0) O Gestor de Sector gere as ausências dos colegas, nunca as suas: essas seguem a regra geral (pedido pendente).
 create policy absences_insert on public.absences for insert to authenticated
