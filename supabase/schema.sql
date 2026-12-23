@@ -800,6 +800,7 @@ create table if not exists public.absence_notifications (
 alter table public.absence_notifications drop constraint if exists absence_notifications_event_check; -- v2.23.0: mais avisos
 alter table public.absence_notifications enable row level security;
 revoke all on public.absence_notifications from anon, authenticated;
+grant select, delete on public.absence_notifications to service_role; -- v3.0.3: a função «notificar» retira o registo de um aviso que não chegou a seguir
 
 create or replace function public.absence_notification_payload(p_absence text, p_event text)
 returns jsonb language plpgsql security definer set search_path = '' as $$

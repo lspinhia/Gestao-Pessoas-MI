@@ -644,18 +644,25 @@
 
   // Aviso por e-mail de um pedido de ausência novo ou decidido (Edge Function «notificar»; v2.18.0).
   // Nunca bloqueia nem falha a gravação: um erro fica apenas na consola.
-  function notifyAbsence(absenceId, event) {
+  // (v3.0.3) Se falhar, volta a pedir o envio passados 30 segundos, 2 minutos e 5 minutos. A base de dados impede repetições
+  // e recusa avisos com mais de 15 minutos.
+  var NOTIFY_RETRY_MS = [30000, 120000, 300000];
+  function notifyAbsence(absenceId, event, attempt) {
     var sb = getClient();
     if (!sb || !absenceId) return Promise.resolve(null);
+    var n = attempt || 0;
+    function failed(err) {
+      console.warn('Notificação por e-mail não enviada:', err && err.message ? err.message : err);
+      var status = err && err.context && err.context.status;
+      var refused = status >= 400 && status < 500; // pedido recusado: repetir daria o mesmo
+      if (!refused && n < NOTIFY_RETRY_MS.length) {
+        setTimeout(function () { notifyAbsence(absenceId, event, n + 1); }, NOTIFY_RETRY_MS[n]);
+      }
+      return null;
+    }
     return sb.functions.invoke('notificar', { body: { absenceId: absenceId, event: event } })
-      .then(function (res) {
-        if (res && res.error) console.warn('Notificação por e-mail não enviada:', res.error.message || res.error);
-        return res && res.data;
-      })
-      .catch(function (err) {
-        console.warn('Notificação por e-mail não enviada:', err && err.message ? err.message : err);
-        return null;
-      });
+      .then(function (res) { return res && res.error ? failed(res.error) : res && res.data; })
+      .catch(failed);
   }
 
   // Convite por e-mail feito por um Administrador (Edge Function «convidar-utilizador»; v2.9.0).

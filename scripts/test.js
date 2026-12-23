@@ -3066,6 +3066,30 @@ async function testFixes302() {
   assert.strictEqual(cut(mig, 'create policy %1$s_write', '$f$, t);'), cut(schema, 'create policy %1$s_write', '$f$, t);'));
 }
 
+// v3.0.3: um aviso por e-mail que falhe volta a ser pedido; um pedido recusado não.
+async function testNotifyRetry303() {
+  const { sandbox, load } = createAppSandbox();
+  const waits = [];
+  sandbox.setTimeout = (fn, ms) => { waits.push([fn, ms]); return 0; };
+  sandbox.console = Object.assign({}, console, { warn() {} });
+  let calls = 0;
+  let answer = { error: { message: 'x', context: { status: 502 } } };
+  sandbox.supabase = { createClient: () => ({ auth: { onAuthStateChange() {} }, functions: { invoke: async () => { calls += 1; return answer; } } }) };
+  load('js/supabase-client.js');
+  const C = sandbox.App.Cloud;
+  C.saveConfig('https://exemplo.invalid', 'chave');
+  const flush = () => new Promise((r) => setImmediate(r));
+  await C.notifyAbsence('a', 'novo');
+  for (let i = 0; i < 3; i += 1) { waits[i][0](); await flush(); }
+  assert.strictEqual(calls, 4);
+  assert.deepStrictEqual(waits.map((w) => w[1]), [30000, 120000, 300000], 'Three retries, inside the 15 minute window');
+  answer = { error: { message: 'x', context: { status: 404 } } };
+  await C.notifyAbsence('a', 'novo');
+  answer = { data: { ok: true, sent: 1 } };
+  assert.strictEqual((await C.notifyAbsence('a', 'novo')).sent, 1);
+  assert.strictEqual(waits.length, 3, 'Refused or delivered: no retry');
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -3103,7 +3127,8 @@ const tests = [
   ['Interns imported without a ward, placed later (2.29.0)', testUnassignedInterns229],
   ['Column titles stay visible in long tables (2.30.0)', testStickyHeads230],
   ['Absence lists, grouped menu and new reason (3.0.0)', testAbsenceLists300],
-  ['Audit fixes: import, coverage, rotations, deletes, offline start (3.0.2)', testFixes302]
+  ['Audit fixes: import, coverage, rotations, deletes, offline start (3.0.2)', testFixes302],
+  ['E-mail notices are retried after a failure (3.0.3)', testNotifyRetry303]
 ];
 
 (async function runAll() {

@@ -1,4 +1,4 @@
-// Gestão de Pessoas MI — Edge Function «notificar» (v2.23.0)
+// Gestão de Pessoas MI — Edge Function «notificar» (v3.0.3)
 //
 // Envia por e-mail os avisos dos pedidos de ausência e de férias:
 //   - «novo»: um pedido novo, a quem o pode aprovar (Administradores, Coordenador da área, Gestor da enfermaria);
@@ -7,7 +7,8 @@
 //   - «dias» e «decisao_dias»: dias de férias do ano preenchidos pela própria pessoa (Administradores e Coordenador da
 //     área) e a respetiva validação. Nestes dois, «absenceId» é o identificador do registo dos dias de férias.
 // Só envia se um Administrador tiver ligado «Notificações por e-mail» em Definições › Cloud e Cópias de Segurança.
-// Cada aviso é enviado uma única vez (a base de dados regista-o).
+// Cada aviso é enviado uma única vez (a base de dados regista-o). (v3.0.3) Se o envio falhar, tenta mais duas vezes; se
+// ainda assim ninguém o receber, retira esse registo e responde com erro, para que a app possa pedir o envio de novo.
 //
 // Pedido (POST, com a sessão de quem usa a app):  { "absenceId": "...", "event": "novo" | "decisao" | "pedido" | "decisao_pedido" | "dias" | "decisao_dias" }
 // Resposta: { ok: true, sent: n } ou { ok: true, skipped: "motivo" } ou { ok: false, error: "..." }
@@ -125,6 +126,15 @@ function message(event: string, p: Payload): { subject: string; lines: string[] 
   }
 }
 
+const RETRY_WAIT = [3000, 10000]; // espera antes da 2.ª e da 3.ª tentativa
+const MAX_TIME = 60000; // a função tem de responder antes do limite do Supabase
+
+// Recusa definitiva (palavra-passe errada, endereço inexistente): repetir logo a seguir não adianta.
+function isPermanent(e: unknown): boolean {
+  const err = e as { code?: string; responseCode?: number };
+  return err?.code === 'EAUTH' || (err?.responseCode ?? 0) >= 500;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return reply({ ok: false, error: 'Método não suportado.' }, 405);
@@ -152,6 +162,10 @@ Deno.serve(async (req) => {
   if (seenErr) return reply({ ok: false, error: 'Não foi possível ler o pedido: ' + seenErr.message }, 500);
   if (!seen) return reply({ ok: false, error: 'Pedido não encontrado.' }, 404);
 
+  const user = Deno.env.get('SMTP_USER') || '';
+  const pass = Deno.env.get('SMTP_PASS') || '';
+  if (!user || !pass) return reply({ ok: false, error: 'Faltam os segredos SMTP_USER e SMTP_PASS da função.' }, 500);
+
   // 2. Destinatários e dados (a base de dados decide; recusa repetições e pedidos antigos).
   const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { data, error } = await admin.rpc('absence_notification_payload', { p_absence: body.absenceId, p_event: event });
@@ -162,15 +176,15 @@ Deno.serve(async (req) => {
   if (!to.length) return reply({ ok: true, skipped: 'sem destinatários' });
 
   // 3. Enviar.
-  const user = Deno.env.get('SMTP_USER') || '';
-  const pass = Deno.env.get('SMTP_PASS') || '';
-  if (!user || !pass) return reply({ ok: false, error: 'Faltam os segredos SMTP_USER e SMTP_PASS da função.' }, 500);
   const port = Number(Deno.env.get('SMTP_PORT') || 465);
   const transport = nodemailer.createTransport({
     host: Deno.env.get('SMTP_HOST') || 'smtp.gmail.com',
     port,
     secure: port === 465,
-    auth: { user, pass }
+    auth: { user, pass },
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 20000
   });
   const fromName = Deno.env.get('SMTP_FROM_NAME') || 'Gestão de Pessoas MI';
   const appUrl = Deno.env.get('APP_URL') || 'https://lspinhia.github.io/Gestao-Pessoas-MI/';
@@ -182,15 +196,37 @@ Deno.serve(async (req) => {
   const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
   let sent = 0;
+  let pending = to;
   const failures: string[] = [];
-  for (const r of to) {
-    try {
-      await transport.sendMail({ from: { name: fromName, address: user }, to: r.email, subject, html, text });
-      sent++;
-    } catch (e) {
-      failures.push(r.email + ': ' + String((e as Error)?.message || e));
+  const started = Date.now();
+  for (let round = 0; pending.length && round <= RETRY_WAIT.length; round++) {
+    if (round) {
+      if (Date.now() - started > MAX_TIME) break;
+      await new Promise((done) => setTimeout(done, RETRY_WAIT[round - 1]));
     }
+    const again: typeof to = [];
+    for (const r of pending) {
+      if (Date.now() - started > MAX_TIME) { again.push(r); continue; }
+      try {
+        await transport.sendMail({ from: { name: fromName, address: user }, to: r.email, subject, html, text });
+        sent++;
+      } catch (e) {
+        failures.push(String((e as Error)?.message || e));
+        if (!isPermanent(e)) again.push(r);
+      }
+    }
+    pending = again;
   }
-  if (!sent && failures.length) return reply({ ok: false, error: 'Envio falhou: ' + failures[0] }, 502);
-  return reply({ ok: true, sent, failed: failures.length });
+  if (!sent) {
+    // Ninguém recebeu: o aviso deixa de contar como enviado.
+    const { data: mark } = await admin.from('absence_notifications').select('stamp')
+      .eq('absence_id', body.absenceId).eq('event', event).order('sent_at', { ascending: false }).limit(1).maybeSingle();
+    if (mark) {
+      const { error: undoErr } = await admin.from('absence_notifications').delete()
+        .eq('absence_id', body.absenceId).eq('event', event).eq('stamp', mark.stamp);
+      if (undoErr) console.error('O aviso ficou registado como enviado: ' + undoErr.message);
+    }
+    return reply({ ok: false, error: 'Envio falhou: ' + (failures[0] || 'sem resposta do servidor de e-mail') }, 502);
+  }
+  return reply({ ok: true, sent, failed: to.length - sent });
 });
