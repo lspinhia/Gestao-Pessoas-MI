@@ -1224,7 +1224,8 @@
   }
 
   // 6. PDF LISTA DE AUSÊNCIAS
-  function exportListPDF(records, options) {
+  // info: { title, summary, file, internships } (js/views/ausencias.js)
+  function exportListPDF(records, info) {
     var doc = createDoc('landscape');
     var withNotes = want('observacoes');
     var totalDays = 0;
@@ -1238,8 +1239,8 @@
         safePdfText(App.formatMemberName(it.member)),
         safePdfText(it.member.sector),
         safePdfText(it.member.category),
-        safePdfText(it.absence.reason),
-        safePdfText(pMeta.label),
+        safePdfText(info.internships ? (it.internship.title || '-') : it.absence.reason),
+        safePdfText(info.internships ? (it.internship.location || '-') : pMeta.label),
         D.formatNumberPT(it.calc.workingDays),
         safePdfText(sMeta.label + App.overMark(it.absence, null, ' (excede o saldo)'))
       ].concat(withNotes ? [safePdfText(it.absence.notes || '-')] : []);
@@ -1247,7 +1248,7 @@
     body.push(['TOTAL', records.length + ' registo(s)', '', '', '', '', '', D.formatNumberPT(totalDays), ''].concat(withNotes ? [''] : []));
 
     doc.autoTable(Object.assign(baseTableOptions(28), {
-      head: [['Início', 'Fim', 'Pessoa', 'Sector', 'Categoria', 'Razão', 'Período', 'Dias Úteis', 'Estado'].concat(withNotes ? ['Observações'] : [])],
+      head: [['Início', 'Fim', 'Pessoa', 'Sector', 'Categoria', info.internships ? 'Estágio' : 'Razão', info.internships ? 'Local' : 'Período', 'Dias Úteis', 'Estado'].concat(withNotes ? ['Observações'] : [])],
       body: body,
       columnStyles: { 7: { halign: 'right', fontStyle: 'bold' } },
       didParseCell: function (data) {
@@ -1258,8 +1259,8 @@
       }
     }));
 
-    stampHeaderAndFooter(doc, 'Lista de Ausências da Equipa', 'Registo Consolidado de Ausências', formatFiltersSummary(options));
-    doc.save('lista_ausencias_' + D.todayISO() + '.pdf');
+    stampHeaderAndFooter(doc, info.title, 'Registo Consolidado de Ausências', safePdfText(info.summary));
+    doc.save(info.file + '_' + D.todayISO() + '.pdf');
   }
 
   // 7. PDF ANÁLISES (secções configuráveis no diálogo de exportação)

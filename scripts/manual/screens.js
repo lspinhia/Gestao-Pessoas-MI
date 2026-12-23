@@ -146,7 +146,12 @@ async function main() {
   await go('calendarios', () => clickText('.segmented-btn', 'Anual'));
   await shot('calendario-anual', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
 
-  // Barra lateral e menu de conta
+  // Listas de ausências
+  await go('ausencias');
+  await shot('ausencias', { clip: { x: 256, y: 0, width: 1184, height: 900 } });
+
+  // Barra lateral (com os dois grupos abertos) e menu de conta
+  await go('equipa');
   await shot('barra-lateral', { clip: { x: 0, y: 0, width: 256, height: 900 } });
 
   // Menu de conta

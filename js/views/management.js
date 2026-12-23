@@ -1269,7 +1269,8 @@
       '      <div class="card-header"><h3 class="card-title">Funcionalidades Principais</h3></div>' +
       '      <ul class="about-list">' +
       '        <li><strong>Serviço por Áreas:</strong> quatro áreas (A a D), cada uma com Coordenador de Área; Administradores com acesso a todo o Serviço; histórico de colocações por período; botões de área (com desdobramento por enfermaria) em todas as vistas; vista Serviço com ausências e cobertura por área.</li>' +
-      '        <li><strong>6 Vistas de Calendário:</strong> Anual, Mensal, Mensal (Resumo com alertas por categoria e total), Semanal, Diário (Manhã/Tarde) e Lista pesquisável.</li>' +
+      '        <li><strong>5 Vistas de Calendário:</strong> Anual, Mensal, Mensal (Resumo com alertas por categoria e total), Semanal e Diário (Manhã/Tarde).</li>' +
+      '        <li><strong>Listas de Ausências:</strong> Todas as Ausências, Ausências Gerais e Estágios, com filtros e exportações.</li>' +
       '        <li><strong>Aprovações com Impacto:</strong> Fluxo de pedidos pendentes com simulação automática de alertas de cobertura mínima antes de aprovar.</li>' +
       '        <li><strong>Gestão de Internos (IFE/IFG):</strong> Estágios externos sincronizados nos Calendários, Avaliações com agendamento e alertas de conflito de data/júri, e Mapa Temporal (Gantt) filtrável por área e enfermaria.</li>' +
       '        <li><strong>Análises &amp; Plafond de Férias:</strong> Indicadores por Período, Área, Enfermaria, Categoria e Pessoa com cálculo automático de dias úteis disponíveis.</li>' +

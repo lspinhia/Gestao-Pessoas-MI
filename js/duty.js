@@ -20,7 +20,13 @@
   var LEGACY_UNIT = 'UI-2'; // única escala registada antes da v2.27.0
   var SHIFTS = { dia: 'Dia', noite: 'Noite' };
   // Ausências com que não se deve estar escalado.
-  var AWAY = ['Férias', 'Baixa/Atestado', 'Licença'];
+  var AWAY_TEXT = {
+    'Férias': 'de férias',
+    'Baixa/Atestado': 'de baixa',
+    'Licença': 'de licença',
+    'Comissão Gratuita - Formação': 'em comissão gratuita para formação'
+  };
+  var AWAY = Object.keys(AWAY_TEXT);
 
   function st() {
     return App.Store.getState();
@@ -182,7 +188,7 @@
         away.forEach(function (a) {
           if (!clashes(a, e)) return;
           out.push({ type: 'ausencia', iso: e.iso, memberId: id, name: name, keys: [key(e)],
-            text: shiftText(e) + ': está de ' + (a.reason === 'Baixa/Atestado' ? 'baixa' : a.reason.toLowerCase()) + ' (' + D.formatDatePT(a.startDate) + ' a ' + D.formatDatePT(a.endDate) +
+            text: shiftText(e) + ': está ' + AWAY_TEXT[a.reason] + ' (' + D.formatDatePT(a.startDate) + ' a ' + D.formatDatePT(a.endDate) +
               (a.status === 'pendente' ? ', pedido por aprovar' : '') + ')' });
         });
         // O mesmo turno em mais de uma escala (UI-1, UI-2, UI-3 ou Urgência Externa).

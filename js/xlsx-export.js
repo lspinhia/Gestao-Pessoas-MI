@@ -117,11 +117,11 @@
   }
 
   // 1. XLSX Lista de Ausências
-  async function exportListXLSX(records, filtersSummary) {
+  async function exportListXLSX(records, filtersSummary, info) {
     var wb = createWorkbook();
-    var ws = wb.addWorksheet('Ausências', { views: [{ state: 'frozen', ySplit: 4 }] });
-    var headers = ['Início', 'Fim', 'Pessoa', 'Enfermaria', 'Área', 'Categoria', 'Razão', 'Período', 'Dias Úteis', 'Estado', 'Observações'];
-    setupSheetHeader(ws, 'Lista de Ausências da Equipa', filtersSummary || 'Todos os registos filtrados', headers.length);
+    var ws = wb.addWorksheet(info.internships ? 'Estágios' : 'Ausências', { views: [{ state: 'frozen', ySplit: 4 }] });
+    var headers = ['Início', 'Fim', 'Pessoa', 'Enfermaria', 'Área', 'Categoria', info.internships ? 'Estágio' : 'Razão', info.internships ? 'Local' : 'Período', 'Dias Úteis', 'Estado', 'Observações'];
+    setupSheetHeader(ws, info.title, filtersSummary || 'Todos os registos filtrados', headers.length);
 
     ws.addRow(headers);
     styleHeaderRow(ws, 4);
@@ -140,8 +140,8 @@
         it.member.sector,
         areaOf(it.member.sector),
         it.member.category,
-        rMeta.label,
-        pMeta.label,
+        info.internships ? it.internship.title : rMeta.label,
+        info.internships ? it.internship.location : pMeta.label,
         it.calc.workingDays,
         sMeta.label + App.overMark(it.absence, null, ' (excede o saldo)'),
         it.absence.notes || ''
@@ -170,7 +170,7 @@
     ws.autoFilter = { from: 'A4', to: 'K4' };
     autoFitColumns(ws, 11, 36);
     addFooterRow(ws, headers.length);
-    await downloadWorkbook(wb, 'ausencias_equipa_' + D.todayISO() + '.xlsx');
+    await downloadWorkbook(wb, info.file + '_' + D.todayISO() + '.xlsx');
   }
 
   // Folha de uma matriz agregada (modelo de App.Matrix), como está no ecrã.

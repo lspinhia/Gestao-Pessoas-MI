@@ -11,13 +11,13 @@ Aplicação web e desktop autónoma (HTML5 + CSS3 + JavaScript vanilla, sem buil
 - **Áreas e enfermarias (setores):** Área A (Med. 3-B, Med. 3-C), Área B (Med. 1-A, Med. 1-B, Med. 1-C), Área C (Med. 1-D, Med. 2-A, Med. 2-C, UCIMI), Área D (Med. 2-B, Med. 2-D, Med. 2-F); cada área tem também um setor `Coordenação`
 - **Categorias:** `Especialista`, `Interno Formação Específica`, `Interno Formação Geral`, `Outro`
 - **Razões de Ausência:** `Férias`, `Folgas`, `Baixa/Atestado`, `Descanso compensatório`, `Estágio`, `Licença`, `Outro`
-- **6 Vistas de Calendário (com botão de remoção de filtros, persistência de preferências e clique em pessoa em qualquer separador para abrir a Lista):**
+- **5 Vistas de Calendário (com botão de remoção de filtros, persistência de preferências e clique em pessoa em qualquer separador para abrir a lista das suas ausências):**
   1. **Anual:** Mapa de calor 12 meses + Linha temporal (Gantt por pessoa), com clique no mês para abrir a vista Mensal
   2. **Mensal:** Grelha Seg–Dom com feriados de Portugal e indicadores de cobertura
   3. **Mensal (Resumo):** Matriz interativa Pessoa × Dias com sub-agrupamentos enroláveis (Sector → Categoria e Categoria → Sector) + matriz numérica anónima (FTE), ambas incluídas no PDF e no XLSX
   4. **Semanal:** Matriz Pessoas × Dias com sub-agrupamentos hierárquicos enroláveis (Sector → Categoria e Categoria → Sector) e resumo diário de presentes por categoria
   5. **Diário:** Presentes vs Ausentes agrupados por Categoria (incluindo meios-dias Manhã/Tarde) e matriz Sector × Categoria
-  6. **Lista:** Tabela pesquisável, ordenável, com seletor explícito de âmbito anual (`Todos os anos` vs ano selecionado) e exportação CSV/XLSX/.ICS/PDF
+- **Ausências (3 listas):** Todas as Ausências, Ausências Gerais (sem estágios) e Estágios, com filtros por área, enfermaria, categoria, pessoa, razão, estado e datas, e exportação CSV, XLSX, PDF e .ICS.
 - **Pesquisa Rápida (`Ctrl+K`) & Avisos Próximos:** salto instantâneo para pessoas, vistas, datas ou ausências + painel retrátil com pedidos pendentes, cobertura (14d) e avaliações (30d)
 - **Registo de Auditoria:** histórico de alterações e decisões por utilizador/sector (local + Supabase `audit_logs` com RLS) e exportação CSV
 - **Gestão de Internos (IFE e IFG):** Lista com ordenação por coluna, Estágios Externos/Internos (externos sincronizados nos Calendários), Avaliações (agendamento apenas com Data e Ano de Internato obrigatórios + alertas de conflito de data/júri + filtro de estado) e Mapa Temporal (Gantt) com filtro e grupos colapsáveis por Sector

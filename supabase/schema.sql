@@ -114,7 +114,7 @@ create table if not exists public.absences (
   start_date date not null,
   end_date date not null check (end_date >= start_date),
   period text not null default 'full' check (period in ('full', 'morning', 'afternoon')),
-  reason text not null check (reason in ('Férias', 'Folgas', 'Baixa/Atestado', 'Descanso compensatório', 'Estágio', 'Licença', 'Outro')),
+  reason text not null check (reason in ('Férias', 'Folgas', 'Baixa/Atestado', 'Descanso compensatório', 'Estágio', 'Licença', 'Comissão Gratuita - Formação', 'Outro')),
   status text not null default 'pendente' check (status in ('aprovada', 'pendente', 'rejeitada')),
   notes text default '',
   decision_note text default '',
@@ -1000,13 +1000,13 @@ begin
       from public.member_assignments ma
       where ma.start_date <= p_to and (ma.end_date is null or ma.end_date >= p_from)), '[]'::jsonb),
     -- Motivo: para administradores e coordenadores (todas as áreas, v2.13.0) mostram-se férias, folgas,
-    -- estágios e descansos; baixas e licenças surgem sempre como «Ausência» nesta vista conjunta.
+    -- estágios, descansos e comissões gratuitas de formação; baixas e licenças surgem sempre como «Ausência» nesta vista conjunta.
     'absences', coalesce((
       select jsonb_agg(jsonb_build_object('memberId', a.member_id, 'startDate', a.start_date, 'endDate', a.end_date,
         'period', a.period,
         'reason', case
           when not (v_admin or v_role = 'coordenador') then 'Ausência'
-          when a.reason in ('Férias', 'Folgas', 'Estágio', 'Descanso compensatório') then a.reason
+          when a.reason in ('Férias', 'Folgas', 'Estágio', 'Descanso compensatório', 'Comissão Gratuita - Formação') then a.reason
           else 'Ausência' end))
       from public.absences a join public.members m on m.id = a.member_id
       where a.status = 'aprovada' and m.active = true and m.team_member and a.start_date <= p_to and a.end_date >= p_from), '[]'::jsonb),

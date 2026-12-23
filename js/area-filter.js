@@ -33,7 +33,7 @@
     var st = { area: 'ALL', sectors: null, expanded: false, storeKey: storeKey || null };
     if (storeKey) {
       var saved = readPrefs()[storeKey];
-      if (saved && typeof saved.area === 'string' && /^(ALL|DIR|[A-Z])$/.test(saved.area)) {
+      if (saved && typeof saved.area === 'string' && /^(ALL|[A-Z0-9]{1,3})$/.test(saved.area)) {
         st.area = saved.area;
         st.sectors = Array.isArray(saved.sectors) ? saved.sectors.filter(function (x) { return typeof x === 'string'; }) : null;
         st.expanded = !!saved.expanded;

@@ -27,7 +27,15 @@
     return sel.getAttribute('data-ms') || (allOpt && allOpt.textContent.trim()) || 'Todos';
   }
 
+  // Escolha habitual de um filtro (data-ms-usual="a,b"): tem nome próprio e não aparece realçada como filtro activo (v3.0.0).
+  function isUsual(sel) {
+    var usual = sel.getAttribute('data-ms-usual');
+    var now = msValue(sel);
+    return !!usual && Array.isArray(now) && now.slice().sort().join() === usual.split(',').sort().join();
+  }
+
   function msLabel(sel) {
+    if (isUsual(sel)) return sel.getAttribute('data-ms-usual-text');
     var picked = Array.prototype.filter.call(sel.options, function (o) { return o.selected && o.value !== 'ALL'; });
     var allLabel = allLabelOf(sel);
     var real = Array.prototype.filter.call(sel.options, function (o) { return o.value !== 'ALL'; }).length;
@@ -88,7 +96,7 @@
       var any = opts.some(function (o) { return o.selected; });
       panel.querySelector('[data-ms-all]').checked = !any;
       st.btn.querySelector('.ms-btn-label').textContent = msLabel(sel);
-      st.wrap.classList.toggle('ms-active', any);
+      st.wrap.classList.toggle('ms-active', any && !isUsual(sel));
     }
     panel.addEventListener('change', function (e) {
       var t = e.target;
@@ -162,7 +170,7 @@
     sel.classList.add('ms-native');
     sel.setAttribute('tabindex', '-1');
     sel.setAttribute('aria-hidden', 'true');
-    if (Array.prototype.some.call(sel.options, function (o) { return o.selected; })) wrap.classList.add('ms-active');
+    if (Array.prototype.some.call(sel.options, function (o) { return o.selected; }) && !isUsual(sel)) wrap.classList.add('ms-active');
     var st = { sel: sel, wrap: wrap, btn: btn, panel: null, initial: '' };
     btn.addEventListener('click', function () {
       if (openMs === st) closeOpenMs(true);

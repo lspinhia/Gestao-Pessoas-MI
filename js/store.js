@@ -3678,7 +3678,7 @@
       return App.Cloud.getServiceOverview(fromISO, toISO);
     }
     // Motivos mostrados a administradores e coordenadores (todas as áreas, v2.13.0); baixas e licenças surgem como «Ausência».
-    var shownReasons = ['Férias', 'Folgas', 'Estágio', 'Descanso compensatório'];
+    var shownReasons = ['Férias', 'Folgas', 'Estágio', 'Descanso compensatório', 'Comissão Gratuita - Formação'];
     var user = getCurrentUser();
     var admin = isAdmin(user);
     return {

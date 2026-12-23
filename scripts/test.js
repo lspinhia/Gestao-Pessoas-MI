@@ -77,6 +77,7 @@ function createAppSandbox(initialStorage) {
   load('js/ics-export.js');
   load('js/area-filter.js');
   load('js/views/calendars.js');
+  load('js/views/ausencias.js');
   load('js/views/management.js');
   load('js/views/escalas.js');
   load('js/views/home.js');
@@ -287,25 +288,7 @@ function testCalendarsAndPdfExports() {
   assert(htmlGantt.indexOf('gantt-month-jump-btn') >= 0, 'Annual Gantt renders clickable month headers');
   const cGantt = makeMockContainer(htmlGantt);
   C.bind(cGantt, function () {});
-  cGantt.querySelector('[data-open-member-list]').trigger('click');
-  const htmlList = C.render();
-  assert(htmlList.indexOf('id="list-search"') >= 0, 'Clicking person opens Lista');
-  assert(htmlList.indexOf('data-clear-filter="member"') >= 0, 'Lista shows active member chip');
-
-  // Clear filters and test Lista year scope (2026 vs all)
-  const cList = makeMockContainer(htmlList);
-  C.bind(cList, function () {});
-  cList.querySelector('[data-clear-filters="all"]').trigger('click');
-  const htmlListAllYears = C.render();
-  assert(htmlListAllYears.indexOf('2 registo(s)') >= 0, 'Lista shows both 2025 and 2026 records in Todos os anos mode');
-  const cListScope = makeMockContainer(htmlListAllYears);
-  C.bind(cListScope, function () {});
-  const yearSel = cListScope.querySelector('#list-year-scope');
-  yearSel.value = 'year';
-  yearSel.trigger('change');
-  const htmlListOneYear = C.render();
-  assert(htmlListOneYear.indexOf('1 registo(s)') >= 0, 'Lista year scope filters to anchor year only');
-  assert(htmlListOneYear.indexOf('data-clear-filter="year"') >= 0, 'Lista year scope shows removable year chip');
+  assert(cGantt.querySelector('[data-jump-member]'), 'People in the Gantt lead to their list of absences');
 
   // Mensal (Resumo) & Semanal 2-level collapsible grouping
   C.setSubView('mensal_resumo');
@@ -1492,9 +1475,10 @@ async function testAreaFilterHistoryAndServiceView() {
   const schema = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
   assert(/private\.member_in_area\(a\.member_id, v_area/.test(mig) && /'rules'/.test(mig), 'Migration hides other-area reasons and returns rules');
   const fnOf = function (src) { return src.slice(src.indexOf('create or replace function public.get_service_overview'), src.indexOf('grant execute on function public.get_service_overview')); };
-  // A versão mais recente da função está na actualização 2.13.0 (coordenadores consultam todas as áreas).
+  // A versão mais recente da função está na actualização 3.0.0 (mostra também a comissão gratuita de formação).
+  const mig300 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/3.0.0_comissao_gratuita_formacao.sql'), 'utf8');
   const mig2130 = fs.readFileSync(path.join(rootDir, 'supabase/migracoes/2.13.0_coordenadores_consulta_total.sql'), 'utf8');
-  assert.strictEqual(fnOf(mig2130), fnOf(schema), 'Latest migration and schema.sql must define the same function');
+  assert.strictEqual(fnOf(mig300), fnOf(schema), 'Latest migration and schema.sql must define the same function');
   const polOf = function (src, pol) { const i = src.indexOf('create policy ' + pol); return src.slice(i, src.indexOf('  );', i)); };
   ['rules_select', 'audit_logs_select'].forEach(function (pol) {
     assert.strictEqual(polOf(mig2130, pol), polOf(schema, pol), 'Migration 2.13.0 and schema.sql define the same ' + pol);
@@ -2805,6 +2789,84 @@ function testStickyHeads230() {
     app.indexOf('main.innerHTML = viewModule.render()') < app.indexOf('StickyHead.restore(main'), 'Table position kept on redraw');
 }
 
+function testAbsenceLists300() {
+  const read = (p) => fs.readFileSync(path.join(rootDir, p), 'utf8');
+  const NEW = 'Comissão Gratuita - Formação';
+  const person = (id, name, sector, role) => ({ id, name, sector, category: 'Especialista', role, vacationAllowance: 22, active: true });
+  const abs = (id, memberId, startDate, endDate, reason, status, extra) =>
+    Object.assign({ id, memberId, startDate, endDate, reason, status, period: 'full', notes: '' }, extra || {});
+  const data = {
+    members: [person('m1', 'Ana Silva', 'Med. 1-D', 'administrador'), person('m2', 'Bruno Costa', 'Med. 1-D', 'membro_plus'), person('m3', 'Carla Dias', 'Med. 2-B', 'membro')],
+    absences: [
+      abs('a1', 'm1', '2026-07-10', '2026-07-10', 'Férias', 'aprovada'),
+      abs('a2', 'm2', '2025-07-07', '2025-07-11', 'Estágio', 'aprovada', { notes: 'Estágio: Nefrologia (Hospital X)' }),
+      abs('a3', 'm3', '2026-09-07', '2026-09-08', NEW, 'pendente'),
+      abs('a4', 'm2', '2026-08-03', '2026-08-03', 'Folgas', 'rejeitada'),
+      abs('a5', 'm2', '2026-08-04', '2026-08-04', 'Folgas', 'rejeitada', { cancelledAt: '2026-08-01T10:00:00Z' }),
+      abs('a6', 'm3', '2026-10-05', '2026-10-06', 'Estágio', 'aprovada', { notes: 'Ação externa' })
+    ],
+    internRotations: [{ id: 'r1', memberId: 'm2', title: 'Nefrologia', location: 'Hospital X', rotationType: 'externo', startDate: '2025-07-07', endDate: '2025-07-11', absenceId: 'a2' }],
+    internEvaluations: [], coverageRules: [], settings: { customHolidays: [], alertOnlyWorkingDays: true }, demoUserId: 'm1'
+  };
+  const { sandbox } = createAppSandbox({ gpmi_dados_v1: JSON.stringify(data), gpmi_calendar_prefs_v1: JSON.stringify({ subView: 'lista' }) });
+  const App = sandbox.App;
+  App.Store.init();
+  const V = App.Views.Absences;
+  const ids = (route) => { V.setRoute(route); return V.getRecords().map((r) => r.absence.id).sort().join(); };
+
+  // Três listas: a soma das duas últimas é a primeira; recusadas e canceladas só pelo filtro do estado.
+  assert.strictEqual(ids('ausencias'), 'a1,a2,a3,a6');
+  assert.strictEqual(ids('ausencias-gerais'), 'a1,a3');
+  assert.strictEqual(ids('ausencias-estagios'), 'a2,a6');
+  assert.ok(!V.render().includes('data-abs-flt="reason"'), 'No reason filter in Estágios');
+  assert.ok(V.render().includes('Nefrologia') && V.render().includes('Hospital X') && V.render().includes('Ação externa'));
+  assert.strictEqual(V.exportInfo().internships, true);
+  V.setRoute('ausencias');
+  const st = V.state();
+  st.status = ['rejeitada']; assert.strictEqual(ids('ausencias'), 'a4');
+  st.status = ['cancelada']; assert.strictEqual(ids('ausencias'), 'a5');
+  st.status = 'ALL'; assert.strictEqual(ids('ausencias').split(',').length, 6);
+  st.reason = [NEW]; assert.strictEqual(ids('ausencias'), 'a3');
+  st.reason = 'ALL'; st.dates = 'range'; st.from = '2026-07-10'; st.to = '2026-09-07';
+  assert.strictEqual(ids('ausencias'), 'a1,a3,a4,a5');
+  st.to = ''; assert.strictEqual(ids('ausencias'), 'a1,a3,a4,a5,a6');
+  st.search = 'dias'; assert.strictEqual(ids('ausencias'), 'a3,a6');
+  st.search = ''; st.area.area = App.getSectorGroupKey('Med. 2-B'); assert.strictEqual(ids('ausencias'), 'a3,a6');
+  assert.strictEqual(ids('ausencias-gerais'), 'a1,a3', 'Each list keeps its own filters');
+  let went = '';
+  App.Router = { navigate: (r) => { went = r; }, refresh: () => {} };
+  V.openMember('m2');
+  assert.strictEqual(went + ids('ausencias'), 'ausenciasa2', 'Opening a person clears the other filters');
+
+  // Membro Plus e Membro Clássico: só as próprias ausências.
+  App.Store.setDemoUser('m2');
+  V.state().memberId = 'ALL';
+  assert.strictEqual(ids('ausencias'), 'a2');
+  assert.strictEqual(ids('ausencias-gerais'), '');
+  assert.ok(!V.render().includes('data-abs-flt="memberId"') && V.render().includes('apenas as suas ausências'));
+  assert.ok(!App.renderMemberLink(data.members[0]).includes('button') && App.renderMemberLink(data.members[1]).includes('button'));
+  App.Store.setDemoUser('m1');
+
+  // A antiga vista «6. Lista» guardada volta à Mensal.
+  const cal = App.Views.Calendars.render();
+  assert.ok(!cal.includes('6. Lista') && cal.includes('month-grid-wrap'));
+
+  // Nova razão: na app, no SQL e nos avisos das escalas.
+  const meta = App.getReasonMeta(NEW);
+  assert.ok(meta.id === NEW && !meta.consumesQuota);
+  App.Store.getState().dutyShifts = [{ id: 's1', service: 'interna', unit: 'UI-2', date: '2026-09-08', shift: 'noite', slot: 1, memberId: 'm3', personName: 'Carla Dias' }];
+  const warned = App.Duty.warnings('2026-09-01', '2026-09-30');
+  assert.ok(warned.length === 1 && warned[0].text.includes('está em comissão gratuita para formação (07/09/2026 a 08/09/2026'), JSON.stringify(warned));
+  ['supabase/schema.sql', 'supabase/migracoes/3.0.0_comissao_gratuita_formacao.sql'].forEach((f) =>
+    assert.strictEqual(read(f).split("'" + NEW + "'").length, 3, f));
+
+  // Menu: ordem e grupos.
+  const nav = read('index.html').split('id="sidebar-nav"')[1].split('</nav>')[0];
+  assert.strictEqual([...nav.matchAll(/data-(?:route|nav-group)="([\w-]+)"/g)].map((m) => m[1]).join(),
+    'inicio,calendarios,servico,escalas,ausencias,ausencias,ausencias-gerais,ausencias-estagios,aprovacoes,pessoas,equipa,internos,alunos,analises,definicoes,acerca');
+  assert.ok(read('sw.js').includes("'./js/views/ausencias.js'") && read('index.html').includes('js/views/ausencias.js'));
+}
+
 const tests = [
   ['Version sync across config, desktop, and sw', testVersionSync],
   ['Portuguese holidays and working-day calculations', testHolidaysAndWorkingDays],
@@ -2840,7 +2902,8 @@ const tests = [
   ['Three internal emergency rotas: UI-1, UI-2 and UI-3 (2.27.0)', testDutyUnits227],
   ['Rotas kept up to date from Google sheets (2.28.0)', testDutySheets228],
   ['Interns imported without a ward, placed later (2.29.0)', testUnassignedInterns229],
-  ['Column titles stay visible in long tables (2.30.0)', testStickyHeads230]
+  ['Column titles stay visible in long tables (2.30.0)', testStickyHeads230],
+  ['Absence lists, grouped menu and new reason (3.0.0)', testAbsenceLists300]
 ];
 
 (async function runAll() {

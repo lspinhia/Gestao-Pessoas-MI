@@ -5,7 +5,7 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '2.30.1',
+    APP_VERSION: '3.0.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
     APP_RELEASE_DATE: '2026-12-23',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
@@ -205,6 +205,7 @@
       { id: 'Descanso compensatório', label: 'Descanso compensatório', color: '#7c3aed', bg: '#ede9fe', text: '#5b21b6', consumesQuota: false },
       { id: 'Estágio', label: 'Estágio', color: '#d97706', bg: '#fef3c7', text: '#92400e', consumesQuota: false },
       { id: 'Licença', label: 'Licença', color: '#db2777', bg: '#fce7f3', text: '#9d174d', consumesQuota: false },
+      { id: 'Comissão Gratuita - Formação', label: 'Comissão Gratuita - Formação', color: '#0f766e', bg: '#ccfbf1', text: '#115e59', consumesQuota: false },
       { id: 'Outro', label: 'Outro', color: '#475569', bg: '#f1f5f9', text: '#334155', consumesQuota: false }
     ],
 
@@ -579,6 +580,8 @@
   App.renderMemberLink = function (member) {
     if (!member) return '';
     var displayName = App.formatMemberName(member);
+    // Membro Clássico e Membro Plus só têm lista das suas próprias ausências (v3.0.0).
+    if (!App.Views.Absences.canOpenMember(member.id)) return App.escapeHtml(displayName);
     return (
       '<button type="button" class="member-name-link" data-jump-member="' + App.escapeHtml(member.id) + '" ' +
       'title="' + App.escapeHtml('Ver lista de ausências de ' + displayName) + '">' +

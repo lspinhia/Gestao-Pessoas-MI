@@ -7,7 +7,10 @@
 
   var ROUTE_META = {
     inicio: { title: 'Início', subtitle: 'O essencial de hoje e dos próximos dias' },
-    calendarios: { title: 'Calendários', subtitle: 'Anual, Mensal, Mensal (Resumo), Semanal, Diário e Lista de Ausências' },
+    calendarios: { title: 'Calendários', subtitle: 'Anual, Mensal, Mensal (Resumo), Semanal e Diário' },
+    'ausencias': { title: 'Todas as Ausências', subtitle: 'Todos os registos, estágios incluídos' },
+    'ausencias-gerais': { title: 'Ausências Gerais', subtitle: 'Todos os registos, exceto os estágios' },
+    'ausencias-estagios': { title: 'Estágios', subtitle: 'Estágios externos, que contam como ausência' },
     servico: { title: 'Serviço', subtitle: 'Ausências aprovadas em cada área do Serviço de Medicina Interna' },
     escalas: { title: 'Escalas', subtitle: 'Urgência Interna e Externa' },
     aprovacoes: { title: 'Aprovações & Pedidos', subtitle: 'Gestão de pedidos pendentes e impacto na cobertura' },
@@ -457,6 +460,7 @@
     // 2. Pessoas visíveis
     var members = App.Store && App.Store.getActiveMembers ? App.Store.getActiveMembers() : [];
     members.filter(function (m) {
+      if (!App.Views.Absences.canOpenMember(m.id)) return false;
       if (!qLow) return true;
       var hay = (App.formatMemberName(m) + ' ' + m.sector + ' ' + m.category + ' ' + (m.email || '') + ' ' + (m.mecanografico || '') + ' ' + (m.omNumber || '') + ' ' + (m.medicalSchool || '') + ' ' + (m.studentNumber || '')).toLowerCase();
       return hay.indexOf(qLow) >= 0;
@@ -464,12 +468,9 @@
       items.push({
         group: 'Pessoa',
         title: App.formatMemberName(m),
-        subtitle: m.sector + ' · ' + m.category + ' → Abrir Lista de ausências',
+        subtitle: m.sector + ' · ' + m.category + ' → Abrir as suas ausências',
         run: function () {
-          if (App.Views && App.Views.Calendars && App.Views.Calendars.openMemberList) {
-            App.Views.Calendars.openMemberList(m.id);
-          }
-          App.Router.navigate('calendarios');
+          App.Views.Absences.openMember(m.id);
         }
       });
     });
@@ -482,9 +483,11 @@
       { title: 'Calendários · Mensal (Resumo)', subtitle: 'Matriz por pessoa e resumo FTE', subView: 'mensal_resumo', route: 'calendarios' },
       { title: 'Calendários · Semanal', subtitle: 'Grelha semanal agrupada', subView: 'semanal', route: 'calendarios' },
       { title: 'Calendários · Diário', subtitle: 'Presentes vs Ausentes do dia', subView: 'diario', route: 'calendarios' },
-      { title: 'Calendários · Lista', subtitle: 'Tabela pesquisável e exportações', subView: 'lista', route: 'calendarios' },
       { title: 'Serviço', subtitle: 'Ausências por área do Serviço', route: 'servico', perm: 'service' },
       { title: 'Escalas', subtitle: 'Urgência Interna e Externa', route: 'escalas', perm: 'duty' },
+      { title: 'Todas as Ausências', subtitle: 'Lista com filtros e exportações', route: 'ausencias' },
+      { title: 'Ausências Gerais', subtitle: 'Todas as ausências, exceto os estágios', route: 'ausencias-gerais' },
+      { title: 'Ausências · Estágios', subtitle: 'Lista dos estágios externos', route: 'ausencias-estagios' },
       { title: 'Aprovações & Auditoria', subtitle: 'Pedidos pendentes e registo de alterações', route: 'aprovacoes', perm: 'approvals' },
       { title: 'Análises', subtitle: 'Indicadores e saldo de férias', route: 'analises', perm: 'analytics' },
       { id: 'internos', title: 'Internos (IFE/IFG)', subtitle: 'Lista, estágios, avaliações e mapa temporal', route: 'internos', perm: 'interns' },
@@ -642,6 +645,38 @@
     closeQuickSearch: closeQuickSearch
   };
 
+  // Grupos do menu lateral («Ausências» e «Pessoas», v3.0.0): abrem e fecham sem mudar de vista; a escolha fica neste dispositivo.
+  var NAV_GROUPS_KEY = 'gpmi_nav_groups_v1';
+  var navGroupsOpen = {};
+  try {
+    var savedGroups = JSON.parse(global.localStorage.getItem(NAV_GROUPS_KEY) || '{}');
+    ['ausencias', 'pessoas'].forEach(function (id) { navGroupsOpen[id] = !!savedGroups && savedGroups[id] === true; });
+  } catch (e) {}
+
+  function setNavGroup(id, open) {
+    navGroupsOpen[id] = open;
+    try { global.localStorage.setItem(NAV_GROUPS_KEY, JSON.stringify(navGroupsOpen)); } catch (e) {}
+    updateNavGroups();
+  }
+
+  function updateNavGroups() {
+    document.querySelectorAll('#sidebar-nav [data-nav-group]').forEach(function (group) {
+      var open = !!navGroupsOpen[group.getAttribute('data-nav-group')];
+      var toggle = group.querySelector('.nav-group-toggle');
+      group.classList.toggle('open', open);
+      group.classList.toggle('hidden', !group.querySelector('.nav-item:not(.hidden)'));
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      // Fechado, o grupo assinala que a vista aberta está lá dentro.
+      toggle.classList.toggle('has-active', !open && !!group.querySelector('.nav-item.active'));
+    });
+  }
+
+  function openNavGroupOf(route) {
+    var btn = document.querySelector('#sidebar-nav .nav-item[data-route="' + route + '"]');
+    var group = btn && btn.closest('[data-nav-group]');
+    if (group && !navGroupsOpen[group.getAttribute('data-nav-group')]) setNavGroup(group.getAttribute('data-nav-group'), true);
+  }
+
   function updateChrome() {
     var state = App.Store.getState();
     var user = App.Store.getCurrentUser();
@@ -677,6 +712,7 @@
         btn.classList.remove('hidden');
       }
     });
+    updateNavGroups();
 
     var quickSearchBtnEl = document.getElementById('btn-quick-search');
     if (quickSearchBtnEl) {
@@ -848,6 +884,10 @@
     else if (currentRoute === 'escalas') viewModule = App.Views.Escalas;
     else if (currentRoute === 'definicoes') viewModule = App.Views.Settings;
     else if (currentRoute === 'acerca') viewModule = App.Views.About;
+    else if (App.Views.Absences.KINDS[currentRoute]) {
+      viewModule = App.Views.Absences;
+      viewModule.setRoute(currentRoute);
+    }
 
     var tableScroll = App.StickyHead.capture(main);
     main.innerHTML = viewModule.render();
@@ -859,6 +899,7 @@
   App.Router = {
     navigate: function (route) {
       currentRoute = route;
+      openNavGroupOf(route);
       renderMain();
       closeMobileSidebar();
     },
@@ -1064,6 +1105,13 @@
       });
     });
 
+    document.querySelectorAll('#sidebar-nav [data-nav-group]').forEach(function (group) {
+      group.querySelector('.nav-group-toggle').addEventListener('click', function () {
+        var id = group.getAttribute('data-nav-group');
+        setNavGroup(id, !navGroupsOpen[id]);
+      });
+    });
+
     document.getElementById('btn-new-absence').addEventListener('click', function () {
       App.Modals.openAbsenceModal({});
     });
@@ -1120,10 +1168,7 @@
       e.stopPropagation();
       var memberId = jumpBtn.getAttribute('data-jump-member');
       if (!memberId) return;
-      if (App.Views && App.Views.Calendars && typeof App.Views.Calendars.openMemberList === 'function') {
-        App.Views.Calendars.openMemberList(memberId);
-        App.Router.navigate('calendarios');
-      }
+      App.Views.Absences.openMember(memberId);
     });
   }
 

@@ -8,10 +8,10 @@
 
   var activeDragMouseUp = null;
 
-  var VALID_SUBVIEWS = ['anual', 'mensal', 'mensal_resumo', 'semanal', 'diario', 'lista'];
+  var VALID_SUBVIEWS = ['anual', 'mensal', 'mensal_resumo', 'semanal', 'diario'];
 
   var ui = {
-    subView: 'mensal', // 'anual' | 'mensal' | 'mensal_resumo' | 'semanal' | 'diario' | 'lista'
+    subView: 'mensal', // 'anual' | 'mensal' | 'mensal_resumo' | 'semanal' | 'diario'
     annualMode: 'heatmap', // 'heatmap' | 'gantt'
     weeklyGroupBy: 'sector', // 'sector' | 'category'
     monthlyGroupBy: 'sector', // 'sector' | 'category'
@@ -26,7 +26,6 @@
     monthlyCollapsed: {},
     weeklyCollapsed: {},
     alertsCollapsed: false,
-    listYearScope: 'all', // 'all' | 'year'
     anchorDate: D.todayISO(),
     calArea: 'ALL', // 'ALL' | 'A'..'D' | 'DIR'
     knownSectors: ALL_SECTOR_IDS.slice(), // enfermarias que o filtro guardado já conhece (v2.29.0)
@@ -37,10 +36,7 @@
       memberId: 'ALL',
       reason: 'ALL',
       includePending: true
-    },
-    listSearch: '',
-    listSortBy: 'startDate',
-    listSortDir: 'asc'
+    }
   };
 
   function isPlainObject(val) {
@@ -78,7 +74,6 @@
         ui.dailyLevels = parsed.dailyLevels.slice();
       }
       if (isPlainObject(parsed.dailyCollapsed)) ui.dailyCollapsed = sanitizeCollapsedMap(parsed.dailyCollapsed);
-      if (parsed.listYearScope === 'all' || parsed.listYearScope === 'year') ui.listYearScope = parsed.listYearScope;
       if (typeof parsed.alertsCollapsed === 'boolean') ui.alertsCollapsed = parsed.alertsCollapsed;
       if (isPlainObject(parsed.monthlyCollapsed)) ui.monthlyCollapsed = sanitizeCollapsedMap(parsed.monthlyCollapsed);
       if (isPlainObject(parsed.weeklyCollapsed)) ui.weeklyCollapsed = sanitizeCollapsedMap(parsed.weeklyCollapsed);
@@ -108,7 +103,6 @@
         nominalCollapsed: ui.nominalCollapsed,
         dailyLevels: ui.dailyLevels,
         dailyCollapsed: ui.dailyCollapsed,
-        listYearScope: ui.listYearScope,
         alertsCollapsed: ui.alertsCollapsed,
         monthlyCollapsed: ui.monthlyCollapsed,
         weeklyCollapsed: ui.weeklyCollapsed,
@@ -160,16 +154,6 @@
     return App.absTipAttr ? App.absTipAttr(a) : '';
   }
 
-  function renderMemberLink(member) {
-    var displayName = App.formatMemberName(member);
-    return (
-      '<button type="button" class="member-name-link" data-open-member-list="' + App.escapeHtml(member.id) + '" ' +
-      'title="' + App.escapeHtml('Ver lista de ausências de ' + displayName) + '">' +
-      App.escapeHtml(displayName) +
-      '</button>'
-    );
-  }
-
   function getActiveFilterChips() {
     var chips = [];
     var visibleSectors = App.Store.Permissions.getVisibleSectors();
@@ -200,12 +184,6 @@
     if (!ui.filters.includePending) {
       chips.push({ key: 'pending', label: 'Sem pendentes' });
     }
-    if (ui.subView === 'lista' && ui.listYearScope === 'year') {
-      chips.push({ key: 'year', label: 'Ano: ' + D.parseISO(ui.anchorDate).getFullYear() });
-    }
-    if (ui.subView === 'lista' && ui.listSearch && ui.listSearch.trim()) {
-      chips.push({ key: 'search', label: 'Pesquisa: "' + ui.listSearch.trim() + '"' });
-    }
     return chips;
   }
 
@@ -218,8 +196,6 @@
       reason: 'ALL',
       includePending: true
     };
-    ui.listSearch = '';
-    ui.listYearScope = 'all';
     saveCalendarPrefs();
   }
 
@@ -229,8 +205,6 @@
     else if (key === 'member') ui.filters.memberId = 'ALL';
     else if (key === 'reason') ui.filters.reason = 'ALL';
     else if (key === 'pending') ui.filters.includePending = true;
-    else if (key === 'year') { ui.listYearScope = 'all'; saveCalendarPrefs(); }
-    else if (key === 'search') ui.listSearch = '';
   }
 
   function renderClearFiltersButton() {
@@ -263,25 +237,6 @@
       chipsHtml +
       '</div>'
     );
-  }
-
-  function openMemberInList(memberId) {
-    if (!memberId) return;
-    var state = App.Store.getState();
-    var member = (state.members || []).find(function (m) { return m.id === memberId; });
-    if (member) {
-      var visibleIds = getVisibleSectorIds();
-      if (visibleIds.indexOf(member.sector) >= 0 && ui.filters.sectors.indexOf(member.sector) < 0) {
-        ui.filters.sectors = ui.filters.sectors.concat([member.sector]);
-      }
-      if (!App.Flt.match(ui.filters.category, member.category)) {
-        ui.filters.category = 'ALL';
-      }
-    }
-    ui.filters.memberId = memberId;
-    ui.listSearch = '';
-    ui.subView = 'lista';
-    saveCalendarPrefs();
   }
 
   function buildCollapsibleGroupRows(opts) {
@@ -429,10 +384,7 @@
       var we = D.endOfWeekISO(ui.anchorDate);
       return 'Semana: ' + D.formatDatePT(ws) + ' a ' + D.formatDatePT(we);
     }
-    if (ui.subView === 'diario') return D.formatDateLongPT(ui.anchorDate);
-    return ui.listYearScope === 'year'
-      ? ('Ausências de ' + d.getFullYear())
-      : 'Todas as Ausências (Todos os anos)';
+    return D.formatDateLongPT(ui.anchorDate);
   }
 
   function renderToolbar() {
@@ -496,8 +448,7 @@
       { id: 'mensal', label: '2. Mensal' },
       { id: 'mensal_resumo', label: '3. Mensal (Resumo)' },
       { id: 'semanal', label: '4. Semanal' },
-      { id: 'diario', label: '5. Diário' },
-      { id: 'lista', label: '6. Lista' }
+      { id: 'diario', label: '5. Diário' }
     ];
 
     var viewBtns = views.map(function (v) {
@@ -588,7 +539,7 @@
         }
         return (
           '<tr>' +
-          '<td class="col-person">' + renderMemberLink(m) + '<br><small style="color:var(--text-light);">' + App.escapeHtml(m.sector) + ' · ' + App.escapeHtml(App.getCategoryMeta(m.category).short) + '</small></td>' +
+          '<td class="col-person">' + App.renderMemberLink(m) + '<br><small style="color:var(--text-light);">' + App.escapeHtml(m.sector) + ' · ' + App.escapeHtml(App.getCategoryMeta(m.category).short) + '</small></td>' +
           monthCells.join('') +
           '</tr>'
         );
@@ -825,7 +776,7 @@
 
       return (
         '<tr>' +
-        '<td class="col-member">' + renderMemberLink(m) + '<br><small style="color:var(--text-light);">' + App.escapeHtml(m.sector) + ' · ' + App.escapeHtml(App.getCategoryMeta(m.category).short) + '</small></td>' +
+        '<td class="col-member">' + App.renderMemberLink(m) + '<br><small style="color:var(--text-light);">' + App.escapeHtml(m.sector) + ' · ' + App.escapeHtml(App.getCategoryMeta(m.category).short) + '</small></td>' +
         dayCells +
         '</tr>'
       );
@@ -1155,7 +1106,7 @@
 
         return (
           '<tr>' +
-          '<td class="col-member">' + renderMemberLink(m) + '<br><small style="color:var(--text-light);">' + App.escapeHtml(m.sector) + ' · ' + App.escapeHtml(m.category) + '</small></td>' +
+          '<td class="col-member">' + App.renderMemberLink(m) + '<br><small style="color:var(--text-light);">' + App.escapeHtml(m.sector) + ' · ' + App.escapeHtml(m.category) + '</small></td>' +
           dayCells +
           '</tr>'
         );
@@ -1334,7 +1285,7 @@
       return (
         '<div class="person-row">' +
         '  <div class="person-main">' +
-        renderMemberLink(m) +
+        App.renderMemberLink(m) +
         '    <div class="person-meta">' +
         (showSec ? '<span class="badge" style="background:' + sMeta.bg + ';color:' + sMeta.color + ';">Sector ' + App.escapeHtml(item.sector) + '</span>' : '') +
         (showCat ? '<span class="badge">' + App.escapeHtml(App.getCategoryMeta(m.category).short) + '</span>' : '') +
@@ -1360,7 +1311,7 @@
       return (
         '<div class="person-row">' +
         '  <div class="person-main">' +
-        renderMemberLink(m) +
+        App.renderMemberLink(m) +
         '    <div class="person-meta">' +
         (showSec ? '<span class="badge" style="background:' + sMeta.bg + ';color:' + sMeta.color + ';">Sector ' + App.escapeHtml(item.sector) + '</span>' : '') +
         (showCat ? '<span class="badge">' + App.escapeHtml(App.getCategoryMeta(m.category).short) + '</span>' : '') +
@@ -1428,130 +1379,6 @@
       '  <div class="card-header"><h3 class="card-title">Resumo de Presenças: Sector × Categoria (Presentes / Total)</h3></div>' +
       '  <div class="table-wrap"><table class="data-table"><thead><tr><th>Sector</th>' + matrixHeaders + '<th class="num">Total Sector</th></tr></thead><tbody>' + matrixRows + '</tbody></table></div>' +
       '</div>' +
-      '</div>'
-    );
-  }
-
-  function getFilteredListRecords() {
-    var state = App.Store.getState();
-    var members = App.Store.filterMembers(getActiveFilterObj());
-    var mMap = {};
-    members.forEach(function (m) { mMap[m.id] = m; });
-    var q = ui.listSearch.trim().toLowerCase();
-    var customHolidays = state.settings.customHolidays || [];
-    var anchorYear = D.parseISO(ui.anchorDate).getFullYear();
-    var yearStart = anchorYear + '-01-01';
-    var yearEnd = anchorYear + '-12-31';
-
-    var list = state.absences.filter(function (a) {
-      var m = mMap[a.memberId];
-      if (!m) return false;
-      if (ui.listYearScope === 'year' && (a.endDate < yearStart || a.startDate > yearEnd)) return false;
-      if (!ui.filters.includePending && a.status === 'pendente') return false;
-      if (!App.Flt.match(ui.filters.reason, a.reason)) return false;
-      if (q) {
-        var hay = (App.formatMemberName(m) + ' ' + m.sector + ' ' + m.category + ' ' + a.reason + ' ' + (a.notes || '')).toLowerCase();
-        if (hay.indexOf(q) < 0) return false;
-      }
-      return true;
-    }).map(function (a) {
-      var m = mMap[a.memberId];
-      var calc = D.calculateAbsenceDays(a, customHolidays);
-      return { absence: a, member: m, calc: calc };
-    });
-
-    var dir = ui.listSortDir === 'desc' ? -1 : 1;
-    list.sort(function (x, y) {
-      var va, vb;
-      switch (ui.listSortBy) {
-        case 'member': va = App.formatMemberName(x.member); vb = App.formatMemberName(y.member); break;
-        case 'sector': va = x.member.sector; vb = y.member.sector; break;
-        case 'category': va = x.member.category; vb = y.member.category; break;
-        case 'reason': va = x.absence.reason; vb = y.absence.reason; break;
-        case 'status': va = x.absence.status; vb = y.absence.status; break;
-        case 'workingDays': return (x.calc.workingDays - y.calc.workingDays) * dir;
-        case 'endDate': va = x.absence.endDate; vb = y.absence.endDate; break;
-        default: va = x.absence.startDate; vb = y.absence.startDate;
-      }
-      return String(va).localeCompare(String(vb), 'pt') * dir;
-    });
-
-    return list;
-  }
-
-  function renderListView() {
-    var rowsData = getFilteredListRecords();
-    var listYear = D.parseISO(ui.anchorDate).getFullYear();
-
-    function thSort(key, label, isNum) {
-      var arrow = ui.listSortBy === key ? (ui.listSortDir === 'asc' ? ' ▲' : ' ▼') : '';
-      return '<th class="sortable' + (isNum ? ' num' : '') + '" data-sort-col="' + key + '">' + App.escapeHtml(label + arrow) + '</th>';
-    }
-
-    var rowsHtml = rowsData.map(function (item) {
-      var a = item.absence;
-      var m = item.member;
-      var rMeta = App.getReasonMeta(a.reason);
-      var pMeta = App.CONFIG.PERIODS[a.period] || App.CONFIG.PERIODS.full;
-      var sMeta = App.absenceStatus(a);
-      var canApprove = App.Store.Permissions.canApproveAbsence(a);
-      var canEdit = App.Store.Permissions.canEditAbsence(a);
-
-      return (
-        '<tr>' +
-        '<td>' + D.formatDatePT(a.startDate) + '</td>' +
-        '<td>' + D.formatDatePT(a.endDate) + '</td>' +
-        '<td>' + renderMemberLink(m) + '</td>' +
-        '<td>' + App.escapeHtml(m.sector) + '</td>' +
-        '<td>' + App.escapeHtml(m.category) + '</td>' +
-        '<td><span class="badge"' + absTip(a) + ' style="background:' + rMeta.bg + ';color:' + rMeta.text + ';">' + App.escapeHtml(rMeta.label) + '</span></td>' +
-        '<td>' + App.escapeHtml(pMeta.label) + '</td>' +
-        '<td class="num"><strong>' + D.formatNumberPT(item.calc.workingDays) + '</strong></td>' +
-        '<td><span class="badge badge-status-' + App.escapeHtml(a.status) + '">' + App.escapeHtml(sMeta.label) + '</span>' + (App.Store.isOverBalance(a) ? ' <span class="badge badge-over">⚠ Excede o saldo</span>' : '') + '</td>' +
-        '<td class="no-print" style="white-space:nowrap;">' +
-        '  <button type="button" class="btn btn-secondary btn-xs" data-absence-id="' + App.escapeHtml(a.id) + '">' + (canEdit ? 'Editar' : 'Ver') + '</button>' +
-        (canApprove ? ' <button type="button" class="btn btn-success btn-xs" data-quick-approve="' + App.escapeHtml(a.id) + '">Aprovar</button>' : '') +
-        '</td>' +
-        '</tr>'
-      );
-    }).join('');
-
-    return (
-      '<div class="stack-md">' +
-      '  <div class="card">' +
-      '    <div class="card-header">' +
-      '      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
-      '        <input type="search" class="input" id="list-search" placeholder="Pesquisar pessoa, sector, razão ou nota..." value="' + App.escapeHtml(ui.listSearch) + '" style="min-width:260px;" />' +
-      '        <select class="input-select" id="list-year-scope" aria-label="Âmbito de anos">' +
-      '          <option value="all"' + (ui.listYearScope === 'all' ? ' selected' : '') + '>Todos os anos</option>' +
-      '          <option value="year"' + (ui.listYearScope === 'year' ? ' selected' : '') + '>Apenas ' + listYear + '</option>' +
-      '        </select>' +
-      '        <span style="font-size:12.5px;color:var(--text-light);">' + rowsData.length + ' registo(s)</span>' +
-      renderClearFiltersButton() +
-      '      </div>' +
-      '      <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">' +
-      '        <button type="button" class="btn btn-secondary btn-sm" id="list-export-csv">Exportar CSV</button>' +
-      '        <button type="button" class="btn btn-secondary btn-sm" id="list-export-xlsx">Exportar XLSX</button>' +
-      '        <button type="button" class="btn btn-secondary btn-sm" id="list-export-ics" title="Exportar ausências filtradas para Outlook / Google Calendar (.ics)">Exportar .ICS</button>' +
-      '        <button type="button" class="btn btn-primary btn-sm" id="list-export-pdf">Exportar PDF</button>' +
-      '      </div>' +
-      '    </div>' +
-      renderActiveFiltersChipsOnly() +
-      '    <div class="table-wrap"><table class="data-table"><thead><tr>' +
-      thSort('startDate', 'Início') +
-      thSort('endDate', 'Fim') +
-      thSort('member', 'Pessoa') +
-      thSort('sector', 'Sector') +
-      thSort('category', 'Categoria') +
-      thSort('reason', 'Razão') +
-      '<th>Período</th>' +
-      thSort('workingDays', 'Dias Úteis', true) +
-      thSort('status', 'Estado') +
-      '<th class="no-print">Ações</th>' +
-      '</tr></thead><tbody>' +
-      (rowsHtml || '<tr><td colspan="10" class="empty-state">Sem ausências para os critérios selecionados.</td></tr>') +
-      '</tbody></table></div>' +
-      '  </div>' +
       '</div>'
     );
   }
@@ -1636,19 +1463,14 @@
     else if (ui.subView === 'mensal') bodyHtml = renderMonthlyView();
     else if (ui.subView === 'mensal_resumo') bodyHtml = renderMonthlySummaryView();
     else if (ui.subView === 'semanal') bodyHtml = renderWeeklyView();
-    else if (ui.subView === 'diario') bodyHtml = renderDailyView();
-    else bodyHtml = renderListView();
+    else bodyHtml = renderDailyView();
 
     return '<div class="stack-md">' + renderToolbar() + renderUpcomingAlertsPanel() + bodyHtml + '</div>';
   }
 
   function navigatePeriod(delta) {
-    if (ui.subView === 'anual' || ui.subView === 'lista' || (ui.subView === 'mensal_resumo' && ui.monthlyTab === 'anual')) {
+    if (ui.subView === 'anual' || (ui.subView === 'mensal_resumo' && ui.monthlyTab === 'anual')) {
       ui.anchorDate = D.addMonthsISO(ui.anchorDate, delta * 12);
-      if (ui.subView === 'lista') {
-        ui.listYearScope = 'year';
-        saveCalendarPrefs();
-      }
     } else if (ui.subView === 'mensal' || ui.subView === 'mensal_resumo') {
       ui.anchorDate = D.addMonthsISO(ui.anchorDate, delta);
     } else if (ui.subView === 'semanal') {
@@ -2070,14 +1892,6 @@
       });
     });
 
-    container.querySelectorAll('[data-open-member-list]').forEach(function (el) {
-      el.addEventListener('click', function (e) {
-        e.stopPropagation();
-        openMemberInList(el.getAttribute('data-open-member-list'));
-        rerender();
-      });
-    });
-
     container.querySelectorAll('[data-absence-id]').forEach(function (el) {
       el.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -2093,75 +1907,6 @@
         App.Modals.openAbsenceModal({ startDate: iso, endDate: iso, memberId: memberId });
       });
     });
-
-    container.querySelectorAll('[data-quick-approve]').forEach(function (btn) {
-      btn.addEventListener('click', async function () {
-        try {
-          await App.Store.decideAbsence(btn.getAttribute('data-quick-approve'), 'aprovada', '');
-          App.UI.toast('Ausência aprovada.', 'success');
-        } catch (err) {
-          App.UI.toast(err.message, 'error');
-        }
-      });
-    });
-
-    var searchEl = container.querySelector('#list-search');
-    if (searchEl) {
-      searchEl.addEventListener('input', function () {
-        ui.listSearch = searchEl.value;
-        rerender();
-        var refocused = document.getElementById('list-search');
-        if (refocused) {
-          refocused.focus();
-          refocused.setSelectionRange(refocused.value.length, refocused.value.length);
-        }
-      });
-    }
-
-    var yearScopeEl = container.querySelector('#list-year-scope');
-    if (yearScopeEl) {
-      yearScopeEl.addEventListener('change', function () {
-        ui.listYearScope = yearScopeEl.value === 'year' ? 'year' : 'all';
-        saveCalendarPrefs();
-        rerender();
-      });
-    }
-
-    container.querySelectorAll('[data-sort-col]').forEach(function (th) {
-      th.addEventListener('click', function () {
-        var col = th.getAttribute('data-sort-col');
-        if (ui.listSortBy === col) ui.listSortDir = ui.listSortDir === 'asc' ? 'desc' : 'asc';
-        else { ui.listSortBy = col; ui.listSortDir = 'asc'; }
-        rerender();
-      });
-    });
-
-    var exportBtn = container.querySelector('#list-export-csv');
-    if (exportBtn) {
-      exportBtn.addEventListener('click', function () {
-        var data = getFilteredListRecords();
-        var headers = ['Início', 'Fim', 'Pessoa', 'Sector', 'Categoria', 'Razão', 'Período', 'Dias Úteis', 'Estado', 'Excede o Saldo', 'Observações'];
-        var rows = data.map(function (it) {
-          var pMeta = App.CONFIG.PERIODS[it.absence.period] || App.CONFIG.PERIODS.full;
-          var sMeta = App.absenceStatus(it.absence);
-          return [
-            D.formatDatePT(it.absence.startDate),
-            D.formatDatePT(it.absence.endDate),
-            App.formatMemberName(it.member),
-            it.member.sector,
-            it.member.category,
-            it.absence.reason,
-            pMeta.label,
-            D.formatNumberPT(it.calc.workingDays),
-            sMeta.label,
-            App.Store.isOverBalance(it.absence) ? 'Sim' : '',
-            it.absence.notes || ''
-          ];
-        });
-        App.Store.exportCSV('ausencias_equipa.csv', headers, rows);
-        App.UI.toast('Ficheiro CSV exportado.', 'success');
-      });
-    }
 
     // Exportação PDF da vista actual, precedida da caixa de diálogo «Configurar PDF».
     function runCurrentViewPDF(forceTab) {
@@ -2230,7 +1975,7 @@
           if (cfg.extras.groups === 'screen') opts.collapsed = ui.weeklyCollapsed;
           App.PdfExport.exportWeeklyPDF(D.startOfWeekISO(ui.anchorDate), ui.weeklyGroupBy, opts);
         };
-      } else if (ui.subView === 'diario') {
+      } else {
         spec = { key: 'cal-diario', title: 'PDF — Folha Diária', orientation: 'portrait', sections: [
           { id: 'alertas', label: 'Alertas de cobertura mínima' },
           { id: 'resumo', label: 'Resumo por categoria' },
@@ -2239,11 +1984,6 @@
           { id: 'matriz', label: 'Matriz Sector × Categoria' }
         ] };
         exec = function () { App.PdfExport.exportDailyPDF(ui.anchorDate, opts); };
-      } else {
-        spec = { key: 'cal-lista', title: 'PDF — Lista de Ausências', sections: [
-          { id: 'observacoes', label: 'Coluna de observações' }
-        ] };
-        exec = function () { App.PdfExport.exportListPDF(getFilteredListRecords(), opts); };
       }
       if (App.PdfDialog) {
         App.PdfDialog.run(spec, exec);
@@ -2259,41 +1999,6 @@
 
     var calPdfBtn = container.querySelector('#cal-export-pdf');
     if (calPdfBtn) calPdfBtn.addEventListener('click', function () { runCurrentViewPDF(); });
-
-    var listXlsxBtn = container.querySelector('#list-export-xlsx');
-    if (listXlsxBtn) {
-      listXlsxBtn.addEventListener('click', async function () {
-        try {
-          var activeSec = getNormalizedSectorsFilter();
-          var visibleIds = getVisibleSectorIds();
-          var summary = 'Sectores: ' + (visibleIds.length === 1 ? visibleIds[0] : (activeSec.length === visibleIds.length ? 'Todos' : activeSec.join(', ')));
-          await App.XlsxExport.exportListXLSX(getFilteredListRecords(), summary);
-          App.UI.toast('Ficheiro XLSX exportado.', 'success');
-        } catch (err) {
-          App.UI.toast('Erro ao exportar XLSX: ' + err.message, 'error');
-        }
-      });
-    }
-
-    var listPdfBtn = container.querySelector('#list-export-pdf');
-    if (listPdfBtn) listPdfBtn.addEventListener('click', function () { runCurrentViewPDF(); });
-
-    var listIcsBtn = container.querySelector('#list-export-ics');
-    if (listIcsBtn) {
-      listIcsBtn.addEventListener('click', function () {
-        try {
-          var recs = getFilteredListRecords();
-          if (recs.length === 0) {
-            App.UI.toast('Sem ausências filtradas para exportar.', 'warning');
-            return;
-          }
-          App.IcsExport.exportAbsencesICS(recs, 'ausencias_equipa_' + D.todayISO() + '.ics');
-          App.UI.toast('Calendário .ICS exportado (' + recs.length + ' evento(s)).', 'success');
-        } catch (err) {
-          App.UI.toast('Erro ao exportar .ICS: ' + err.message, 'error');
-        }
-      });
-    }
 
     function filtersSummaryText() {
       var activeSecSum = getNormalizedSectorsFilter();
@@ -2469,9 +2174,6 @@
     setSubView: function (sub) {
       ui.subView = sub;
       saveCalendarPrefs();
-    },
-    openMemberList: function (memberId) {
-      openMemberInList(memberId);
     }
   };
 })(window);

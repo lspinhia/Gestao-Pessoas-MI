@@ -157,7 +157,7 @@
             blocks: [
               { t: 'fig', src: 'ecra-principal.jpg', cap: 'Ecrã principal (dados fictícios).' },
               { t: 'list', items: [
-                '**Barra lateral (à esquerda):** os separadores da app. Só aparecem os que o seu perfil pode usar. O número laranja em [[Aprovações]] indica pedidos à espera.',
+                '**Barra lateral (à esquerda):** os separadores da app. Só aparecem os que o seu perfil pode usar. [[Ausências]] e [[Pessoas]] são grupos: um clique mostra ou esconde o que têm dentro. O número laranja em [[Aprovações]] indica pedidos à espera.',
                 '**Cabeçalho (em cima):** [[Pesquisar]] ({{Ctrl+K}}) para saltar para qualquer pessoa ou vista; o botão da lua/sol para o modo escuro ou claro; o seu nome e perfil (menu de conta); e [[Nova Ausência]].',
                 '**Área de trabalho:** o conteúdo do separador escolhido, com os seus filtros no topo.'
               ] }
@@ -190,7 +190,7 @@
               { t: 'steps', items: [
                 'Carregue em [[Nova Ausência]] (ou no **+** de um dia no calendário).',
                 'Escolha as datas de início e de fim.',
-                'Escolha a razão (Férias, Folgas, Baixa/Atestado, Descanso compensatório, Estágio, Licença ou Outro) e o período: dia completo, manhã ou tarde.',
+                'Escolha a razão (Férias, Folgas, Baixa/Atestado, Descanso compensatório, Estágio, Licença, Comissão Gratuita - Formação ou Outro) e o período: dia completo, manhã ou tarde.',
                 'Confira a duração e o saldo de férias que a app calcula logo abaixo.',
                 'Carregue em [[Guardar]]. O pedido fica **Pendente** até ser decidido.'
               ] },
@@ -225,17 +225,22 @@
         lead: 'Seis vistas para responder a perguntas diferentes sobre quem está e quem não está.',
         sections: [
           {
-            id: 'r-vistas', title: 'As seis vistas',
+            id: 'r-vistas', title: 'As cinco vistas',
             blocks: [
               { t: 'table', head: ['Vista', 'Para que serve'], rows: [
                 ['[[Anual]]', 'O ano inteiro de relance: mapa de 12 meses e linha temporal por pessoa.'],
                 ['[[Mensal]]', 'Grelha do mês, com presentes/ausentes por dia e feriados.'],
                 ['[[Mensal (Resumo)]]', 'Matriz pessoas × dias, matriz agregada mensal e matriz agregada anual (por Área, Sector e Categoria), com alertas de cobertura; passe o cursor sobre um número (ou toque nele) para ver os nomes.'],
                 ['[[Semanal]]', 'Pessoas × dias da semana, agrupadas por enfermaria ou categoria.'],
-                ['[[Diário]]', 'Quem está presente e quem está ausente num dia (incluindo meios-dias).'],
-                ['[[Lista]]', 'Tabela pesquisável de ausências, exportável para Excel, PDF e Outlook (.ics).']
+                ['[[Diário]]', 'Quem está presente e quem está ausente num dia (incluindo meios-dias).']
               ] },
               { t: 'tip', x: 'Todas as vistas exportam para PDF: antes de gerar escolhe o papel (A4 ou A3), a orientação e o que incluir.' }
+            ]
+          },
+          {
+            id: 'r-listas', title: 'As listas de ausências',
+            blocks: [
+              { t: 'p', x: 'No menu, [[Ausências]] abre três listas: [[Todas as Ausências]], [[Ausências Gerais]] (todas menos os estágios) e [[Estágios]]. Têm filtros no topo e exportam para Excel, PDF e Outlook (.ics). O Membro Clássico e o Membro Plus veem apenas as suas.' }
             ]
           }
         ]
@@ -259,7 +264,7 @@
             id: 'r-pessoas', title: 'Acrescentar pessoas e convidar',
             blocks: [
               { t: 'steps', items: [
-                'Em [[Equipa]], carregue em [[Adicionar Membro]].',
+                'Em [[Pessoas]] › [[Equipa]], carregue em [[Adicionar Membro]].',
                 'Preencha nome, e-mail, enfermaria, categoria e perfil de acesso.',
                 'Com a Cloud ligada, os Administradores podem enviar logo o convite por e-mail; a conta fica ligada à ficha.'
               ] },
@@ -273,7 +278,7 @@
                 '[[Serviço]]: ausências aprovadas e cobertura de todas as áreas, para planear em conjunto.',
                 '[[Escalas]] (na fase piloto, só na Área C): importar a Urgência Interna do Excel, registar trocas e turnos extra e ver os avisos.',
                 '[[Análises]]: taxa de presença, absentismo, férias por pessoa e dias críticos.',
-                '[[Internos]] e [[Alunos]]: estágios, avaliações e mapas temporais.',
+                '[[Pessoas]] › [[Internos]] e [[Alunos]]: estágios, avaliações e mapas temporais.',
                 '[[Definições & Cloud]]: regras de cobertura mínima da sua área (Coordenadores) e regras gerais (Administradores).'
               ] },
               { t: 'note', x: 'Os Coordenadores de Área consultam a informação integral de todas as áreas, mas só alteram a sua. Na lista da Equipa, as pessoas de outras áreas surgem como «Só consulta».' },
@@ -328,7 +333,7 @@
             blocks: [
               { t: 'p', x: 'A app centraliza o planeamento de presenças e ausências, os pedidos e as aprovações, a colocação de cada pessoa nas enfermarias ao longo do tempo, a cobertura mínima por enfermaria, o acompanhamento formativo de Internos (IFE e IFG) e de Alunos, e as análises de gestão. Substitui folhas de cálculo dispersas por uma única fonte, partilhada e sempre atualizada.' },
               { t: 'cards', items: [
-                { icon: 'calendar', title: 'Calendários', x: 'Seis vistas complementares, do ano inteiro ao dia.' },
+                { icon: 'calendar', title: 'Calendários', x: 'Cinco vistas complementares, do ano inteiro ao dia.' },
                 { icon: 'check', title: 'Aprovações', x: 'Pedidos com simulação automática do impacto na cobertura.' },
                 { icon: 'grid', title: 'Serviço', x: 'Visão conjunta das quatro áreas e da cobertura.' },
                 { icon: 'chart', title: 'Análises', x: 'Presença, absentismo, férias e dias críticos.' },
@@ -458,7 +463,7 @@
             blocks: [
               { t: 'fig', src: 'ecra-principal.jpg', cap: 'Ecrã principal, na vista Calendários › Mensal (dados fictícios).' },
               { t: 'list', items: [
-                '**Barra lateral:** [[Início]], [[Calendários]], [[Serviço]], [[Escalas]], [[Aprovações]], [[Análises]], [[Internos]], [[Alunos]], [[Equipa]], [[Definições & Cloud]] e [[Acerca]]. Cada pessoa vê apenas os separadores do seu perfil. Em baixo, o cartão **Modo de dados** indica se está ligado à Cloud e com que e-mail.',
+                '**Barra lateral:** [[Início]], [[Calendários]], [[Serviço]], [[Escalas]], [[Ausências]], [[Aprovações]], [[Pessoas]], [[Análises]], [[Definições & Cloud]] e [[Acerca]]. [[Ausências]] ([[Todas as Ausências]], [[Ausências Gerais]] e [[Estágios]]) e [[Pessoas]] ([[Equipa]], [[Internos]] e [[Alunos]]) são grupos: um clique abre-os ou fecha-os, sem mudar de vista, e a app lembra-se da escolha neste dispositivo. Cada pessoa vê apenas os separadores do seu perfil. Em baixo, o cartão **Modo de dados** indica se está ligado à Cloud e com que e-mail.',
                 '**Cabeçalho:** título da vista, [[Pesquisar]], botão de modo claro/escuro, o seu nome e perfil (menu de conta) e [[Nova Ausência]].',
                 '**Área de trabalho:** sub-vistas, filtros e conteúdo.'
               ] }
@@ -489,11 +494,11 @@
             id: 'd-filtros', title: 'Filtros e preferências',
             blocks: [
               { t: 'list', items: [
-                '**Botões de área:** [[Todas]], [[Área A]] a [[Área D]] e [[Coordenação/Direção]] filtram Calendários, Equipa, Internos, Alunos, Aprovações e Análises. [[Por enfermaria]] desdobra a área escolhida nas suas enfermarias.',
+                '**Botões de área:** [[Todas]], [[Área A]] a [[Área D]] e [[Coordenação/Direção]] filtram Calendários, Ausências, Equipa, Internos, Alunos, Aprovações e Análises. [[Por enfermaria]] desdobra a área escolhida nas suas enfermarias.',
                 '**Filtros de seleção múltipla:** nas listas de categorias, pessoas, razões, sectores e estados pode escolher uma ou várias opções.',
                 '**Limpar:** [[Remover filtros]] repõe tudo; cada filtro ativo aparece como etiqueta que se retira individualmente.',
                 '**Memória:** a vista, o agrupamento, os grupos recolhidos e os filtros de área ficam memorizados neste dispositivo.',
-                '**Nomes clicáveis:** em qualquer vista, clicar no nome de uma pessoa abre a [[Lista]] das suas ausências.',
+                '**Nomes clicáveis:** em qualquer vista, clicar no nome de uma pessoa abre [[Todas as Ausências]] só com as dessa pessoa. O Membro Clássico e o Membro Plus só abrem as suas.',
                 '**Resumos ao passar o cursor:** sobre uma ausência surge a pessoa, as datas, a duração, o turno e o estado.'
               ] }
             ]
@@ -535,6 +540,7 @@
                 ['Descanso compensatório', 'Não', ''],
                 ['Estágio', 'Não', 'Criado automaticamente pelos estágios externos dos Internos.'],
                 ['Licença', 'Não', 'Na vista Serviço surge apenas como «Ausência».'],
+                ['Comissão Gratuita - Formação', 'Não', 'Para formação em comissão gratuita de serviço. Precisa de aprovação como as outras e avisa se coincidir com um turno das escalas de urgência.'],
                 ['Outro', 'Não', 'Use as Observações para precisar.']
               ] },
               { t: 'p', x: 'A duração conta **dias úteis**: excluem-se sábados, domingos, feriados nacionais, o feriado municipal de Lisboa (13 de junho) e os feriados configurados pelos Administradores. Manhã e Tarde contam meio dia. A janela mostra a duração e, para Férias, o saldo disponível antes e depois do pedido.' }
@@ -563,13 +569,13 @@
       // ---------------------------------------------------------------- 5
       {
         id: 'd-calendarios', n: '5', part: 'Trabalho diário', title: 'Calendários', aud: 'todos',
-        lead: 'Seis vistas complementares, todas com os mesmos filtros e exportações.',
+        lead: 'Cinco vistas complementares, todas com os mesmos filtros e exportações.',
         sections: [
           {
             id: 'd-cal-anual', title: '1. Anual',
             blocks: [
               { t: 'fig', src: 'calendario-anual.jpg', cap: 'Vista Anual: mapa de 12 meses.' },
-              { t: 'p', x: 'Duas abas: **Mapa Anual (12 Meses)**, um mapa de calor com a intensidade de ausências em cada dia, e **Linha Temporal por Pessoa**, com uma linha por pessoa ao longo do ano. Clicar no nome de um mês abre esse mês na vista Mensal; clicar numa pessoa abre a sua Lista.' }
+              { t: 'p', x: 'Duas abas: **Mapa Anual (12 Meses)**, um mapa de calor com a intensidade de ausências em cada dia, e **Linha Temporal por Pessoa**, com uma linha por pessoa ao longo do ano. Clicar no nome de um mês abre esse mês na vista Mensal; clicar numa pessoa abre a lista das suas ausências.' }
             ]
           },
           {
@@ -608,17 +614,42 @@
             ]
           },
           {
-            id: 'd-cal-lista', title: '6. Lista',
-            blocks: [
-              { t: 'p', x: 'Tabela pesquisável de todas as ausências que os filtros deixam ver, com escolha explícita do âmbito («Todos os anos» ou o ano selecionado). Exporta para CSV, XLSX, PDF e **.ICS**, um ficheiro que o Outlook ou o Google Calendar importam.' }
-            ]
-          },
-          {
             id: 'd-avisos', title: 'Avisos Próximos e exportação',
             blocks: [
               { t: 'list', items: [
                 '**Avisos Próximos:** painel recolhível no topo dos Calendários, com os pedidos por aprovar, as alterações e os dias de férias por decidir, os alertas de cobertura dos próximos 14 dias os avisos das escalas e as avaliações agendadas para os próximos 30 dias. [[Ocultar]] esconde-o.',
                 '**Exportar PDF:** antes de gerar abre-se uma janela para escolher o papel (A4 ou A3), a orientação, o tamanho do texto e as secções a incluir. As escolhas ficam memorizadas.'
+              ] }
+            ]
+          }
+        ]
+      },
+      // ---------------------------------------------------------------- Ausências (v3.0.0)
+      {
+        id: 'd-listas', n: '6', part: 'Trabalho diário', title: 'Listas de ausências', aud: 'todos',
+        lead: 'O separador Ausências reúne os registos em três listas, com os mesmos filtros, ordenação e exportações. Substitui a antiga vista «6. Lista» dos Calendários.',
+        sections: [
+          {
+            id: 'd-li-tres', title: 'As três listas',
+            blocks: [
+              { t: 'fig', src: 'ausencias.jpg', cap: 'Ausências › Todas as Ausências, com os filtros no topo.' },
+              { t: 'table', head: ['Lista', 'O que mostra'], rows: [
+                ['[[Todas as Ausências]]', 'Todos os registos, estágios incluídos.'],
+                ['[[Ausências Gerais]]', 'Todos os registos, exceto os estágios.'],
+                ['[[Estágios]]', 'Só os estágios externos, que contam como ausência, com o nome do estágio e o local. Os estágios internos ficam em [[Pessoas]] › [[Internos]] › [[Estágios & Rotações]], onde ambos se criam e alteram.']
+              ] },
+              { t: 'note', x: 'Cada perfil vê as ausências que já podia consultar. O Membro Clássico e o Membro Plus veem apenas as suas, porque a separação entre listas revelaria o motivo das ausências dos colegas.' }
+            ]
+          },
+          {
+            id: 'd-li-filtros', title: 'Filtros, ordenação e exportação',
+            blocks: [
+              { t: 'list', items: [
+                '**Filtros:** área e enfermaria, categoria, pessoa, razão (exceto em [[Estágios]]), estado e datas ([[Todos os anos]], [[Este ano]] ou [[Entre datas…]]), além da pesquisa por texto. Cada lista guarda os seus.',
+                '**Estado:** à partida aparecem as ausências aprovadas e as pendentes. Para ver as rejeitadas ou as canceladas, escolha-as no filtro do estado.',
+                '**Ordenar:** clique no título de uma coluna; um segundo clique inverte a ordem. À partida, as mais recentes estão em cima.',
+                '**Exportar:** CSV, XLSX, PDF e **.ICS**, um ficheiro que o Outlook ou o Google Calendar importam. Sai o que está na lista, com os filtros aplicados.',
+                '**Ações:** [[Editar]] ou [[Ver]] abre a ausência; quem pode decidir tem também [[Aprovar]].'
               ] }
             ]
           }
