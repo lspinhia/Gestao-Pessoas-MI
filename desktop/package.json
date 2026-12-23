@@ -1,6 +1,6 @@
 {
   "name": "gestao-de-pessoas-mi-desktop",
-  "version": "2.30.0",
+  "version": "2.30.1",
   "description": "Gestão de Pessoas MI — Aplicação Desktop Windows",
   "author": "Luís Filipe Pereira dos Santos Pinheiro",
   "main": "main.js",
@@ -24,6 +24,10 @@
     "appId": "pt.lspinhia.gestaodepessoasmi",
     "productName": "Gestão de Pessoas MI",
     "afterPack": "./after-pack.js",
+    "electronLanguages": [
+      "pt-PT",
+      "en-US"
+    ],
     "directories": {
       "output": "dist"
     },
@@ -51,6 +55,7 @@
       ]
     },
     "nsis": {
+      "differentialPackage": false,
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
