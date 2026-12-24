@@ -191,7 +191,7 @@
     var days = last ? Math.max(0, Math.floor((Date.now() - Date.parse(last)) / 86400000)) : null;
     var text = days === null ? 'Ainda não há registo de nenhuma cópia completa.'
       : 'Última cópia completa: <strong>' + D.formatDatePT(last.slice(0, 10)) + '</strong> (' + (days === 0 ? 'há menos de um dia' : days === 1 ? 'há 1 dia' : 'há ' + days + ' dias') + ').';
-    return card('copia', 'Cópia de Segurança', '<p class="home-empty">' + (days === null || days > 7 ? '<span class="over-mark">⚠</span> ' : '') + text + '</p>', ['definicoes', 'Abrir Definições']);
+    return card('copia', 'Cópia de Segurança', '<p class="home-empty">' + (days === null || days > 7 ? '<span class="over-mark">⚠</span> ' : '') + text + '</p>', ['definicoes', 'Abrir Configuração']);
   }
 
   function render() {

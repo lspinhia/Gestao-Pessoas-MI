@@ -5,41 +5,56 @@
 
   var currentRoute = 'inicio';
 
-  var ROUTE_META = {
-    inicio: { title: 'Início', subtitle: 'O essencial de hoje e dos próximos dias' },
-    calendarios: { title: 'Calendários', subtitle: 'Anual, Mensal, Mensal (Resumo), Semanal e Diário' },
-    'ausencias': { title: 'Todas as Ausências', subtitle: 'Todos os registos, estágios incluídos' },
-    'ausencias-gerais': { title: 'Ausências Gerais', subtitle: 'Todos os registos, exceto os estágios' },
-    'ausencias-estagios': { title: 'Estágios', subtitle: 'Estágios externos, que contam como ausência' },
-    servico: { title: 'Serviço', subtitle: 'Ausências aprovadas em cada área do Serviço de Medicina Interna' },
-    escalas: { title: 'Escalas', subtitle: 'Urgência Interna e Externa' },
-    aprovacoes: { title: 'Aprovações & Pedidos', subtitle: 'Gestão de pedidos pendentes e impacto na cobertura' },
-    analises: { title: 'Análises', subtitle: 'Indicadores por Período, Sector, Categoria e Pessoa' },
-    internos: { title: 'Internos', subtitle: 'Gestão de internos (IFE/IFG), orientadores, estágios e mapa temporal' },
-    alunos: { title: 'Alunos', subtitle: 'Gestão de alunos, tutores, avaliações e mapa temporal' },
-    equipa: { title: 'Equipa', subtitle: 'Pessoas, áreas, enfermarias, colocações e plafonds de férias' },
-    definicoes: { title: 'Definições & Cloud', subtitle: 'Cobertura mínima, feriados PT e partilha multi-utilizador' },
-    acerca: { title: 'Acerca / About', subtitle: 'Informação da aplicação, funcionalidades, segurança e créditos' }
+  // Texto por baixo do título. O título é sempre o nome da secção no menu (ver routeLabel).
+  var ROUTE_SUBTITLES = {
+    inicio: 'O essencial de hoje e dos próximos dias',
+    calendarios: 'Anual, Mensal, Mensal (Resumo), Semanal e Diário',
+    'grupo-ausencias': 'Listas de ausências, com filtros e exportações',
+    'ausencias': 'Todos os registos, estágios incluídos',
+    'ausencias-gerais': 'Todos os registos, exceto os estágios',
+    'ausencias-estagios': 'Estágios externos, que contam como ausência',
+    servico: 'Ausências aprovadas em cada área do Serviço de Medicina Interna',
+    escalas: 'Urgência Interna e Externa',
+    aprovacoes: 'Gestão de pedidos pendentes e impacto na cobertura',
+    analises: 'Indicadores por Período, Sector, Categoria e Pessoa',
+    'grupo-pessoas': 'Equipa, internos e alunos do Serviço',
+    internos: 'Gestão de internos (IFE/IFG), orientadores, estágios e mapa temporal',
+    alunos: 'Gestão de alunos, tutores, avaliações e mapa temporal',
+    equipa: 'Pessoas, áreas, enfermarias, colocações e plafonds de férias',
+    definicoes: 'Aparência, cobertura mínima, feriados, Cloud e cópias de segurança',
+    acerca: 'Informação da aplicação, funcionalidades, segurança e créditos'
   };
 
+  // Temas (v3.2.0). «mid» (Intermédio) é o Escuro com as caixas do Claro: data-theme="dark" e data-boxes="light".
+  // O botão do topo percorre-os por esta ordem e mostra o ícone do tema seguinte.
+  var THEMES = [
+    { id: 'light', label: 'Claro', icon: '<circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>' },
+    { id: 'mid', label: 'Intermédio', icon: '<circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"></path>' },
+    { id: 'dark', label: 'Escuro', icon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>' }
+  ];
+
+  function nextTheme(id) {
+    var i = THEMES.findIndex(function (t) { return t.id === id; });
+    return THEMES[(i + 1) % THEMES.length];
+  }
+
   function applyTheme(theme) {
-    var isDark = theme === 'dark';
-    if (isDark) {
-      document.documentElement.setAttribute('data-theme', 'dark');
-    } else {
-      document.documentElement.removeAttribute('data-theme');
-    }
+    var current = THEMES.find(function (t) { return t.id === theme; }) || THEMES[0];
+    var root = document.documentElement;
+    if (current.id === 'light') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', 'dark');
+    if (current.id === 'mid') root.setAttribute('data-boxes', 'light');
+    else root.removeAttribute('data-boxes');
     try {
-      global.localStorage.setItem(App.CONFIG.THEME_KEY, isDark ? 'dark' : 'light');
+      global.localStorage.setItem(App.CONFIG.THEME_KEY, current.id);
     } catch (e) {}
 
     var btn = document.getElementById('btn-theme-toggle');
     if (btn) {
-      btn.title = isDark ? 'Mudar para Modo Claro' : 'Mudar para Modo Escuro';
+      var next = nextTheme(current.id);
+      btn.title = 'Tema ' + current.label + '. Mudar para o tema ' + next.label;
       btn.setAttribute('aria-label', btn.title);
-      btn.innerHTML = isDark
-        ? '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>'
-        : '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>';
+      btn.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">' + next.icon + '</svg>';
     }
   }
 
@@ -52,8 +67,8 @@
   }
 
   function toggleTheme() {
-    var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-    applyTheme(isDark ? 'light' : 'dark');
+    applyTheme(nextTheme(getTheme()).id);
+    if (currentRoute === 'definicoes') renderMain();
   }
 
   function applyPalette(paletteId) {
@@ -111,7 +126,9 @@
   }
 
   function getTheme() {
-    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    var root = document.documentElement;
+    if (root.getAttribute('data-theme') !== 'dark') return 'light';
+    return root.getAttribute('data-boxes') === 'light' ? 'mid' : 'dark';
   }
 
   function toast(message, type, durationMs) {
@@ -485,6 +502,7 @@
       { title: 'Calendários · Diário', subtitle: 'Presentes vs Ausentes do dia', subView: 'diario', route: 'calendarios' },
       { title: 'Serviço', subtitle: 'Ausências por área do Serviço', route: 'servico', perm: 'service' },
       { title: 'Escalas', subtitle: 'Urgência Interna e Externa', route: 'escalas', perm: 'duty' },
+      { title: 'Ausências', subtitle: 'O que há em cada lista', route: 'grupo-ausencias' },
       { title: 'Todas as Ausências', subtitle: 'Lista com filtros e exportações', route: 'ausencias' },
       { title: 'Ausências Gerais', subtitle: 'Todas as ausências, exceto os estágios', route: 'ausencias-gerais' },
       { title: 'Ausências · Estágios', subtitle: 'Lista dos estágios externos', route: 'ausencias-estagios' },
@@ -492,8 +510,9 @@
       { title: 'Análises', subtitle: 'Indicadores e saldo de férias', route: 'analises', perm: 'analytics' },
       { id: 'internos', title: 'Internos (IFE/IFG)', subtitle: 'Lista, estágios, avaliações e mapa temporal', route: 'internos', perm: 'interns' },
       { title: 'Alunos', subtitle: 'Lista, avaliações e mapa temporal de permanências', route: 'alunos', perm: 'students' },
+      { title: 'Pessoas', subtitle: 'Equipa, internos e alunos', route: 'grupo-pessoas' },
       { title: 'Equipa', subtitle: 'Membros, sectores e importação XLSX', route: 'equipa' },
-      { title: 'Definições & Cloud', subtitle: 'Aparência, cobertura, feriados e Supabase', route: 'definicoes' },
+      { title: 'Configuração', subtitle: 'Aparência, definições, cobertura, feriados e Cloud', route: 'definicoes' },
       { title: 'Acerca & Manual', subtitle: 'Versão, downloads Desktop e manual PDF', route: 'acerca' }
     ];
     navTargets.forEach(function (t) {
@@ -645,8 +664,10 @@
     closeQuickSearch: closeQuickSearch
   };
 
-  // Grupos do menu lateral («Ausências» e «Pessoas», v3.0.0): abrem e fecham sem mudar de vista; a escolha fica neste dispositivo.
+  // Grupos do menu lateral («Ausências» e «Pessoas», v3.0.0): a escolha de aberto ou fechado fica neste dispositivo.
+  // Desde a v3.2.0, cada grupo tem uma página própria, com o que lá se faz e os botões das suas secções.
   var NAV_GROUPS_KEY = 'gpmi_nav_groups_v1';
+  var GROUP_ROUTES = { 'grupo-ausencias': 'ausencias', 'grupo-pessoas': 'pessoas' };
   var navGroupsOpen = {};
   try {
     var savedGroups = JSON.parse(global.localStorage.getItem(NAV_GROUPS_KEY) || '{}');
@@ -666,15 +687,80 @@
       group.classList.toggle('open', open);
       group.classList.toggle('hidden', !group.querySelector('.nav-item:not(.hidden)'));
       toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      toggle.classList.toggle('active', GROUP_ROUTES[currentRoute] === group.getAttribute('data-nav-group'));
       // Fechado, o grupo assinala que a vista aberta está lá dentro.
       toggle.classList.toggle('has-active', !open && !!group.querySelector('.nav-item.active'));
     });
+    fitSidebarBadges();
+  }
+
+  // Símbolos do Serviço e da área (v3.2.0): grandes quando cabem; pequenos e lado a lado quando o menu precisa do espaço.
+  function fitSidebarBadges() {
+    var badge = document.getElementById('sidebar-area-badge');
+    var nav = document.getElementById('sidebar-nav');
+    if (!badge || !nav) return;
+    badge.classList.remove('compact');
+    badge.classList.toggle('compact', nav.scrollHeight > nav.clientHeight);
+  }
+
+  function showActiveNav() {
+    var active = document.querySelector('#sidebar-nav .active');
+    if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
   }
 
   function openNavGroupOf(route) {
     var btn = document.querySelector('#sidebar-nav .nav-item[data-route="' + route + '"]');
     var group = btn && btn.closest('[data-nav-group]');
-    if (group && !navGroupsOpen[group.getAttribute('data-nav-group')]) setNavGroup(group.getAttribute('data-nav-group'), true);
+    var id = GROUP_ROUTES[route] || (group && group.getAttribute('data-nav-group'));
+    if (id && !navGroupsOpen[id]) setNavGroup(id, true);
+  }
+
+  // Nome da secção, tal como está no menu: usado no título e nos botões das páginas dos grupos.
+  function routeLabel(route) {
+    var btn = document.querySelector(GROUP_ROUTES[route]
+      ? '#sidebar-nav [data-nav-group="' + GROUP_ROUTES[route] + '"] .nav-group-toggle > span'
+      : '#sidebar-nav .nav-item[data-route="' + route + '"] > span');
+    return btn ? btn.textContent : '';
+  }
+
+  // Botão do canto superior direito (v3.2.0): a ação principal da secção aberta, se o perfil a permitir.
+  function sectionAction() {
+    var P = App.Store.Permissions;
+    var V = App.Views;
+    var M = App.Modals;
+    if (!P.hasAppAccess()) return null;
+    switch (currentRoute) {
+      case 'inicio':
+      case 'calendarios':
+      case 'grupo-ausencias':
+      case 'ausencias':
+      case 'ausencias-gerais':
+        return P.canCreateAbsence() && {
+          label: App.isMemberRole(App.Store.getCurrentUser().role) ? 'Pedir Ausência' : 'Nova Ausência',
+          tip: 'Registar uma nova ausência ou submeter um pedido para aprovação.',
+          run: function () { M.openAbsenceModal({}); }
+        };
+      case 'ausencias-estagios':
+        return App.Store.getInterns().some(function (m) { return P.canManageRotation(m.id); }) && {
+          label: 'Novo Estágio', tip: 'Registar um estágio ou rotação de um interno.', run: function () { M.openRotationModal({}); }
+        };
+      case 'escalas':
+        return P.canManageDuty() && { label: 'Registar Troca', tip: 'Registar uma troca de turno: quem sai e quem entra.', run: function () { V.Escalas.newSwap(); } };
+      case 'grupo-pessoas':
+        return P.canManageTeam() && { label: 'Adicionar Membro', tip: 'Criar a ficha de uma pessoa da equipa.', run: function () { M.openMemberModal(null, {}); } };
+      case 'equipa':
+        return P.canManageTeam() && {
+          label: V.Team.showsUsers() ? 'Adicionar Utilizador' : 'Adicionar Membro',
+          tip: V.Team.showsUsers() ? 'Dar acesso à app a alguém que não faz parte da equipa.' : 'Criar a ficha de uma pessoa da equipa.',
+          run: function () { M.openMemberModal(null, { nonTeam: V.Team.showsUsers() }); }
+        };
+      case 'internos':
+        return P.canManageInterns() && { label: 'Adicionar Interno', tip: 'Criar a ficha de um interno.', run: function () { M.openInternModal(null); } };
+      case 'alunos':
+        return P.canManageStudents() && { label: 'Adicionar Aluno', tip: 'Criar a ficha de um aluno.', run: function () { M.openStudentModal(null); } };
+      default:
+        return null;
+    }
   }
 
   // Hora da última leitura dos dados da Cloud (v3.1.0).
@@ -692,11 +778,6 @@
     var state = App.Store.getState();
     var user = App.Store.getCurrentUser();
     var roleMeta = App.CONFIG.ROLES[user.role] || App.CONFIG.ROLES.consulta;
-
-    // Título
-    var meta = ROUTE_META[currentRoute] || ROUTE_META.calendarios;
-    document.getElementById('page-title').textContent = meta.title;
-    document.getElementById('page-subtitle').textContent = meta.subtitle;
 
     // Nav ativa e badge de pendentes
     var hasAccess = App.Store.Permissions.hasAppAccess();
@@ -775,21 +856,25 @@
     pillEl.setAttribute('aria-haspopup', 'menu');
     pillEl.setAttribute('title', 'Conta: terminar sessão, mudar palavra-passe ou entrar com outra conta');
 
-    // Botão Nova Ausência
-    var btnNew = document.getElementById('btn-new-absence');
-    var btnNewLabel = document.getElementById('btn-new-absence-label');
-    if (App.Store.Permissions.canCreateAbsence()) {
-      btnNew.classList.remove('hidden');
-      btnNewLabel.textContent = App.isMemberRole(user.role) ? 'Pedir Ausência' : 'Nova Ausência';
-    } else {
-      btnNew.classList.add('hidden');
+    // Título: o nome da secção no menu (depois de escolhido o nome de «Aprovações», que varia com o perfil).
+    var title = routeLabel(currentRoute);
+    document.getElementById('page-title').textContent = title;
+    document.getElementById('page-subtitle').textContent = ROUTE_SUBTITLES[currentRoute] || '';
+    document.title = title + ' · ' + App.CONFIG.APP_NAME;
+
+    var action = state.disconnected ? null : sectionAction();
+    var actionBtn = document.getElementById('btn-section-action');
+    actionBtn.classList.toggle('hidden', !action);
+    if (action) {
+      document.getElementById('btn-section-action-label').textContent = action.label;
+      actionBtn.setAttribute('data-tooltip', action.tip);
     }
 
     // Emblema da área do utilizador (Direção/Administradores: sem emblema)
     var areaBadge = document.getElementById('sidebar-area-badge');
     var areaBadgeImg = document.getElementById('sidebar-area-badge-img');
     if (areaBadge && areaBadgeImg) {
-      // Símbolo do Serviço de MI sempre visível; emblema da área por baixo, quando a pessoa tem área.
+      // Símbolo do Serviço de MI sempre visível; emblema da área por baixo (ou ao lado, se faltar espaço), quando a pessoa tem área.
       var myAreaMeta = App.getAreaMeta(user.teamMember === false ? (App.Store.Permissions.getMyAreas()[0] || null) : App.getSectorArea(user.sector));
       var showBadge = hasAccess && !!myAreaMeta.badge;
       areaBadge.classList.toggle('hidden', !hasAccess);
@@ -799,6 +884,7 @@
         areaBadgeImg.setAttribute('alt', myAreaMeta.name);
       }
     }
+    fitSidebarBadges();
 
     // Indicador Local vs Cloud
     var modeCard = document.getElementById('mode-status-card');
@@ -928,7 +1014,10 @@
     else if (currentRoute === 'escalas') viewModule = App.Views.Escalas;
     else if (currentRoute === 'definicoes') viewModule = App.Views.Settings;
     else if (currentRoute === 'acerca') viewModule = App.Views.About;
-    else if (App.Views.Absences.KINDS[currentRoute]) {
+    else if (GROUP_ROUTES[currentRoute]) {
+      viewModule = App.Views.Groups;
+      viewModule.setRoute(currentRoute);
+    } else if (App.Views.Absences.KINDS[currentRoute]) {
       viewModule = App.Views.Absences;
       viewModule.setRoute(currentRoute);
     }
@@ -943,13 +1032,43 @@
 
   App.Router = {
     navigate: function (route) {
-      currentRoute = route;
-      openNavGroupOf(route);
-      renderMain();
-      closeMobileSidebar();
+      show(route);
+      var at = global.history && global.history.state;
+      if (global.history && (!at || at.route !== currentRoute)) global.history.pushState({ route: currentRoute }, '');
     },
+    label: routeLabel,
     refresh: renderMain
   };
+
+  function show(route) {
+    currentRoute = route;
+    openNavGroupOf(route);
+    renderMain();
+    showActiveNav();
+    closeMobileSidebar();
+  }
+
+  // Botão «Retroceder» do browser ou do telemóvel (v3.2.0): volta à secção anterior. Se houver uma janela ou o menu abertos, fecha-os primeiro.
+  function initHistory() {
+    if (!global.history || !global.history.replaceState) return;
+    global.history.replaceState({ route: currentRoute }, '');
+    global.addEventListener('popstate', function (e) {
+      var route = e.state && e.state.route;
+      if (!route) return;
+      if (closeTopLayer()) global.history.pushState({ route: currentRoute }, '');
+      else show(route);
+    });
+  }
+
+  // Fecha o que estiver aberto por cima da vista; devolve false se não houver nada.
+  function closeTopLayer() {
+    if (App.Modals.isDialogOpen()) App.Modals.closeDialog();
+    else if (isQuickSearchOpen()) closeQuickSearch();
+    else if (!document.getElementById('modal-root').classList.contains('hidden')) App.Modals.requestClose();
+    else if (document.getElementById('sidebar').classList.contains('open')) closeMobileSidebar();
+    else return false;
+    return true;
+  }
 
   function closeMobileSidebar() {
     document.getElementById('sidebar').classList.remove('open');
@@ -1156,14 +1275,23 @@
 
     document.querySelectorAll('#sidebar-nav [data-nav-group]').forEach(function (group) {
       group.querySelector('.nav-group-toggle').addEventListener('click', function () {
+        // Abre o grupo e a sua página; com a página já aberta, recolhe ou volta a abrir a lista.
         var id = group.getAttribute('data-nav-group');
-        setNavGroup(id, !navGroupsOpen[id]);
+        if (GROUP_ROUTES[currentRoute] === id) setNavGroup(id, !navGroupsOpen[id]);
+        else App.Router.navigate('grupo-' + id);
       });
     });
 
-    document.getElementById('btn-new-absence').addEventListener('click', function () {
-      App.Modals.openAbsenceModal({});
+    document.getElementById('btn-section-action').addEventListener('click', function () {
+      var action = sectionAction();
+      if (action) action.run();
     });
+
+    document.getElementById('btn-about-box').addEventListener('click', function () {
+      closeMobileSidebar();
+      App.AboutBox.open();
+    });
+    global.addEventListener('resize', fitSidebarBadges);
 
     document.getElementById('btn-cloud-auth').addEventListener('click', function () {
       App.Modals.openAuthModal();
@@ -1413,6 +1541,7 @@
       footerEl.textContent = App.getCopyrightText();
     }
     bindGlobalEvents();
+    initHistory();
     initPWA();
     initTooltips();
     App.Store.subscribe(renderMain);

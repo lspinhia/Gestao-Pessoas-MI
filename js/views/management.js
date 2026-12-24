@@ -526,7 +526,6 @@
       (canManage ? '<button type="button" class="btn btn-secondary btn-sm" id="team-download-template" data-tooltip="Descarregar ficheiro Excel modelo em branco (com listas suspensas e instruções) para preencher e importar a equipa.">Modelo XLSX</button>' : '') +
       (canManage ? '<label class="btn btn-secondary btn-sm" style="cursor:pointer;" data-tooltip="Importar membros a partir do Modelo XLSX. Elementos com email ou nome já existentes são atualizados sem duplicar.">Importar XLSX<input type="file" id="team-import-xlsx" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none;"></label>' : '') +
       (canManage ? '<button type="button" class="btn btn-secondary btn-sm" id="team-invite" data-tooltip="Preparar um email para as pessoas que ainda não criaram conta na app.">Convidar sem conta</button>' : '') +
-      (canManage ? '<button type="button" class="btn btn-primary btn-sm" id="btn-add-member">' + (teamFilters.kind === 'users' && App.Store.Permissions.isAdmin() ? '+ Adicionar Utilizador' : '+ Adicionar Membro') + '</button>' : '') +
       '      </div>' +
       '    </div>' +
       (teamAreaHtml ? '    <div style="margin-bottom:10px;">' + teamAreaHtml + '</div>' : '') +
@@ -928,7 +927,7 @@
     function pane(id) {
       return '<section class="settings-pane" data-settings-pane="' + id + '"' + (settingsSubTab === id ? '' : ' hidden') + '>';
     }
-    var tabsHtml = '<div class="toolbar-card no-print"><div class="segmented settings-tabs" role="tablist" aria-label="Secções das definições">' +
+    var tabsHtml = '<div class="toolbar-card no-print"><div class="segmented settings-tabs" role="tablist" aria-label="Secções da configuração">' +
       tabs.map(function (t) {
         return '<button type="button" role="tab" class="segmented-btn' + (settingsSubTab === t.id ? ' active' : '') + '" aria-selected="' + (settingsSubTab === t.id ? 'true' : 'false') + '" data-settings-tab="' + t.id + '">' + App.escapeHtml(t.label) + '</button>';
       }).join('') + '</div></div>';
@@ -939,10 +938,11 @@
       pane('aparencia') +
       '  <div class="card">' +
       '    <div class="card-header">' +
-      '      <h3 class="card-title"><span class="tip-label" data-tooltip="Personalize o tema de cores, modo claro/escuro e tipo de letra. As preferências são guardadas neste dispositivo.">Aparência &amp; Interface (Cores &amp; Fontes)</span></h3>' +
+      '      <h3 class="card-title"><span class="tip-label" data-tooltip="Personalize o tema de cores, claro, intermédio ou escuro, e tipo de letra. As preferências são guardadas neste dispositivo.">Aparência &amp; Interface (Cores &amp; Fontes)</span></h3>' +
       '      <div class="segmented">' +
-      '        <button type="button" class="segmented-btn' + (activeThemeMode === 'light' ? ' active' : '') + '" data-select-mode="light">Modo Claro</button>' +
-      '        <button type="button" class="segmented-btn' + (activeThemeMode === 'dark' ? ' active' : '') + '" data-select-mode="dark">Modo Escuro</button>' +
+      '        <button type="button" class="segmented-btn' + (activeThemeMode === 'light' ? ' active' : '') + '" data-select-mode="light">Claro</button>' +
+      '        <button type="button" class="segmented-btn' + (activeThemeMode === 'mid' ? ' active' : '') + '" data-select-mode="mid" data-tooltip="O tema Escuro, com as caixas e as tabelas claras.">Intermédio</button>' +
+      '        <button type="button" class="segmented-btn' + (activeThemeMode === 'dark' ? ' active' : '') + '" data-select-mode="dark">Escuro</button>' +
       '      </div>' +
       '    </div>' +
       '    <div class="stack-md">' +
@@ -1599,10 +1599,6 @@
       });
     }
 
-    var addBtn = container.querySelector('#btn-add-member');
-    if (addBtn) addBtn.addEventListener('click', function () {
-      App.Modals.openMemberModal(null, { nonTeam: teamFilters.kind === 'users' && App.Store.Permissions.isAdmin() });
-    });
     container.querySelectorAll('[data-team-kind]').forEach(function (b) {
       b.addEventListener('click', function () {
         teamFilters.kind = b.getAttribute('data-team-kind');
@@ -1971,8 +1967,20 @@
     render: renderTeam,
     bind: bindTeam,
     getFilteredTeamMembers: getFilteredTeamMembers,
-    formatTeamFiltersSummary: formatTeamFiltersSummary
+    formatTeamFiltersSummary: formatTeamFiltersSummary,
+    // Pessoas da equipa que o utilizador pode consultar, sem os filtros do momento.
+    visibleMembers: function () {
+      return App.Store.getState().members.filter(function (m) { return m.teamMember !== false && App.Store.Permissions.canViewMember(m); });
+    },
+    showsUsers: function () { return teamFilters.kind === 'users' && App.Store.Permissions.isAdmin(); }
   };
   App.Views.Settings = { render: renderSettings, bind: bindSettings };
-  App.Views.About = { render: renderAbout, bind: bindAbout };
+  App.Views.About = {
+    render: renderAbout,
+    bind: bindAbout,
+    open: function (tab) {
+      aboutSubTab = tab;
+      App.Router.navigate('acerca');
+    }
+  };
 })(window);

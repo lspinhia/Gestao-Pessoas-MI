@@ -3,7 +3,7 @@
 
   // Fim de sessão por inatividade (v2.18.0).
   // Em modo Cloud, a sessão termina ao fim de N minutos sem usar a app (N definido pelos Administradores em
-  // Definições › Dados; 0 = nunca). Um minuto antes aparece um aviso com contagem decrescente e o botão
+  // Configuração › Dados; 0 = nunca). Um minuto antes aparece um aviso com contagem decrescente e o botão
   // «Continuar ligado». A última atividade é partilhada entre separadores do mesmo navegador (localStorage),
   // para que a app aberta noutro separador em uso não seja desligada.
   // Protege sobretudo os computadores partilhados do Serviço, onde alguém se esquece de terminar a sessão.

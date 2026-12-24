@@ -157,8 +157,8 @@
             blocks: [
               { t: 'fig', src: 'ecra-principal.jpg', cap: 'Ecrã principal (dados fictícios).' },
               { t: 'list', items: [
-                '**Barra lateral (à esquerda):** os separadores da app. Só aparecem os que o seu perfil pode usar. [[Ausências]] e [[Pessoas]] são grupos: um clique mostra ou esconde o que têm dentro. O número laranja em [[Aprovações]] indica pedidos à espera.',
-                '**Cabeçalho (em cima):** [[Pesquisar]] ({{Ctrl+K}}) para saltar para qualquer pessoa ou vista; o botão da lua/sol para o modo escuro ou claro; o seu nome e perfil (menu de conta); e [[Nova Ausência]].',
+                '**Barra lateral (à esquerda):** os separadores da app. Só aparecem os que o seu perfil pode usar. [[Ausências]] e [[Pessoas]] são grupos: um clique abre uma página com a explicação e os botões das suas secções; outro clique recolhe a lista. A secção escolhida aparece em maiúsculas. O número laranja em [[Aprovações]] indica pedidos à espera.',
+                '**Cabeçalho (em cima):** [[Pesquisar]] ({{Ctrl+K}}) para saltar para qualquer pessoa ou vista; o botão do tema (Claro, Intermédio ou Escuro); o seu nome e perfil (menu de conta); e o botão da secção aberta, como [[Nova Ausência]] ou [[Adicionar Membro]].',
                 '**Área de trabalho:** o conteúdo do separador escolhido, com os seus filtros no topo.'
               ] }
             ]
@@ -188,7 +188,7 @@
             blocks: [
               { t: 'fig', src: 'nova-ausencia.jpg', cap: 'Janela de nova ausência, com a duração e o saldo de férias calculados.', w: 'sm' },
               { t: 'steps', items: [
-                'Carregue em [[Nova Ausência]] (ou no **+** de um dia no calendário).',
+                'Em [[Início]], [[Calendários]] ou [[Ausências]], carregue em [[Nova Ausência]] (ou no **+** de um dia no calendário).',
                 'Escolha as datas de início e de fim.',
                 'Escolha a razão (Férias, Folgas, Baixa/Atestado, Descanso compensatório, Estágio, Licença, Comissão Gratuita - Formação ou Outro) e o período: dia completo, manhã ou tarde.',
                 'Confira a duração e o saldo de férias que a app calcula logo abaixo.',
@@ -279,7 +279,7 @@
                 '[[Escalas]] (na fase piloto, só na Área C): importar a Urgência Interna do Excel, registar trocas e turnos extra e ver os avisos.',
                 '[[Análises]]: taxa de presença, absentismo, férias por pessoa e dias críticos.',
                 '[[Pessoas]] › [[Internos]] e [[Alunos]]: estágios, avaliações e mapas temporais.',
-                '[[Definições & Cloud]]: regras de cobertura mínima da sua área (Coordenadores) e regras gerais (Administradores).'
+                '[[Configuração]]: regras de cobertura mínima da sua área (Coordenadores) e regras gerais (Administradores).'
               ] },
               { t: 'note', x: 'Os Coordenadores de Área consultam a informação integral de todas as áreas, mas só alteram a sua. Na lista da Equipa, as pessoas de outras áreas surgem como «Só consulta».' },
               { t: 'note', x: 'Os Gestores de Sector acrescentam, alteram e removem as pessoas da sua enfermaria, com perfil até Membro Plus; as transferências para outras enfermarias são feitas pelo Coordenador.' }
@@ -352,7 +352,7 @@
                 ['**Área C**', 'Med. 1-D, Med. 2-A, Med. 2-C, UCIMI', 'Coordenação C'],
                 ['**Área D**', 'Med. 2-B, Med. 2-D, Med. 2-F', 'Coordenação D']
               ] },
-              { t: 'note', x: 'Os Administradores podem criar novas áreas e enfermarias, ou desativá-las, em [[Definições & Cloud]] › [[Áreas e Enfermarias]] (ver capítulo 13).' }
+              { t: 'note', x: 'Os Administradores podem criar novas áreas e enfermarias, ou desativá-las, em [[Configuração]] › [[Áreas e Enfermarias]] (ver capítulo 13).' }
             ]
           },
           {
@@ -463,8 +463,9 @@
             blocks: [
               { t: 'fig', src: 'ecra-principal.jpg', cap: 'Ecrã principal, na vista Calendários › Mensal (dados fictícios).' },
               { t: 'list', items: [
-                '**Barra lateral:** [[Início]], [[Calendários]], [[Serviço]], [[Escalas]], [[Ausências]], [[Aprovações]], [[Pessoas]], [[Análises]], [[Definições & Cloud]] e [[Acerca]]. [[Ausências]] ([[Todas as Ausências]], [[Ausências Gerais]] e [[Estágios]]) e [[Pessoas]] ([[Equipa]], [[Internos]] e [[Alunos]]) são grupos: um clique abre-os ou fecha-os, sem mudar de vista, e a app lembra-se da escolha neste dispositivo. Cada pessoa vê apenas os separadores do seu perfil. Em baixo, o cartão **Modo de dados** indica se está ligado à Cloud e com que e-mail.',
-                '**Cabeçalho:** título da vista, [[Pesquisar]], botão de modo claro/escuro, o seu nome e perfil (menu de conta) e [[Nova Ausência]].',
+                '**Barra lateral:** [[Início]], [[Calendários]], [[Serviço]], [[Escalas]], [[Ausências]], [[Aprovações]], [[Pessoas]], [[Análises]], [[Configuração]] e [[Acerca]]. [[Ausências]] ([[Todas as Ausências]], [[Ausências Gerais]] e [[Estágios]]) e [[Pessoas]] ([[Equipa]], [[Internos]] e [[Alunos]]) são grupos: um clique abre o grupo e a sua página, com uma explicação breve e um botão por secção, que indica quantos registos ou pessoas pode consultar; com essa página aberta, outro clique recolhe a lista. A app lembra-se da escolha neste dispositivo. A secção escolhida aparece em maiúsculas, no menu e no título. Se clicar no logótipo **MI** ou no nome da app, no topo, vê a versão e a autoria. Cada pessoa vê apenas os separadores do seu perfil. Em baixo, o cartão **Modo de dados** indica se está ligado à Cloud e com que e-mail.',
+                '**Cabeçalho:** título da secção, [[Pesquisar]], botão do tema, o seu nome e perfil (menu de conta) e, à direita, a ação principal da secção aberta: [[Nova Ausência]] ([[Pedir Ausência]] para os Membros) em Início, Calendários e Ausências; [[Novo Estágio]] em Estágios; [[Registar Troca]] em Escalas; [[Adicionar Membro]], [[Adicionar Interno]] ou [[Adicionar Aluno]] em Pessoas. Só aparece se o seu perfil a permitir.',
+                '**Retroceder:** o botão do browser ou do telemóvel volta à secção anterior; se houver uma janela aberta, fecha-a primeiro.',
                 '**Área de trabalho:** sub-vistas, filtros e conteúdo.'
               ] }
             ]
@@ -509,7 +510,7 @@
           {
             id: 'd-aparencia', title: 'Aparência',
             blocks: [
-              { t: 'p', x: 'O botão da lua/sol alterna entre modo claro e escuro. Em [[Definições & Cloud]] › [[Aparência]] pode ainda escolher uma de 7 paletas de cores e uma de 6 fontes. Estas escolhas são pessoais e ficam neste dispositivo.' }
+              { t: 'p', x: 'O botão do tema, no cabeçalho, percorre três temas: **Claro**, **Intermédio** (fundo escuro, com as caixas e as tabelas claras) e **Escuro**. Em [[Configuração]] › [[Aparência]] pode ainda escolher uma de 7 paletas de cores e uma de 6 fontes. Estas escolhas são pessoais e ficam neste dispositivo.' }
             ]
           }
         ]
@@ -524,7 +525,7 @@
             blocks: [
               { t: 'fig', src: 'nova-ausencia.jpg', cap: 'Nova ausência: duração, saldo de férias e alertas de cobertura calculados em tempo real.', w: 'sm' },
               { t: 'steps', items: [
-                'Carregue em [[Nova Ausência]] no cabeçalho, ou no **+** de um dia num calendário (a data fica preenchida).',
+                'Em [[Início]], [[Calendários]] ou [[Ausências]], carregue em [[Nova Ausência]] no cabeçalho, ou no **+** de um dia num calendário (a data fica preenchida).',
                 'Quem gere escolhe a **Pessoa**; os restantes perfis registam apenas para si.',
                 'Indique a **Data Início** e a **Data Fim**.',
                 'Escolha a **Razão** e o **Período** (Dia completo, Manhã ou Tarde).',
@@ -725,7 +726,7 @@
           {
             id: 'd-ap-auditoria', title: 'Registo de auditoria', aud: 'gestao',
             blocks: [
-              { t: 'p', x: 'Todas as criações, edições, remoções e decisões ficam no **Registo de Auditoria**, com data, autor, descrição e, em cada campo alterado, o valor anterior e o novo. O registo é escrito pela própria base de dados e ninguém o pode alterar a partir da app. Os Coordenadores consultam o registo de todas as áreas, incluindo as alterações feitas pelos Administradores. A app mostra as 200 entradas mais recentes, em páginas de 30; [[Mostrar todas]] lê o registo completo e o CSV inclui sempre tudo. Os Administradores podem apagar as entradas com mais de 24 meses em [[Definições & Cloud]] › [[Cloud e Cópias de Segurança]] (a própria limpeza fica registada).' }
+              { t: 'p', x: 'Todas as criações, edições, remoções e decisões ficam no **Registo de Auditoria**, com data, autor, descrição e, em cada campo alterado, o valor anterior e o novo. O registo é escrito pela própria base de dados e ninguém o pode alterar a partir da app. Os Coordenadores consultam o registo de todas as áreas, incluindo as alterações feitas pelos Administradores. A app mostra as 200 entradas mais recentes, em páginas de 30; [[Mostrar todas]] lê o registo completo e o CSV inclui sempre tudo. Os Administradores podem apagar as entradas com mais de 24 meses em [[Configuração]] › [[Cloud e Cópias de Segurança]] (a própria limpeza fica registada).' }
             ]
           }
         ]
@@ -1023,7 +1024,7 @@
       },
       // ---------------------------------------------------------------- 12
       {
-        id: 'd-definicoes', n: '12', part: 'Gestão', title: 'Definições & Cloud', aud: 'gestao',
+        id: 'd-definicoes', n: '12', part: 'Gestão', title: 'Configuração', aud: 'gestao',
         lead: 'Seis sub-separadores para Administradores e Coordenadores. Os Administradores configuram as regras gerais, que os Coordenadores só consultam; cada Coordenador altera as regras de cobertura da sua área.',
         sections: [
           {
@@ -1069,7 +1070,7 @@
           {
             id: 'd-def-verificacao', title: 'Verificação de Colocações', aud: 'admin',
             blocks: [
-              { t: 'p', x: 'Compara o histórico de colocações de cada pessoa ativa com a enfermaria indicada na ficha e lista o que não bate certo, porque estas incoerências mudam a área ou a enfermaria em que a pessoa é contada nas matrizes. O número entre parênteses no nome do separador, e o número vermelho em [[Definições & Cloud]] na barra lateral, indicam quantas situações há a rever.' },
+              { t: 'p', x: 'Compara o histórico de colocações de cada pessoa ativa com a enfermaria indicada na ficha e lista o que não bate certo, porque estas incoerências mudam a área ou a enfermaria em que a pessoa é contada nas matrizes. O número entre parênteses no nome do separador, e o número vermelho em [[Configuração]] na barra lateral, indicam quantas situações há a rever.' },
               { t: 'list', items: [
                 '**Mudança gravada automaticamente:** mudança criada antes da versão 2.15.1, quando alterar a enfermaria na ficha contava sempre como mudança a partir desse dia. [[Foi mudança]] confirma-a; [[Foi correção]] passa o período anterior para a nova enfermaria, como se a pessoa sempre lá tivesse estado.',
                 '**Enfermaria actual diferente do histórico:** [[Acertar ficha]] faz a ficha indicar a enfermaria da colocação em vigor.',

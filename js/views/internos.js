@@ -360,7 +360,6 @@
       '      <button type="button" class="btn btn-secondary btn-sm" id="int-export-csv">Exportar CSV</button>' +
       '      <button type="button" class="btn btn-secondary btn-sm" id="int-export-xlsx">Exportar XLSX</button>' +
       '      <button type="button" class="btn btn-secondary btn-sm" id="int-export-pdf">Exportar PDF</button>' +
-      (canManage ? '<button type="button" class="btn btn-primary btn-sm" id="btn-add-intern">+ Adicionar Interno</button>' : '') +
       '    </div>' +
       '  </div>' +
       '  <div class="filters-row no-print" style="margin-bottom:12px;">' +
@@ -806,9 +805,6 @@
         }
       });
     });
-
-    var addInternBtn = container.querySelector('#btn-add-intern');
-    if (addInternBtn) addInternBtn.addEventListener('click', function () { App.Modals.openInternModal(null); });
 
     container.querySelectorAll('[data-edit-intern]').forEach(function (btn) {
       btn.addEventListener('click', function () {

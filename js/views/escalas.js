@@ -826,5 +826,5 @@
     }).join('') + '</div></div>';
   }
 
-  App.Views.Escalas = { showMonth: function (key, tab) { ui.month = key; if (tab) ui.tab = tab; }, render: render, bind: bind, dayCard: dayCard, unknownNames: unknownNames, renderTeams: renderTeams, openImportModal: openImportModal };
+  App.Views.Escalas = { newSwap: function () { openSwapModal(null); }, showMonth: function (key, tab) { ui.month = key; if (tab) ui.tab = tab; }, render: render, bind: bind, dayCard: dayCard, unknownNames: unknownNames, renderTeams: renderTeams, openImportModal: openImportModal };
 })(typeof window !== 'undefined' ? window : this);

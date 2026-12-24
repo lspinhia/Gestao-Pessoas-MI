@@ -1,7 +1,7 @@
 'use strict';
 
 var CACHE_PREFIX = 'gestao-pessoas-mi-';
-var CACHE_NAME = 'gestao-pessoas-mi-v44';
+var CACHE_NAME = 'gestao-pessoas-mi-v45';
 var PRECACHE_URLS = [
   './',
   './index.html',
@@ -34,11 +34,13 @@ var PRECACHE_URLS = [
   './js/views/servico.js',
   './js/views/escalas.js',
   './js/views/home.js',
+  './js/views/grupos.js',
   './js/views/analytics.js',
   './js/views/internos.js',
   './js/views/alunos.js',
   './js/views/management.js',
   './js/modals.js',
+  './js/about-box.js',
   './js/app.js',
   './vendor/jspdf.umd.min.js',
   './vendor/jspdf.plugin.autotable.min.js',

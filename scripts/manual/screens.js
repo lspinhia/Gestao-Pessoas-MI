@@ -164,7 +164,7 @@ async function main() {
 
   // Nova ausência
   await go('calendarios');
-  await page.click('#btn-new-absence').catch(() => {});
+  await page.click('#btn-section-action').catch(() => {});
   await page.waitForTimeout(600);
   await shot('nova-ausencia', { selector: '.modal-card' });
   await page.keyboard.press('Escape');

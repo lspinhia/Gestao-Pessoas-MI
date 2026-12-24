@@ -75,6 +75,19 @@
     return { title: r ? r.title : (absence.notes || '').replace(/^Estágio:\s*/, ''), location: r ? (r.location || '') : '' };
   }
 
+  // Total de uma lista, sem os filtros do momento: pessoas ativas, aprovadas e pendentes (páginas dos grupos, v3.2.0).
+  function countAll(kind) {
+    var me = App.Store.getCurrentUser().id;
+    var mine = ownOnly();
+    var ids = {};
+    App.Store.getActiveMembers().forEach(function (m) { ids[m.id] = true; });
+    return App.Store.getState().absences.filter(function (a) {
+      var isInternship = a.reason === INTERNSHIP;
+      return ids[a.memberId] && (!mine || a.memberId === me) && DEFAULT_STATUS.indexOf(statusId(a)) >= 0 &&
+        (kind === 'ausencias' || isInternship === (kind === 'ausencias-estagios'));
+    }).length;
+  }
+
   function getRecords() {
     var st = current();
     var data = App.Store.getState();
@@ -401,6 +414,7 @@
     },
     state: current,
     getRecords: getRecords,
+    countAll: countAll,
     exportInfo: exportInfo,
     render: render,
     bind: bind
