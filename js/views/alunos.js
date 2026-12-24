@@ -331,7 +331,6 @@
       '      <button type="button" class="btn btn-secondary btn-sm" id="stu-export-csv">Exportar CSV</button>' +
       '      <button type="button" class="btn btn-secondary btn-sm" id="stu-export-xlsx">Exportar XLSX</button>' +
       '      <button type="button" class="btn btn-secondary btn-sm" id="stu-export-pdf">Exportar PDF</button>' +
-      (canManage ? '<button type="button" class="btn btn-primary btn-sm" id="btn-add-student">+ Adicionar Aluno</button>' : '') +
       '    </div>' +
       '  </div>' +
       '  <div class="filters-row no-print" style="margin-bottom:12px;">' +
@@ -689,9 +688,6 @@
         }
       });
     });
-
-    var addBtn = container.querySelector('#btn-add-student');
-    if (addBtn) addBtn.addEventListener('click', function () { App.Modals.openStudentModal(null); });
 
     container.querySelectorAll('[data-edit-student]').forEach(function (btn) {
       btn.addEventListener('click', function () {

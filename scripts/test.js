@@ -2889,6 +2889,38 @@ function testAbsenceLists300() {
 // ---------------------------------------------------------------------------
 // v3.0.2: correcções da auditoria independente
 // ---------------------------------------------------------------------------
+// v3.2.0: menu, temas e páginas dos grupos
+// ---------------------------------------------------------------------------
+async function testNavigation320() {
+  const read = (p) => fs.readFileSync(path.join(rootDir, p), 'utf8');
+  const { sandbox } = createAppSandbox();
+  const App = sandbox.App;
+  const st = App.Store.getState();
+  const person = (id, role) => ({ id, title: '', name: 'Pessoa ' + id, email: id + '@x.pt', sector: 'Med. 2-A', category: 'Especialista', role, vacationQuota: 22, active: true, teamMember: true });
+  const abs = (id, memberId, reason, status) => ({ id, memberId, reason, status, startDate: '2026-09-07', endDate: '2026-09-08', period: 'dia_completo', notes: '' });
+  st.members = [person('m1', 'administrador'), person('m2', 'membro')];
+  st.absences = [abs('a1', 'm1', 'Férias', 'aprovada'), abs('a2', 'm2', 'Férias', 'pendente'), abs('a3', 'm2', 'Estágio', 'aprovada'),
+    abs('a4', 'm2', 'Folgas', 'rejeitada'), abs('a5', 'saiu', 'Férias', 'aprovada')];
+  const A = App.Views.Absences;
+  const kinds = ['ausencias', 'ausencias-gerais', 'ausencias-estagios'];
+  [['m1', '3,2,1'], ['m2', '2,1,1']].forEach(([who, want]) => {
+    App.Store.setDemoUser(who);
+    assert.strictEqual(kinds.map(A.countAll).join(), want, 'counts for ' + who);
+    // O número do botão é o da lista aberta sem filtros.
+    assert.strictEqual(kinds.map((k) => { A.setRoute(k); return A.getRecords().length; }).join(), want, 'lists for ' + who);
+  });
+
+  const index = read('index.html');
+  assert.ok(index.includes('<span>Configuração</span>') && !index.includes('btn-new-absence'));
+  ['index.html', 'js/app.js', 'js/manual-content.js', 'js/views/management.js', 'README.md'].forEach((f) => assert.ok(!/Definições (&|&amp;) Cloud/.test(read(f)), f));
+  // Tudo o que a página carrega fica disponível sem internet.
+  const sw = read('sw.js');
+  [...index.matchAll(/<script src="([^"]+)"/g)].forEach((m) => assert.ok(sw.includes("'./" + m[1] + "'"), m[1] + ' missing from sw.js'));
+  // Tema Intermédio: aplicado antes de a página aparecer e disponível na Configuração.
+  assert.ok(index.includes("setAttribute('data-boxes', 'light')") && read('js/views/management.js').includes('data-select-mode="mid"'));
+}
+
+// ---------------------------------------------------------------------------
 async function testFixes302() {
   const read = (p) => fs.readFileSync(path.join(rootDir, p), 'utf8');
   const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -3224,7 +3256,8 @@ const tests = [
   ['Absence lists, grouped menu and new reason (3.0.0)', testAbsenceLists300],
   ['Audit fixes: import, coverage, rotations, deletes, offline start (3.0.2)', testFixes302],
   ['E-mail notices are retried after a failure (3.0.3)', testNotifyRetry303],
-  ['Decisions on the audit: access, night rest, sick leave, pages (3.1.0)', testAuditDecisions310]
+  ['Decisions on the audit: access, night rest, sick leave, pages (3.1.0)', testAuditDecisions310],
+  ['Menu, themes and group pages (3.2.0)', testNavigation320]
 ];
 
 (async function runAll() {

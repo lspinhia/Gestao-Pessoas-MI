@@ -5,9 +5,9 @@
 
   App.CONFIG = {
     APP_NAME: 'Gestão de Pessoas MI',
-    APP_VERSION: '3.1.0',
+    APP_VERSION: '3.2.0',
     // Data de publicação da versão atual (AAAA-MM-DD). O ano do copyright é derivado automaticamente desta data.
-    APP_RELEASE_DATE: '2026-12-23',
+    APP_RELEASE_DATE: '2026-12-24',
     GITHUB_REPO: 'lspinhia/Gestao-Pessoas-MI',
     // Endereço público da versão Web: destino do link de confirmação de conta
     // quando a app corre a partir de ficheiro local (App Windows / file://).
@@ -155,7 +155,7 @@
     ],
 
     // Para publicar a app já ligada ao Supabase da equipa, preencha url e anonKey abaixo
-    // (ou configure diretamente no separador "Definições & Cloud" na própria app).
+    // (ou configure diretamente no separador "Configuração" na própria app).
     DEFAULT_SUPABASE: {
       url: 'https://oyparuxzpokfucnjznca.supabase.co',
       anonKey: 'sb_publishable_KD4kAlpubhG3vXwTCBZzSQ_JDrf2vuB'
