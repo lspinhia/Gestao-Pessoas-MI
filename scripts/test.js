@@ -2921,6 +2921,8 @@ async function testNavigation320() {
   // v3.2.1: o separador aberto fica em maiúsculas; todas as barras de separadores levam a classe própria.
   assert.ok(/\.inner-tab\.active, \.view-tabs \.segmented-btn\.active \{ text-transform: uppercase/.test(read('css/styles.css')));
   [['js/manual.js', 1], ['js/views/management.js', 3], ['js/views/calendars.js', 2], ['js/views/internos.js', 1], ['js/views/alunos.js', 1]].forEach(([f, n]) => assert.strictEqual((read(f).match(/class="segmented view-tabs/g) || []).length, n, f));
+  // v3.2.3: os três logótipos abrem a mesma janela.
+  assert.ok((index.match(/<button[^>]* data-about-box/g) || []).length === 2 && read('js/views/management.js').includes('about-logo-btn" data-about-box'));
   // Tema Intermédio: aplicado antes de a página aparecer e disponível na Configuração.
   assert.ok(index.includes("setAttribute('data-boxes', 'light')") && read('js/views/management.js').includes('data-select-mode="mid"'));
 }

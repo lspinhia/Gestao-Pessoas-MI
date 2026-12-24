@@ -27,7 +27,7 @@
   <div id="app-shell" class="app-shell">
     <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
       <div class="sidebar-header">
-        <button type="button" class="brand" id="btn-about-box" aria-haspopup="dialog" data-tooltip="Sobre a app: versão e autoria.">
+        <button type="button" class="brand" id="btn-about-box" data-about-box aria-haspopup="dialog" data-tooltip="Sobre a app: versão e autoria.">
           <span class="brand-mark" aria-hidden="true">
             <img src="icons/icon-192.png" alt="" class="brand-icon-img">
           </span>
@@ -118,10 +118,10 @@
             <small id="mode-sync"></small>
           </div>
         </div>
-        <div id="sidebar-area-badge" class="sidebar-brand-badge hidden">
+        <button type="button" id="sidebar-area-badge" class="logo-btn sidebar-brand-badge hidden" data-about-box aria-haspopup="dialog" title="Sobre a app: versão e autoria">
           <img src="icons/icon-192.png" alt="Serviço de Medicina Interna" class="sidebar-service-icon">
           <img id="sidebar-area-badge-img" src="" alt="" class="sidebar-area-icon hidden">
-        </div>
+        </button>
       </div>
     </aside>
 

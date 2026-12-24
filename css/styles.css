@@ -2857,8 +2857,24 @@ a.btn {
 }
 
 /* Emblema da área do utilizador, abaixo do Modo de Dados */
+/* Logótipos clicáveis (v3.2.3): abrem a janela de apresentação. */
+.logo-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 14px;
+  transition: filter 0.15s;
+}
+.logo-btn:hover { filter: brightness(1.08); }
+.logo-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
+.about-logo-btn { display: block; max-width: 100%; margin: 0 0 12px; }
+.about-logo-btn .about-logo { margin: 0; }
+
 .sidebar-brand-badge {
-  margin-top: 16px;
+  margin: 16px auto 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
