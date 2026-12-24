@@ -515,7 +515,7 @@
       '  <div class="card">' +
       '    <div class="card-header">' +
       (showKindToggle
-        ? '      <div class="segmented" id="team-kind" role="tablist" aria-label="Tipo de pessoas">' +
+        ? '      <div class="segmented view-tabs" id="team-kind" role="tablist" aria-label="Tipo de pessoas">' +
           '<button type="button" class="segmented-btn' + (teamFilters.kind !== 'users' ? ' active' : '') + '" data-team-kind="team">Membros da Equipa' + (teamFilters.kind !== 'users' ? ' (' + members.length + ')' : '') + '</button>' +
           '<button type="button" class="segmented-btn' + (teamFilters.kind === 'users' ? ' active' : '') + '" data-team-kind="users">Utilizadores fora da equipa' + (teamFilters.kind === 'users' ? ' (' + members.length + ')' : '') + '</button></div>'
         : '      <h3 class="card-title">Membros da Equipa (' + members.length + ')</h3>') +
@@ -927,7 +927,7 @@
     function pane(id) {
       return '<section class="settings-pane" data-settings-pane="' + id + '"' + (settingsSubTab === id ? '' : ' hidden') + '>';
     }
-    var tabsHtml = '<div class="toolbar-card no-print"><div class="segmented settings-tabs" role="tablist" aria-label="Secções da configuração">' +
+    var tabsHtml = '<div class="toolbar-card no-print"><div class="segmented view-tabs settings-tabs" role="tablist" aria-label="Secções da configuração">' +
       tabs.map(function (t) {
         return '<button type="button" role="tab" class="segmented-btn' + (settingsSubTab === t.id ? ' active' : '') + '" aria-selected="' + (settingsSubTab === t.id ? 'true' : 'false') + '" data-settings-tab="' + t.id + '">' + App.escapeHtml(t.label) + '</button>';
       }).join('') + '</div></div>';
@@ -1239,7 +1239,7 @@
     var topToolbar = (
       '<div class="toolbar-card no-print">' +
       '  <div class="toolbar-row">' +
-      '    <div class="segmented">' +
+      '    <div class="segmented view-tabs">' +
       '      <button type="button" class="segmented-btn' + (aboutSubTab === 'resumo' ? ' active' : '') + '" data-about-tab="resumo">Resumo &amp; Sobre</button>' +
       '      <button type="button" class="segmented-btn' + (aboutSubTab === 'manual' ? ' active' : '') + '" data-about-tab="manual">Manual de Utilização</button>' +
       '    </div>' +

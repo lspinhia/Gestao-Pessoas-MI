@@ -2882,7 +2882,9 @@ function testAbsenceLists300() {
   // Menu: ordem e grupos.
   const nav = read('index.html').split('id="sidebar-nav"')[1].split('</nav>')[0];
   assert.strictEqual([...nav.matchAll(/data-(?:route|nav-group)="([\w-]+)"/g)].map((m) => m[1]).join(),
-    'inicio,calendarios,servico,escalas,ausencias,ausencias,ausencias-gerais,ausencias-estagios,aprovacoes,pessoas,equipa,internos,alunos,analises,definicoes,acerca');
+    'inicio,calendarios,servico,escalas,ausencias,ausencias,ausencias-gerais,ausencias-estagios,aprovacoes,pessoas,equipa,internos,alunos,analises');
+  // Configuração e Acerca: fora do menu lateral, no canto superior direito (v3.2.1).
+  assert.ok(/id="btn-section-action"[\s\S]*id="btn-settings"[^>]*data-route="definicoes"[\s\S]*id="btn-about"[^>]*data-route="acerca"/.test(read('index.html').split('class="topbar-right"')[1].split('</header>')[0]));
   assert.ok(read('sw.js').includes("'./js/views/ausencias.js'") && read('index.html').includes('js/views/ausencias.js'));
 }
 
@@ -2911,11 +2913,14 @@ async function testNavigation320() {
   });
 
   const index = read('index.html');
-  assert.ok(index.includes('<span>Configuração</span>') && !index.includes('btn-new-absence'));
+  assert.ok(index.includes('<span class="sr-only">Configuração</span>') && !index.includes('btn-new-absence'));
   ['index.html', 'js/app.js', 'js/manual-content.js', 'js/views/management.js', 'README.md'].forEach((f) => assert.ok(!/Definições (&|&amp;) Cloud/.test(read(f)), f));
   // Tudo o que a página carrega fica disponível sem internet.
   const sw = read('sw.js');
   [...index.matchAll(/<script src="([^"]+)"/g)].forEach((m) => assert.ok(sw.includes("'./" + m[1] + "'"), m[1] + ' missing from sw.js'));
+  // v3.2.1: o separador aberto fica em maiúsculas; todas as barras de separadores levam a classe própria.
+  assert.ok(/\.inner-tab\.active, \.view-tabs \.segmented-btn\.active \{ text-transform: uppercase/.test(read('css/styles.css')));
+  [['js/manual.js', 1], ['js/views/management.js', 3], ['js/views/calendars.js', 2], ['js/views/internos.js', 1], ['js/views/alunos.js', 1]].forEach(([f, n]) => assert.strictEqual((read(f).match(/class="segmented view-tabs/g) || []).length, n, f));
   // Tema Intermédio: aplicado antes de a página aparecer e disponível na Configuração.
   assert.ok(index.includes("setAttribute('data-boxes', 'light')") && read('js/views/management.js').includes('data-select-mode="mid"'));
 }

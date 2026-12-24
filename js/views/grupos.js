@@ -14,7 +14,7 @@
   var GROUPS = {
     'grupo-ausencias': {
       nav: 'ausencias',
-      intro: 'Aqui consulta quem está ou vai estar ausente, porquê e durante quanto tempo. Cada lista tem filtros por área, pessoa, razão e datas, e pode ser exportada para Excel, PDF ou calendário.',
+      intro: 'Aqui consulta quem está ou vai estar ausente, porquê e durante quanto tempo.\nCada lista tem filtros por área, pessoa, razão e datas, e pode ser exportada para Excel, PDF ou calendário.',
       items: [
         { route: 'ausencias', text: 'Férias, folgas, baixas, licenças, comissões e estágios, numa só lista.', count: records('ausencias') },
         { route: 'ausencias-gerais', text: 'A mesma lista, sem os estágios.', count: records('ausencias-gerais') },
@@ -23,7 +23,7 @@
     },
     'grupo-pessoas': {
       nav: 'pessoas',
-      intro: 'Aqui encontra as pessoas do Serviço: em que enfermaria estão colocadas, que perfil têm na app e, para internos e alunos, os estágios, as avaliações e o mapa temporal.',
+      intro: 'Aqui encontra as pessoas do Serviço:\nem que enfermaria estão colocadas, que perfil têm na app e, para internos e alunos, os estágios, as avaliações e o mapa temporal.',
       items: [
         { route: 'equipa', text: 'Fichas, enfermarias, colocações por período, categorias e dias de férias.',
           count: function () { return counted(people(App.Views.Team.visibleMembers()), 'pessoa', 'pessoas'); } },

@@ -157,8 +157,8 @@
             blocks: [
               { t: 'fig', src: 'ecra-principal.jpg', cap: 'Ecrã principal (dados fictícios).' },
               { t: 'list', items: [
-                '**Barra lateral (à esquerda):** os separadores da app. Só aparecem os que o seu perfil pode usar. [[Ausências]] e [[Pessoas]] são grupos: um clique abre uma página com a explicação e os botões das suas secções; outro clique recolhe a lista. A secção escolhida aparece em maiúsculas. O número laranja em [[Aprovações]] indica pedidos à espera.',
-                '**Cabeçalho (em cima):** [[Pesquisar]] ({{Ctrl+K}}) para saltar para qualquer pessoa ou vista; o botão do tema (Claro, Intermédio ou Escuro); o seu nome e perfil (menu de conta); e o botão da secção aberta, como [[Nova Ausência]] ou [[Adicionar Membro]].',
+                '**Barra lateral (à esquerda):** os separadores da app. Só aparecem os que o seu perfil pode usar. [[Ausências]] e [[Pessoas]] são grupos: um clique abre uma página com a explicação e os botões das suas secções; outro clique recolhe a lista. A secção escolhida e o separador aberto aparecem em maiúsculas. O número laranja em [[Aprovações]] indica pedidos à espera.',
+                '**Cabeçalho (em cima):** [[Pesquisar]] ({{Ctrl+K}}) para saltar para qualquer pessoa ou vista; o botão do tema (Claro, Intermédio ou Escuro); o seu nome e perfil (menu de conta); e o botão da secção aberta, como [[Nova Ausência]] ou [[Adicionar Membro]]. No canto superior direito, a roda dentada abre a [[Configuração]] e o ponto de interrogação abre [[Acerca]], com este manual.',
                 '**Área de trabalho:** o conteúdo do separador escolhido, com os seus filtros no topo.'
               ] }
             ]
@@ -463,8 +463,8 @@
             blocks: [
               { t: 'fig', src: 'ecra-principal.jpg', cap: 'Ecrã principal, na vista Calendários › Mensal (dados fictícios).' },
               { t: 'list', items: [
-                '**Barra lateral:** [[Início]], [[Calendários]], [[Serviço]], [[Escalas]], [[Ausências]], [[Aprovações]], [[Pessoas]], [[Análises]], [[Configuração]] e [[Acerca]]. [[Ausências]] ([[Todas as Ausências]], [[Ausências Gerais]] e [[Estágios]]) e [[Pessoas]] ([[Equipa]], [[Internos]] e [[Alunos]]) são grupos: um clique abre o grupo e a sua página, com uma explicação breve e um botão por secção, que indica quantos registos ou pessoas pode consultar; com essa página aberta, outro clique recolhe a lista. A app lembra-se da escolha neste dispositivo. A secção escolhida aparece em maiúsculas, no menu e no título. Se clicar no logótipo **MI** ou no nome da app, no topo, vê a versão e a autoria. Cada pessoa vê apenas os separadores do seu perfil. Em baixo, o cartão **Modo de dados** indica se está ligado à Cloud e com que e-mail.',
-                '**Cabeçalho:** título da secção, [[Pesquisar]], botão do tema, o seu nome e perfil (menu de conta) e, à direita, a ação principal da secção aberta: [[Nova Ausência]] ([[Pedir Ausência]] para os Membros) em Início, Calendários e Ausências; [[Novo Estágio]] em Estágios; [[Registar Troca]] em Escalas; [[Adicionar Membro]], [[Adicionar Interno]] ou [[Adicionar Aluno]] em Pessoas. Só aparece se o seu perfil a permitir.',
+                '**Barra lateral:** [[Início]], [[Calendários]], [[Serviço]], [[Escalas]], [[Ausências]], [[Aprovações]], [[Pessoas]] e [[Análises]]. [[Ausências]] ([[Todas as Ausências]], [[Ausências Gerais]] e [[Estágios]]) e [[Pessoas]] ([[Equipa]], [[Internos]] e [[Alunos]]) são grupos: um clique abre o grupo e a sua página, com uma explicação breve e um botão por secção, que indica quantos registos ou pessoas pode consultar; com essa página aberta, outro clique recolhe a lista. A app lembra-se da escolha neste dispositivo. A secção escolhida aparece em maiúsculas, no menu e no título, tal como o separador aberto dentro de cada secção. Se clicar no logótipo **MI** ou no nome da app, no topo, vê a versão e a autoria. Cada pessoa vê apenas os separadores do seu perfil. Em baixo, o cartão **Modo de dados** indica se está ligado à Cloud e com que e-mail.',
+                '**Cabeçalho:** título da secção, [[Pesquisar]], botão do tema, o seu nome e perfil (menu de conta) e, à direita, a ação principal da secção aberta: [[Nova Ausência]] ([[Pedir Ausência]] para os Membros) em Início, Calendários e Ausências; [[Novo Estágio]] em Estágios; [[Registar Troca]] em Escalas; [[Adicionar Membro]], [[Adicionar Interno]] ou [[Adicionar Aluno]] em Pessoas. Só aparece se o seu perfil a permitir. No canto superior direito, a roda dentada abre a [[Configuração]] e o ponto de interrogação abre [[Acerca]], com este manual.',
                 '**Retroceder:** o botão do browser ou do telemóvel volta à secção anterior; se houver uma janela aberta, fecha-a primeiro.',
                 '**Área de trabalho:** sub-vistas, filtros e conteúdo.'
               ] }
@@ -1025,7 +1025,7 @@
       // ---------------------------------------------------------------- 12
       {
         id: 'd-definicoes', n: '12', part: 'Gestão', title: 'Configuração', aud: 'gestao',
-        lead: 'Seis sub-separadores para Administradores e Coordenadores. Os Administradores configuram as regras gerais, que os Coordenadores só consultam; cada Coordenador altera as regras de cobertura da sua área.',
+        lead: 'Abre-se na roda dentada, no canto superior direito. Tem seis sub-separadores para Administradores e Coordenadores. Os Administradores configuram as regras gerais, que os Coordenadores só consultam; cada Coordenador altera as regras de cobertura da sua área.',
         sections: [
           {
             id: 'd-def-cobertura', title: 'Regras de Cobertura',
@@ -1070,7 +1070,7 @@
           {
             id: 'd-def-verificacao', title: 'Verificação de Colocações', aud: 'admin',
             blocks: [
-              { t: 'p', x: 'Compara o histórico de colocações de cada pessoa ativa com a enfermaria indicada na ficha e lista o que não bate certo, porque estas incoerências mudam a área ou a enfermaria em que a pessoa é contada nas matrizes. O número entre parênteses no nome do separador, e o número vermelho em [[Configuração]] na barra lateral, indicam quantas situações há a rever.' },
+              { t: 'p', x: 'Compara o histórico de colocações de cada pessoa ativa com a enfermaria indicada na ficha e lista o que não bate certo, porque estas incoerências mudam a área ou a enfermaria em que a pessoa é contada nas matrizes. O número entre parênteses no nome do separador, e o número vermelho na roda dentada da [[Configuração]], no canto superior direito, indicam quantas situações há a rever.' },
               { t: 'list', items: [
                 '**Mudança gravada automaticamente:** mudança criada antes da versão 2.15.1, quando alterar a enfermaria na ficha contava sempre como mudança a partir desse dia. [[Foi mudança]] confirma-a; [[Foi correção]] passa o período anterior para a nova enfermaria, como se a pessoa sempre lá tivesse estado.',
                 '**Enfermaria actual diferente do histórico:** [[Acertar ficha]] faz a ficha indicar a enfermaria da colocação em vigor.',

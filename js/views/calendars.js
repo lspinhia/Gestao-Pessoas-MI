@@ -462,7 +462,7 @@
     return (
       '<div class="toolbar-card no-print">' +
       '  <div class="toolbar-row">' +
-      '    <div class="segmented" role="tablist" aria-label="Vistas de calendário">' + viewBtns + '</div>' +
+      '    <div class="segmented view-tabs" role="tablist" aria-label="Vistas de calendário">' + viewBtns + '</div>' +
       '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
       '      <button type="button" class="btn btn-secondary btn-sm" id="cal-prev">◀ Anterior</button>' +
       '      <button type="button" class="btn btn-secondary btn-sm" id="cal-today">Hoje</button>' +
@@ -498,7 +498,7 @@
 
     var subToggle = (
       '<div class="card-header" style="margin-bottom:0;">' +
-      '  <div class="segmented">' +
+      '  <div class="segmented view-tabs">' +
       '    <button type="button" class="segmented-btn' + (ui.annualMode === 'heatmap' ? ' active' : '') + '" data-annual-mode="heatmap" data-tooltip="Mapa anual de calor: intensidade de cor indica o número de ausências em cada dia.">Mapa Anual (12 Meses)</button>' +
       '    <button type="button" class="segmented-btn' + (ui.annualMode === 'gantt' ? ' active' : '') + '" data-annual-mode="gantt" data-tooltip="Linha temporal mensal por pessoa ao longo de todo o ano.">Linha Temporal por Pessoa</button>' +
       '  </div>' +

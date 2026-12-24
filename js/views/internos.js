@@ -708,7 +708,7 @@
     var tabBar = (
       '<div class="toolbar-card no-print">' +
       '  <div class="toolbar-row">' +
-      '    <div class="segmented">' +
+      '    <div class="segmented view-tabs">' +
       tabs.map(function (t) {
         return '<button type="button" class="segmented-btn' + (ui.subTab === t.id ? ' active' : '') + '" data-int-tab="' + t.id + '">' + t.label + '</button>';
       }).join('') +
