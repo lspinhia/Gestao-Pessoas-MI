@@ -703,6 +703,9 @@
     badge.classList.toggle('compact', nav.scrollHeight > nav.clientHeight);
   }
 
+  // Secções do menu lateral e, desde a v3.2.1, os botões da Configuração e do Acerca, no canto superior direito.
+  var NAV_ITEMS = '#sidebar-nav .nav-item, #btn-settings, #btn-about';
+
   function showActiveNav() {
     var active = document.querySelector('#sidebar-nav .active');
     if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
@@ -719,7 +722,7 @@
   function routeLabel(route) {
     var btn = document.querySelector(GROUP_ROUTES[route]
       ? '#sidebar-nav [data-nav-group="' + GROUP_ROUTES[route] + '"] .nav-group-toggle > span'
-      : '#sidebar-nav .nav-item[data-route="' + route + '"] > span');
+      : ':is(' + NAV_ITEMS + ')[data-route="' + route + '"] > span');
     return btn ? btn.textContent : '';
   }
 
@@ -781,9 +784,10 @@
 
     // Nav ativa e badge de pendentes
     var hasAccess = App.Store.Permissions.hasAppAccess();
-    document.querySelectorAll('#sidebar-nav .nav-item').forEach(function (btn) {
+    document.querySelectorAll(NAV_ITEMS).forEach(function (btn) {
       var r = btn.getAttribute('data-route');
       btn.classList.toggle('active', r === currentRoute);
+      if (r === currentRoute) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
       if (!hasAccess) {
         btn.classList.add('hidden');
         return;
@@ -1267,7 +1271,7 @@
 
   function bindGlobalEvents() {
     bindUserMenu();
-    document.querySelectorAll('#sidebar-nav .nav-item').forEach(function (btn) {
+    document.querySelectorAll(NAV_ITEMS).forEach(function (btn) {
       btn.addEventListener('click', function () {
         App.Router.navigate(btn.getAttribute('data-route'));
       });

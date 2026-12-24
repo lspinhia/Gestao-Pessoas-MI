@@ -220,7 +220,7 @@
       '      <span class="mn-hero-title">' + esc(m.title) + '</span><span class="mn-hero-sub">' + esc(m.subtitle) + '</span></div>' +
       '  </div>' +
       '  <div class="toolbar-card mn-toolbar">' +
-      '    <div class="segmented" role="tablist" aria-label="Escolher manual">' + tabs + '</div>' +
+      '    <div class="segmented view-tabs" role="tablist" aria-label="Escolher manual">' + tabs + '</div>' +
       '    <label class="mn-search">' + icon('search', 16) +
       '      <input type="search" id="mn-search" placeholder="Pesquisar no manual…" value="' + esc(ui.query) + '" aria-label="Pesquisar no manual" autocomplete="off"></label>' +
       '    <div class="mn-toolbar-actions">' +

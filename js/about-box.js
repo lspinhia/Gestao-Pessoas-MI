@@ -8,7 +8,7 @@
 
   var App = global.App = global.App || {};
 
-  var DESCRIPTION = 'Quem está, quem falta e quem assegura o dia seguinte. Quatro áreas, um só Serviço, numa única vista.';
+  var DESCRIPTION = 'Quem está, quem falta e quem assegura o dia seguinte.\nQuatro áreas, um só Serviço, numa única vista.';
 
   var C = {
     cobalt: [27, 79, 156], azure: [47, 127, 208], sky: [121, 191, 234], ice: [214, 241, 244],

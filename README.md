@@ -22,7 +22,7 @@ Aplicação web e desktop autónoma (HTML5 + CSS3 + JavaScript vanilla, sem buil
 - **Registo de Auditoria:** histórico de alterações e decisões por utilizador/sector (local + Supabase `audit_logs` com RLS) e exportação CSV
 - **Gestão de Internos (IFE e IFG):** Lista com ordenação por coluna, Estágios Externos/Internos (externos sincronizados nos Calendários), Avaliações (agendamento apenas com Data e Ano de Internato obrigatórios + alertas de conflito de data/júri + filtro de estado) e Mapa Temporal (Gantt) com filtro e grupos colapsáveis por Sector
 - **Análises:** Por Período, Por Sector, Por Categoria e Por Pessoa (com Plafond Anual de Férias)
-- **Aparência e Documentação:** Modo Claro/Escuro, paletas de cores, fontes configuráveis e Manual de Utilização interativo no separador **Acerca** (com download em PDF)
+- **Aparência e Documentação:** Modo Claro/Escuro, paletas de cores, fontes configuráveis e Manual de Utilização interativo em **Acerca** (ponto de interrogação, no canto superior direito) (com download em PDF)
 - **Feriados Nacionais de Portugal** calculados automaticamente (incluindo Sexta-Feira Santa, Páscoa e Corpo de Deus) + feriado municipal de Lisboa (13 de Junho) + gestão multi-ano de feriados personalizados/recorrentes
 - **Alertas de Cobertura Mínima** configuráveis por Sector e Categoria
 - **Acessos Diferenciados (7 Perfis):** `Administrador`, `Coordenador de Área`, `Gestor de Sector`, `Membro Plus`, `Membro Clássico`, `Consulta`, `Sem Acesso`
@@ -41,7 +41,7 @@ Aplicação web e desktop autónoma (HTML5 + CSS3 + JavaScript vanilla, sem buil
 
 1. Abra o ficheiro `index.html` diretamente no navegador (Chrome, Edge ou Firefox), instale como PWA ou utilize a aplicação desktop Windows.
 2. A aplicação inicia limpa (sem dados de demonstração). Adicione os membros na aba **Equipa** ou importe em lote usando o modelo oficial `templates/modelo_equipa_gestao_pessoas.xlsx`.
-3. Todas as alterações locais são guardadas automaticamente no dispositivo e pode fazer backup em JSON no separador **Configuração**.
+3. Todas as alterações locais são guardadas automaticamente no dispositivo e pode fazer backup em JSON na secção **Configuração** (roda dentada, no canto superior direito).
 
 ---
 
