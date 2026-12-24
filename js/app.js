@@ -1291,7 +1291,9 @@
       if (action) action.run();
     });
 
-    document.getElementById('btn-about-box').addEventListener('click', function () {
+    // Logótipos (topo e fundo do menu, página Acerca): todos abrem a janela de apresentação.
+    document.addEventListener('click', function (ev) {
+      if (!ev.target.closest('[data-about-box]')) return;
       closeMobileSidebar();
       App.AboutBox.open();
     });

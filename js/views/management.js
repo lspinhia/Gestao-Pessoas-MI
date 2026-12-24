@@ -1262,8 +1262,9 @@
       '<div class="stack-md">' +
       topToolbar +
       '  <div class="card">' +
+      '    <button type="button" class="logo-btn about-logo-btn" data-about-box aria-haspopup="dialog" title="Sobre a app: versão e autoria">' +
       '    <img src="assets/logotipo-claro.png" alt="Gestão de Pessoas — Serviço de Medicina Interna" class="about-logo about-logo-light">' +
-      '    <img src="assets/logotipo.png" alt="" class="about-logo about-logo-dark">' +
+      '    <img src="assets/logotipo.png" alt="Gestão de Pessoas — Serviço de Medicina Interna" class="about-logo about-logo-dark"></button>' +
       '    <div class="about-hero">' +
       '      <div style="flex:1;min-width:220px;">' +
       '        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
